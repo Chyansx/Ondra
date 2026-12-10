@@ -1,0 +1,57 @@
+name: Verify PR 8 story time on Windows and macOS
+on:
+  push:
+    branches: [codex/ci-pr8-story-time]
+permissions:
+  contents: read
+jobs:
+  story-time:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            runtime: windows-x64
+          - os: macos-15
+            runtime: macos-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      DSH_VERSION: 0.2.2-rc.1
+      PYTHONUTF8: '1'
+      ONDRA_PROBE_RUNTIME: runtime/${{ matrix.runtime }}
+      ONDRA_SKIP_SQLITE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cd0e1c7258ff34b1746fa0a27aa2ccfc8ce80df6
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify exact source and unit tests
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = cd0e1c7258ff34b1746fa0a27aa2ccfc8ce80df6
+          node --test test/chat_time_test.mjs
+      - name: Assemble and boot the desktop runtime
+        shell: pwsh
+        run: |
+          npm install -g "@deepseek-ai/dsh@$env:DSH_VERSION"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tool/assemble_runtime.mjs
+      - name: Inspect the full model request after both mode switches
+        run: python tool/check_chat_time_replay.py
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+      - name: Verify desktop settings wiring
+        run: |
+          flutter pub get
+          flutter test --no-pub test/settings_wiring_test.dart test/settings_spec_test.dart
+        env:
+          ONDRA_TEST_HEADLESS: '1'
