@@ -35,7 +35,7 @@ That value is immediate for left-behind children, empty-nest elders and others w
 | Status | Stable release; see "Direct download" and the Release page for installers |
 | Platforms | macOS (`.dmg` / `.zip`) · Windows (installer / `.zip`, runtime bundled) · Android (`.apk`) · Web (builds, browser subprocess limits apply) |
 | Repository | <https://github.com/ntars/Ondra> |
-| License | Apache-2.0 / MIT (layered by directory) |
+| License | MIT |
 
 **No back end, no invented data.** The list shows exactly as many plugins as exist; memory, sessions, backups and logs show empty states when there is no source, never a set of plausible-looking sample rows. The screenshots below use a fixed demo fixture that is off by default and documented as such.
 
@@ -207,7 +207,7 @@ The full reasoning lives in [docs/design-notes.md](docs/design-notes.md) (Chines
 | Model gateway | magpie (OpenAI-compatible) | `127.0.0.1:3425` |
 | Tests | `flutter test` | 814 pass / 4 skip |
 
-Full third-party disclosure (including fonts and icons) is in [NOTICE](NOTICE).
+Full third-party disclosure (including fonts and icons) is in [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ---
 
@@ -446,21 +446,25 @@ All non-commitments.
 
 ## 19. Copyright and License
 
-Copyright © 2024-2026 星玖工作室 Ntarstudio. Licensed under Apache-2.0 / MIT.
+Copyright © 2024-2026 星玖工作室 Ntarstudio. Licensed under the MIT License.
 
-| Path | License |
+This project is licensed under the **MIT License**; see [LICENSE](LICENSE). It applies uniformly to all source code, plugins, documentation and build scripts — there is no per-directory split and no second licence.
+
+| Scope | Handling |
 |---|---|
-| `lib/plugins/ondra-core/` `ondra-extensions/` `ondra-custom/` `dsh-base/` | Apache-2.0 |
-| `lib/app/` `lib/design/` `lib/main.dart` `tool/` `test/` | MIT |
+| All original code, plugins, docs and build scripts | **MIT**, see [LICENSE](LICENSE) |
 | `assets/brand/` `assets/personas/` `assets/icons/` and the brand UI | All rights reserved |
+| Third-party components and fonts | See [THIRD-PARTY.md](THIRD-PARTY.md) |
 
-`lib/plugins/cordis/` is a vendored copy of Cordis 4.1.0, MIT licensed, copyright its authors, not covered by this repository's layered licensing.
+Redistribution requires only retaining the copyright notice and the licence text. Commercial use, closed-source forks and modification are all permitted; the licence is **not copyleft**.
+
+`lib/plugins/cordis/` is a vendored copy of Cordis 4.1.0, MIT licensed, copyright its authors.
 
 The names 空谷, Ondra, 星玖工作室 and Ntarstudio belong to the studio; the code licence grants no trademark rights. Copyleft components (GPL / LGPL / AGPL / MPL) are not permitted.
 
 ---
 
-## 20. NOTICE and Open-Source Compliance
+## 20. Third-Party Components and Trademark Notice
 
 Third-party summary:
 
@@ -472,7 +476,7 @@ Third-party summary:
 | lucide icons | UI icons | ISC |
 | MiSans | Chinese glyphs (bundled, official) | MiSans font licence |
 
-Full inventory, font restrictions and trademark terms are in [NOTICE](NOTICE).
+Full inventory, font restrictions and trademark terms are in [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ---
 
@@ -487,5 +491,5 @@ Full inventory, font restrictions and trademark terms are in [NOTICE](NOTICE).
 - Progress: [`PROGRESS.md`](./PROGRESS.md)
 - Contributing: [`CONTRIBUTING.md`](./CONTRIBUTING.md) · Contributors: [`CONTRIBUTORS.md`](./CONTRIBUTORS.md)
 - Code of conduct: [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md) · Security policy: [`SECURITY.md`](./SECURITY.md)
-- Licence layering and routing: [`LICENSING.md`](./LICENSING.md) · Third-party components: [`NOTICE`](./NOTICE)
+- Licence text: [`LICENSE`](./LICENSE) · Third-party components and trademark: [`THIRD-PARTY.md`](./THIRD-PARTY.md)
 - Chinese version: [`README.md`](./README.md)

@@ -801,7 +801,7 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
         // 注明使用了 MiSans 字体」，一个点不动的行满足不了这条。
         _Row(
           title: '开源许可',
-          desc: _licenseOpen ? null : 'Apache-2.0 与 MIT 分层授权；字体 MiSans',
+          desc: _licenseOpen ? null : 'MIT 许可；字体 MiSans',
           chevron: true,
           onTap: () => setState(() => _licenseOpen = !_licenseOpen),
           showDivider: _licenseOpen,
@@ -1310,8 +1310,8 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
   /// 开源许可的展开内容。
   ///
   /// 三段：代码许可、字体许可、第三方组件。前两段是**义务披露**——
-  /// Apache-2.0 要求保留 NOTICE，MiSans 许可第 2 条第 1 款要求注明使用了
-  /// 该字体，所以这几行不是装饰，删了就是违约。
+  /// MiSans 许可第 2 条第 1 款要求注明使用了该字体，所以这几行不是装饰，
+  /// 删了就是违约。
   Widget _licensePanel(OndraSkin s) => Container(
     width: double.infinity,
     padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
@@ -1322,8 +1322,8 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
         _licenseItem(
           s,
           '代码',
-          'Apache-2.0（内核）+ MIT（外壳）。可商用、可闭源、可修改，无传染性。'
-              '再分发须保留仓库根 NOTICE 中的归属声明。',
+          'MIT。可商用、可闭源、可修改，无传染性。'
+              '再分发须保留仓库根 LICENSE 中的版权声明与许可全文。',
         ),
         const SizedBox(height: 10),
         _licenseItem(
@@ -1339,7 +1339,7 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
           s,
           '第三方组件',
           'cordis（MIT）、Lucide 图标（ISC）、Flutter SDK（BSD-3-Clause）。'
-              '逐项披露见仓库根 NOTICE。本项目不含 GPL / LGPL / AGPL / MPL 组件。',
+              '逐项披露见仓库根 THIRD-PARTY.md。本项目不含 GPL / LGPL / AGPL / MPL 组件。',
         ),
       ],
     ),

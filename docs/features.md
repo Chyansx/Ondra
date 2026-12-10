@@ -8,15 +8,15 @@
 
 | 功能 | 来源 | 许可 | 降级（iOS / Web / OHOS） |
 |---|---|---|---|
-| 对话（会话主链、历史、压缩、工具调用、子代理） | 内核包 `dsh-agent` / `dsh-agent-loop` / `dsh-app-boot` / `dsh-session-*` + `dsh-sdk-minimal`；UI 四态机为本项目自研（`lib/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_client.dart`） | 内核包随上游 MIT；UI 为 Apache-2.0 | iOS / OHOS / Web 走 §13.2 R3（`dsh web` + 原生客户端），内核在远端，本端只画 UI；无本地子进程仍可对话 |
-| 插件（加载、排序、隔离、注入） | 内核包 `cordis` 4.1.0 / `cordis-plugin-loader` / `cordis-plugin-group` / `cordis-plugin-include`；装配快照 `plugin-profile/` | Cordis MIT；本项目插件 Apache-2.0 | iOS（R3）与本端同构加载；Web / OHOS 只读——不加载用户自写插件，仅用随包闭包 |
+| 对话（会话主链、历史、压缩、工具调用、子代理） | 内核包 `dsh-agent` / `dsh-agent-loop` / `dsh-app-boot` / `dsh-session-*` + `dsh-sdk-minimal`；UI 四态机为本项目自研（`lib/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_client.dart`） | 内核包随上游 MIT；UI 为 MIT | iOS / OHOS / Web 走 §13.2 R3（`dsh web` + 原生客户端），内核在远端，本端只画 UI；无本地子进程仍可对话 |
+| 插件（加载、排序、隔离、注入） | 内核包 `cordis` 4.1.0 / `cordis-plugin-loader` / `cordis-plugin-group` / `cordis-plugin-include`；装配快照 `plugin-profile/` | Cordis MIT；本项目插件 MIT | iOS（R3）与本端同构加载；Web / OHOS 只读——不加载用户自写插件，仅用随包闭包 |
 | 终端工具（受控执行 + 沙箱档位） | 内核包 `dsh-bash-local` / `dsh-bash-sandbox` / `dsh-sandbox-policy` / `dsh-fs-sandbox` | 随上游 MIT | iOS / Web / OHOS 无本地子进程，功能关闭（§15.5 标 ✗）；这不是 bug，是能力边界，由 `ondraCapabilities.localSubprocess` 决定可见性而非 `Platform.is*` |
-| 本地模型（受管段写回 + 预热） | 内核包 `dsh-llm-pi-ai`；受管段写入本项目自研（`lib/plugins/ondra-core/ondra-ui/ondra-settings/ondra-models/ui/runtime_model_config_io.dart`） | 内核包随上游 MIT；写入逻辑 Apache-2.0 | iOS / Web / OHOS 无本地模型子进程，模型路由走远端 R3 网关；不预热（无本地 MLX 编译） |
-| 附件（选取、base64 传递、类型拒绝） | 内核包 `dsh-attachment` / `dsh-attachment-local`；选取降级用 `file_picker`/`desktop_picker` 现状 | 内核包随上游 MIT；本项目 UI Apache-2.0 | Web 仅上传；iOS / OHOS 走系统分享面板选文件，经 R3 远端会话传递 |
-| 分享（会话/文本外发） | 本项目自研（宿主分享通道） | Apache-2.0 | OHOS 无端上证据（§15.5 标 ✗）；iOS / Web 走宿主 share sheet |
-| 自动更新（发布包/刷新即更新） | 本项目自研（宿主生命周期） | Apache-2.0 | Linux 手动、iOS / OHOS 无端上证据（§15.5 标 ✗）；Web 刷新即更新 |
-| 备份 / 恢复 / 记忆提炼 | 内核包 `dsh-memory-*` / `dsh-session-*`；备份 UI 本项目自研 | 内核包随上游 MIT；UI Apache-2.0 | 随会话在远端（R3）持久化；本端只做展示与导出 |
-| 身份 / 人设 / 情绪 / 危机干预 | 本项目插件闭包 `plugin-profile/node_modules/@ondra/cordis-plugin-ondra-*` | Apache-2.0 | 与对话同构，R3 远端会话同样挂载插件闭包 |
+| 本地模型（受管段写回 + 预热） | 内核包 `dsh-llm-pi-ai`；受管段写入本项目自研（`lib/plugins/ondra-core/ondra-ui/ondra-settings/ondra-models/ui/runtime_model_config_io.dart`） | 内核包随上游 MIT；写入逻辑 MIT | iOS / Web / OHOS 无本地模型子进程，模型路由走远端 R3 网关；不预热（无本地 MLX 编译） |
+| 附件（选取、base64 传递、类型拒绝） | 内核包 `dsh-attachment` / `dsh-attachment-local`；选取降级用 `file_picker`/`desktop_picker` 现状 | 内核包随上游 MIT；本项目 UI MIT | Web 仅上传；iOS / OHOS 走系统分享面板选文件，经 R3 远端会话传递 |
+| 分享（会话/文本外发） | 本项目自研（宿主分享通道） | MIT | OHOS 无端上证据（§15.5 标 ✗）；iOS / Web 走宿主 share sheet |
+| 自动更新（发布包/刷新即更新） | 本项目自研（宿主生命周期） | MIT | Linux 手动、iOS / OHOS 无端上证据（§15.5 标 ✗）；Web 刷新即更新 |
+| 备份 / 恢复 / 记忆提炼 | 内核包 `dsh-memory-*` / `dsh-session-*`；备份 UI 本项目自研 | 内核包随上游 MIT；UI MIT | 随会话在远端（R3）持久化；本端只做展示与导出 |
+| 身份 / 人设 / 情绪 / 危机干预 | 本项目插件闭包 `plugin-profile/node_modules/@ondra/cordis-plugin-ondra-*` | MIT | 与对话同构，R3 远端会话同样挂载插件闭包 |
 
 ## 不从零重写（§15.4 对齐）
 
