@@ -1,0 +1,31 @@
+name: Verify PR 8 Windows settings
+on:
+  push:
+    branches: [codex/ci-pr8-win-settings]
+permissions:
+  contents: read
+jobs:
+  settings:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      ONDRA_TEST_HEADLESS: '1'
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cd0e1c7258ff34b1746fa0a27aa2ccfc8ce80df6
+          persist-credentials: false
+      - name: Set up Flutter and verify the exact candidate settings
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne 'cd0e1c7258ff34b1746fa0a27aa2ccfc8ce80df6') { throw 'wrong checkout' }
+          $sdk = Join-Path $env:RUNNER_TEMP 'flutter-sdk'
+          git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git $sdk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $flutter = Join-Path $sdk 'bin/flutter.bat'
+          & $flutter --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $flutter pub get
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $flutter test --no-pub test/settings_wiring_test.dart test/settings_spec_test.dart
