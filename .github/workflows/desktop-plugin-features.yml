@@ -1,19 +1,6 @@
 name: Desktop plugin features
 
-on:
-  push:
-    paths:
-      - '.github/workflows/desktop-plugin-features.yml'
-      - 'lib/plugins/ondra-*/**'
-      - 'plugin-profile/**'
-      - 'test/*daily_life*'
-  pull_request:
-    paths:
-      - '.github/workflows/desktop-plugin-features.yml'
-      - 'lib/plugins/ondra-*/**'
-      - 'plugin-profile/**'
-      - 'test/*daily_life*'
-  workflow_dispatch:
+on: [push, workflow_dispatch]
 
 permissions:
   contents: read
