@@ -6,9 +6,11 @@
 
 ## 1.0.4（2026-12-13）
 
-- 插件装配：为 80 个启用/必需插件行补齐 234 条 `inject` 软依赖边，修复 cordis 严格
-  `ctx.get` 下「插件已加载、服务却永远取不到」的空转；新增软依赖可见性门禁，
-  并在真实 mount 中检查 `schema 缺席` 这类 apply 期配置降级告警。
+- 插件装配：只为 apply 期缺了就会静默坏掉的 `ondra-config-schema` 补硬依赖边，
+  修复 cordis 严格 `ctx.get` 下配置被丢空、真实启动打印 `schema 缺席` 的问题；
+  可选服务保持软取，避免把「缺席也能降级」变成永久 pending。新增必需依赖门禁，
+  拒绝指向缺失/已禁用 provider 的 inject，并在真实 mount 中同时检查配置降级告警
+  与永久 pending。
 - 模型服务：`ondra-impulse` 的模型端口从旧名 `ondra-magpie` 改为实际服务键 `magpie`，
   主动开口不再因找不到模型服务而静默降级；别名与压缩阈值测试同步到单 Magpie 口径。
 - Agent 核心：插件装配集成测试改用当前 `tools.resolve` / `tools.executable` 契约，

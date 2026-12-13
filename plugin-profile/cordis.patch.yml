@@ -41,49 +41,36 @@
       name: '@ondra/cordis-plugin-ondra-store-sqlite'
       inject:
         - ondra-path-layout
-        - ondra-identity
     - id: ondra-memory-core
       name: '@ondra/cordis-plugin-ondra-memory-core'
       inject:
-        - ondra-store-sqlite
+        - ondra-config-schema
     # ── 其余插件 ────────────────────────────────────────────────
     - id: ondra-absence
       name: '@ondra/cordis-plugin-ondra-absence'
       inject:
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-asr
       name: '@ondra/cordis-plugin-ondra-asr'
       inject:
         - ondra-privacy
-        - ondra-clock
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-breath
       name: '@ondra/cordis-plugin-ondra-breath'
       inject:
-        - ondra-clock
         - ondra-config-schema
-        - ondra-identity
-        - ondra-rhythm-typing
     - id: ondra-clock
       name: '@ondra/cordis-plugin-ondra-clock'
-      inject:
-        - ondra-identity
     - id: ondra-config-schema
       name: '@ondra/cordis-plugin-ondra-config-schema'
-      inject:
-        - ondra-identity
     - id: ondra-crisis
       name: '@ondra/cordis-plugin-ondra-crisis'
       inject:
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-data-migrate
       name: '@ondra/cordis-plugin-ondra-data-migrate'
       inject:
         - ondra-store-sqlite
-        - ondra-identity
     # Magpie 是唯一模型入口（§17.5.2 / P2）。分支通过 ctx.get() 软取，
     # 缺席时 available=false 降级而不是崩；关掉它就不能聊天，所以 closable 语义由插件声明承担。
     - id: magpie
@@ -98,13 +85,9 @@
       name: '@ondra/cordis-plugin-ondra-magpie-ofm'
     - id: bot-core
       name: '@ondra/cordis-plugin-ondra-bot-core'
-      inject:
-        - ondra-dialogue
-        - ondra-identity
-        - ondra-path-layout
+    # bot-core 常开：只注册内核、不碰网络；平台适配器由用户填凭据后逐个打开。
     # 五个平台适配器：默认全关。机器人要用户自己填凭据（appId/appSecret/token 等），
     # `disabled: true` 只是「装了不跑」；打开某个平台 = 把它的 disabled 去掉并填配置。
-    # bot-core 常开（只注册内核、不碰网络），所以打开平台适配器后无需再改内核开关。
     # 它们都由 `bot-core` 通过 `ctx.get('<平台服务键>')` 软取，缺席只让该平台不可用。
     - id: bot-qq
       name: '@ondra/cordis-plugin-ondra-bot-qq'
@@ -135,30 +118,27 @@
         - ondra-persona-assemble
         - ondra-worldbook
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-dialogue-protocol
       name: '@ondra/cordis-plugin-ondra-dialogue-protocol'
       inject:
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-drive-gap
       name: '@ondra/cordis-plugin-ondra-drive-gap'
       inject:
         - ondra-config-schema
-        - ondra-identity
-        - ondra-store-sqlite
     - id: ondra-emotion-core
       name: '@ondra/cordis-plugin-ondra-emotion-core'
       disabled: false
       inject:
         - ondra-store-sqlite
         - ondra-config-schema
-        - ondra-identity
     # 合并版情绪：四项可调（总开关 / 表达门槛 / 呼吸 / 离席判定）。
     # 与上面三个拆分件并存是有意的——拆分件各管一摊、没有「表达门槛」与
     # 「离席判定」，接管它们属 P3-03。
     - id: ondra-emotion
       name: '@ondra/cordis-plugin-ondra-emotion'
+      inject:
+        - ondra-config-schema
       disabled: false
       config:
         enable: true
@@ -170,6 +150,8 @@
     # 旧包并存时只负责「能不能」，说什么仍由表达层决定。
     - id: ondra-relationship
       name: '@ondra/cordis-plugin-ondra-relationship'
+      inject:
+        - ondra-config-schema
       config:
         enable: true
         proactive-daily-cap: 1
@@ -179,6 +161,8 @@
     # 与 memory-* 并存是分工：记忆存「提炼后的事实」，日记存「那天到底听到什么」。
     - id: ondra-diary
       name: '@ondra/cordis-plugin-ondra-diary'
+      inject:
+        - ondra-config-schema
       config:
         enable: true
         dir: raw-days
@@ -205,22 +189,15 @@
         - ondra-store-sqlite
         - ondra-emotion-core
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-emotion-express
       name: '@ondra/cordis-plugin-ondra-emotion-express'
       inject:
-        - ondra-emotion
         - ondra-config-schema
-        - ondra-emotion-core
-        - ondra-identity
-        - ondra-persona-evolve
       disabled: false
     - id: ondra-emotion-project
       name: '@ondra/cordis-plugin-ondra-emotion-project'
       inject:
         - ondra-config-schema
-        - ondra-emotion-express
-        - ondra-identity
       disabled: false
     - id: ondra-emotion-stage
       name: '@ondra/cordis-plugin-ondra-emotion-stage'
@@ -228,22 +205,17 @@
       inject:
         - ondra-store-sqlite
         - ondra-config-schema
-        - ondra-identity
-        - ondra-persona-evolve
     - id: ondra-evidence-gate
       name: '@ondra/cordis-plugin-ondra-evidence-gate'
       inject:
         - ondra-memory-core
         - ondra-config-schema
-        - ondra-identity
-        - ondra-store-sqlite
     - id: ondra-expression-decide
       name: '@ondra/cordis-plugin-ondra-expression-decide'
       inject:
         - ondra-emotion-express
         - ondra-clock
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-filter-chain
       name: '@ondra/cordis-plugin-ondra-filter-chain'
       config:
@@ -262,63 +234,37 @@
         - ondra-emotion-express
         - ondra-emotion-stage
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-first-meet
       name: '@ondra/cordis-plugin-ondra-first-meet'
       inject:
         - ondra-config-schema
-        - ondra-identity
-        - ondra-persona-core
-        - ondra-persona-loader
     - id: ondra-forget-right
       name: '@ondra/cordis-plugin-ondra-forget-right'
       inject:
         - ondra-config-schema
-        - ondra-diary
-        - ondra-identity
-        - ondra-lexicon
-        - ondra-memory-audit
-        - ondra-memory-core
-        - ondra-memory-graph
-        - ondra-memory-prospective
-        - ondra-memory-vector
-        - ondra-snapshot
     - id: ondra-inject-dedupe
       name: '@ondra/cordis-plugin-ondra-inject-dedupe'
       inject:
         - ondra-config-schema
-        - ondra-identity
-        - ondra-memory-core
     - id: ondra-install-doctor
       name: '@ondra/cordis-plugin-ondra-install-doctor'
       inject:
-        - ondra-clock
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-installer
       name: '@ondra/cordis-plugin-ondra-installer'
       inject:
-        - ondra-clock
         - ondra-config-schema
-        - ondra-identity
-        - ondra-path-layout
     - id: ondra-lexicon
       name: '@ondra/cordis-plugin-ondra-lexicon'
       inject:
         - ondra-path-layout
-        - ondra-clock
         - ondra-config-schema
-        - ondra-identity
-        - ondra-persona-core
-        - ondra-persona-loader
     - id: ondra-life-rhythm
       name: '@ondra/cordis-plugin-ondra-life-rhythm'
       inject:
         - ondra-path-layout
         - ondra-emotion-core
-        - ondra-clock
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-daily-life
       name: '@ondra/cordis-plugin-ondra-daily-life'
       inject:
@@ -329,9 +275,7 @@
       name: '@ondra/cordis-plugin-ondra-live'
       inject:
         - ondra-path-layout
-        - ondra-clock
         - ondra-config-schema
-        - ondra-identity
 # 所以走 pi-ai 适配器手工声明一条路由，而不是去改 DeepSeek 官方路由。
 # 不需要密钥：magpie 在本机环回上，谁连上就是谁。
 - insert:
@@ -375,31 +319,24 @@
       name: '@ondra/cordis-plugin-ondra-log-zh'
       inject:
         - ondra-path-layout
-        - ondra-clock
-        - ondra-identity
     - id: ondra-memory-audit
       name: '@ondra/cordis-plugin-ondra-memory-audit'
       inject:
         - ondra-memory-core
         - ondra-store-sqlite
         - ondra-config-schema
-        - ondra-identity
-        - ondra-memory-decay
-        - ondra-memory-graph
     - id: ondra-memory-decay
       name: '@ondra/cordis-plugin-ondra-memory-decay'
       inject:
         - ondra-memory-core
         - ondra-store-sqlite
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-memory-dedupe
       name: '@ondra/cordis-plugin-ondra-memory-dedupe'
       inject:
         - ondra-memory-core
         - ondra-store-sqlite
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-memory-dream
       name: '@ondra/cordis-plugin-ondra-memory-dream'
       inject:
@@ -407,10 +344,6 @@
         - ondra-store-sqlite
         - magpie
         - ondra-config-schema
-        - ondra-identity
-        - ondra-memory-dedupe
-        - ondra-memory-graph
-        - ondra-snapshot
     # 三支做梦 = 三个实例。分支在构造时定死（run() 见到 mode 不一致会返回 mode-mismatch，
     # 不会偷偷按配置跑），所以靠 service-key 区分；副键由 resolveServiceKey 读。
     - id: ondra-memory-dream-light
@@ -419,10 +352,6 @@
         - ondra-memory-core
         - ondra-store-sqlite
         - ondra-config-schema
-        - ondra-identity
-        - ondra-memory-dedupe
-        - ondra-memory-graph
-        - ondra-snapshot
       config:
         service-key: ondra-memory-dream-light
         mode: lightweight
@@ -434,9 +363,6 @@
         - magpie
         - ondra-memory-graph
         - ondra-config-schema
-        - ondra-identity
-        - ondra-memory-dedupe
-        - ondra-snapshot
       config:
         service-key: ondra-memory-dream-surreal
         mode: surreal
@@ -444,7 +370,6 @@
       name: '@ondra/cordis-plugin-ondra-memory-extract'
       inject:
         - ondra-config-schema
-        - ondra-identity
       # 刻意不声明 inject（与插件源码 index.js:55 的注释一致）：声明后网关缺席
       # 会让整插件停在 PENDING，反而看不出「装了提炼但模型不可用」。
       # 顺序由 boot-settle 在 `llm` 就位后重启来解决。
@@ -454,7 +379,6 @@
         - ondra-store-sqlite
         - ondra-memory-core
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-memory-heal
       name: '@ondra/cordis-plugin-ondra-memory-heal'
       inject:
@@ -462,124 +386,88 @@
         - ondra-memory-audit
         - ondra-memory-dedupe
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-memory-humanlike
       name: '@ondra/cordis-plugin-ondra-memory-humanlike'
       inject:
         - ondra-memory-core
         - ondra-store-sqlite
         - ondra-config-schema
-        - ondra-identity
-        - ondra-memory-graph
     - id: ondra-memory-intake
       name: '@ondra/cordis-plugin-ondra-memory-intake'
       inject:
         - ondra-memory-core
         - ondra-memory-extract
         - ondra-config-schema
-        - ondra-path-layout
-        - ondra-persona-loader
     - id: ondra-memory-pool
       name: '@ondra/cordis-plugin-ondra-memory-pool'
       inject:
         - ondra-store-sqlite
         - ondra-memory-core
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-memory-prospective
       name: '@ondra/cordis-plugin-ondra-memory-prospective'
       inject:
         - ondra-memory-core
         - ondra-store-sqlite
-        - ondra-clock
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-memory-recall
       name: '@ondra/cordis-plugin-ondra-memory-recall'
       inject:
         - ondra-memory-core
         - ondra-config-schema
-        - ondra-identity
-        - ondra-memory-graph
-        - ondra-memory-recognition
-        - ondra-memory-vector
     - id: ondra-memory-recognition
       name: '@ondra/cordis-plugin-ondra-memory-recognition'
       inject:
         - ondra-memory-core
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-memory-vector
       name: '@ondra/cordis-plugin-ondra-memory-vector'
       inject:
         - ondra-config-schema
-        - ondra-identity
-        - ondra-memory-core
-        - ondra-store-json
-        - ondra-store-sqlite
     - id: ondra-multimodal-memory
       name: '@ondra/cordis-plugin-ondra-multimodal-memory'
       inject:
         - ondra-memory-core
         - ondra-evidence-gate
         - ondra-store-sqlite
-        - ondra-asr
-        - ondra-clock
         - ondra-config-schema
-        - ondra-identity
-        - ondra-vision
     - id: ondra-onboarding
       name: '@ondra/cordis-plugin-ondra-onboarding'
       inject:
-        - ondra-clock
         - ondra-config-schema
-        - ondra-path-layout
     - id: ondra-oral
       name: '@ondra/cordis-plugin-ondra-oral'
       inject:
         - ondra-config-schema
-        - ondra-emotion-express
-        - ondra-identity
     - id: ondra-organ-gate
       name: '@ondra/cordis-plugin-ondra-organ-gate'
       inject:
-        - ondra-clock
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-organ-host
       name: '@ondra/cordis-plugin-ondra-organ-host'
       inject:
-        - ondra-clock
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-persona-assemble
       name: '@ondra/cordis-plugin-ondra-persona-assemble'
       inject:
         - ondra-persona-core
         - ondra-persona-vars
         - ondra-config-schema
-        - ondra-filter-chain
-        - ondra-identity
-        - ondra-memory-core
     - id: ondra-persona-core
       name: '@ondra/cordis-plugin-ondra-persona-core'
       inject:
         - ondra-persona-loader
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-persona-evolve
       name: '@ondra/cordis-plugin-ondra-persona-evolve'
       inject:
         - ondra-store-sqlite
         - ondra-config-schema
-        - ondra-identity
-        - ondra-persona-loader
     - id: ondra-persona-loader
       name: '@ondra/cordis-plugin-ondra-persona-loader'
       inject:
         - ondra-path-layout
         - ondra-config-schema
-        - ondra-identity
       config:
         bundledDir: content/personas/bundled
         factoryPersona: oh-jingjing
@@ -589,52 +477,39 @@
       inject:
         - ondra-persona-core
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-port-picker
       name: '@ondra/cordis-plugin-ondra-port-picker'
       inject:
-        - ondra-clock
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-privacy
       name: '@ondra/cordis-plugin-ondra-privacy'
       inject:
-        - ondra-clock
         - ondra-config-schema
-        - ondra-identity
-        - ondra-path-layout
     - id: ondra-proactive-gate
       name: '@ondra/cordis-plugin-ondra-proactive-gate'
       inject:
         - ondra-path-layout
-        - ondra-clock
         - ondra-config-schema
-        - ondra-identity
     # §18.4 主动开口两阶段账本：inspect 只读、reserve/commit/release 分离，commit 须带送达回执。
     - id: ondra-ledger
       name: '@ondra/cordis-plugin-ondra-ledger'
       inject:
         - ondra-path-layout
-        - ondra-clock
-        - ondra-identity
     # §18.3 主动开口机会编排：定时检查→选题→恰一次成稿→记账→投递→镜像。
     - id: ondra-impulse
       name: '@ondra/cordis-plugin-ondra-impulse'
       inject:
         - ondra-ledger
-        - ondra-identity
     # §18.5 完整人设包按需读取：一种线格式 + 全端唯一 wireToBlocks 适配器。
     - id: ondra-folio
       name: '@ondra/cordis-plugin-ondra-folio'
       inject:
         - ondra-persona-loader
-        - ondra-identity
     # §18.6 设置页目录与搜索服务（只读投影，不含 Widget；值写入仍走 ondra-settings）。
     - id: ondra-settings-catalog
       name: '@ondra/cordis-plugin-ondra-settings-catalog'
       inject:
         - ondra-config-schema
-        - ondra-identity
     # §21 内置 GitHub 加速（三档后端 × 两种接管，只服务 GitHub 域名；与主仓同为 MIT）。
     - id: ondra-gh-accel
       name: '@ondra/cordis-plugin-ondra-gh-accel'
@@ -643,9 +518,7 @@
       inject:
         - ondra-path-layout
         - ondra-proactive-gate
-        - ondra-clock
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-proactive-reason
       name: '@ondra/cordis-plugin-ondra-proactive-reason'
       inject:
@@ -654,60 +527,41 @@
         - ondra-emotion-express
         - ondra-drive-gap
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-process-host
       name: '@ondra/cordis-plugin-ondra-process-host'
       inject:
-        - ondra-clock
         - ondra-config-schema
-        - ondra-identity
-        - ondra-path-layout
     - id: ondra-prompt-inject
       name: '@ondra/cordis-plugin-ondra-prompt-inject'
       inject:
         - ondra-memory-recall
         - ondra-memory-core
         - ondra-config-schema
-        - ondra-identity
-        - ondra-inject-dedupe
-        - ondra-memory-pool
     - id: ondra-rhythm
       name: '@ondra/cordis-plugin-ondra-rhythm'
       inject:
-        - ondra-clock
         - ondra-config-schema
-        - ondra-emotion-express
-        - ondra-identity
     - id: ondra-rhythm-typing
       name: '@ondra/cordis-plugin-ondra-rhythm-typing'
       inject:
         - ondra-config-schema
-        - ondra-identity
-        - ondra-rhythm
     - id: ondra-sandbox
       name: '@ondra/cordis-plugin-ondra-sandbox'
       inject:
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-snapshot
       name: '@ondra/cordis-plugin-ondra-snapshot'
       inject:
         - ondra-store-sqlite
         - ondra-path-layout
-        - ondra-identity
     - id: ondra-startup-check
       name: '@ondra/cordis-plugin-ondra-startup-check'
       inject:
-        - ondra-clock
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-store-json
       name: '@ondra/cordis-plugin-ondra-store-json'
       inject:
         - ondra-config-schema
-        - ondra-identity
-        - ondra-path-layout
-        - ondra-store-sqlite
     # 关掉内存后端：它先于 sqlite 提供同接口的服务，记忆内核会抢在
     # sqlite 就绪前选它，数据只活在进程里，退出即丢（实测踩到）。
     # 内存后端（cordis-plugin-ondra-store-memory）刻意不写进这份清单：
@@ -725,9 +579,7 @@
       name: '@ondra/cordis-plugin-ondra-tts'
       inject:
         - ondra-path-layout
-        - ondra-clock
         - ondra-config-schema
-        - ondra-identity
       # 出厂默认与界面「朗读回复」一致：关闭。用户层在 settings.json 里
       # 显式 enable=true 时仍会盖过这一层（四层合并 factory < user）。
       config:
@@ -735,30 +587,19 @@
     - id: ondra-tts-gate
       name: '@ondra/cordis-plugin-ondra-tts-gate'
       inject:
-        - ondra-clock
         - ondra-config-schema
-        - ondra-emotion-core
-        - ondra-emotion-express
-        - ondra-identity
-        - ondra-tts
     - id: ondra-vision
       name: '@ondra/cordis-plugin-ondra-vision'
       inject:
-        - ondra-clock
         - ondra-config-schema
-        - ondra-identity
-        - ondra-privacy
     - id: ondra-window
       name: '@ondra/cordis-plugin-ondra-window'
       inject:
         - ondra-config-schema
-        - ondra-identity
     - id: ondra-worldbook
       name: '@ondra/cordis-plugin-ondra-worldbook'
       inject:
         - ondra-config-schema
-        - ondra-identity
-        - ondra-path-layout
 
     # ── 安全边界：普通用户默认只能写工作区，不能越界 ─────────────
     # sdk-minimal 默认把 filesystem 挂成 dsh-fs-local，并给
@@ -805,10 +646,6 @@
     # 依赖本来就缺席的（asr 没 privacy、installer 没 manifest）不在此列。
     - id: ondra-boot-settle
       name: '@ondra/cordis-plugin-ondra-boot-settle'
-      inject:
-        - ondra-identity
-        - ondra-path-layout
-        - ondra-store-sqlite
       config:
         services:
           - ondra-store-sqlite

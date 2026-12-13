@@ -1,12 +1,18 @@
 #!/usr/bin/env node
 /**
- * 软依赖可见性门禁：apply 期直接 `ctx.get()` 的跨插件服务必须在 profile 行里声明 `inject`。
+ * 必需依赖可见性门禁：只给「配置 schema」这类缺了就会静默坏掉的依赖加硬 inject。
  *
  * 背景（2026-12-13）：cordis 的 `ctx.get(name)` 默认 strict，排除仍在 LOADING 的
  * provider fiber。于是「provider 在装配表里排在前面」并不足以让兄弟插件在 apply
  * 期读到它：只有 `inject` 建立的父子关系才会让 provider 先 ACTIVE。此前 67 个
  * 插件都在 apply 期同步取 `ondra-config-schema` 却没声明 inject，配置被静默丢掉，
  * 真实启动 stderr 会打印 `tts-gate 装载期配置：schema 缺席`。
+ *
+ * 但**不能**把所有 `ctx.get()` 都升级成硬 inject：大多数服务是可选降级点。曾经
+ * 一次性补了 234 条边，把 `ondra-emotion-express -> ondra-emotion`、
+ * `ondra-memory-vector -> ondra-store-json` 这种「缺席也能跑」的软依赖变成硬等待，
+ * 结果 20 个插件永远 pending，主动开口与消息投递全部超时。门禁因此只强制
+ * `REQUIRED` 白名单里的依赖；其余取值保持软取，缺席时由插件自己降级。
  *
  * 本门禁只取每个包的 **主入口**（package.json.main）做 apply 体分析；`magpie/user-api`
  * 这类子路径插件不算进父包，避免把运行时回调误判为 apply 期依赖。对主入口里的
@@ -85,6 +91,7 @@ const provideRe = new RegExp(`\\bprovide\\(\\s*(${KEY})\\s*,`, 'g');
 const arrowGetRe = new RegExp(`(?:\\([^)]*\\)|[A-Za-z0-9_]+)\\s*=>\\s*ctx\\??\\.get\\??\\(\\s*${KEY}\\s*\\)`, 'g');
 const constRe = /(?:export\s+)?const\s+([A-Z0-9_]+)\s*=\s*['"]([^'"]+)['"]/g;
 
+const REQUIRED = new Set(['ondra-config-schema']);
 const gets = new Map();
 const provides = new Map();
 for (const ent of readdirSync(PLUGINS, { withFileTypes: true })) {
@@ -125,14 +132,29 @@ for (const row of rows) {
 const gaps = [];
 for (const row of rows) {
   for (const key of gets.get(row.pkg) ?? []) {
+    if (!REQUIRED.has(key)) continue;
     const provider = keyToRow.get(key);
     if (!provider || provider.id === row.id || provider.disabled) continue;
     if (row.inject.has(provider.id)) continue;
-    gaps.push(`${row.id} 取 ${key}，但 provider ${provider.id} 未在 inject 中`);
+    gaps.push(`${row.id} 取必需服务 ${key}，但 provider ${provider.id} 未在 inject 中`);
   }
 }
-check('apply 期跨插件直接取值均已声明 inject', gaps.length === 0,
+check('apply 期必需服务均已声明 inject', gaps.length === 0,
   gaps.length === 0 ? undefined : `\n  ${gaps.slice(0, 12).join('\n  ')}${gaps.length > 12 ? `\n  …另 ${gaps.length - 12} 项` : ''}`);
+
+// 硬 inject 只能指向装配表里真实存在且未禁用的行；否则消费方会永久 pending。
+const badTargets = [];
+for (const row of rows) {
+  for (const target of row.inject) {
+    const provider = rows.find(r => r.id === target);
+    if (!provider) badTargets.push(`${row.id} inject 了不存在的 provider ${target}`);
+    else if (provider.disabled && !row.disabled) {
+      badTargets.push(`${row.id} 仍在运行，却 inject 了已禁用的 ${target}`);
+    }
+  }
+}
+check('inject 目标均存在且未禁用', badTargets.length === 0,
+  badTargets.length === 0 ? undefined : `\n  ${badTargets.slice(0, 12).join('\n  ')}`);
 
 // 顺手钉住依赖图无环：inject 一多最容易把原本可降级的链变成装载死循环。
 const ids = new Set(rows.map(r => r.id));
@@ -157,4 +179,4 @@ if (fails.length > 0) {
   for (const line of fails) console.error(`  · ${line}`);
   process.exit(1);
 }
-console.log(`OK 软依赖可见性门禁通过（${ok} 项断言：apply 期直取均声明 inject，依赖图无环）`);
+console.log(`OK 必需依赖可见性门禁通过（${ok} 项断言：必需服务已声明 inject，inject 目标有效，依赖图无环）`);

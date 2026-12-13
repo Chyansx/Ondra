@@ -200,6 +200,10 @@ try {
 }
 const mountErr = mount?.stderr ?? '';
 check('真实 mount 无 apply 期配置降级告警', !mountErr.includes('schema 缺席'), mountErr.slice(0, 300));
+// 硬 inject 指向缺席/被禁用的 provider 时，消费方会永久 pending；用户看到的是
+// 「插件装了却没反应」。真实 mount 必须一个 pending 都没有。
+const pendingLine = (mountErr.match(/pending \(waiting for service:[^\n]*/) ?? [''])[0];
+check('真实 mount 无永久 pending 插件', pendingLine === '', pendingLine.slice(0, 300));
 const disabledLine = (mountErr.match(/disabling profile plugin row[^\n]*/) ?? [''])[0];
 const incompatibleLine = (mountErr.match(/incompatible with dsh[^\n]*/) ?? [''])[0];
 check('真实 mount（--help）退出码 0', mount?.status === 0, `rc=${mount?.status}`);
