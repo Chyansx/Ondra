@@ -42,7 +42,14 @@ jobs:
           node-version: '24'
       - name: Install unzip for the Windows Flutter setup
         if: runner.os == 'Windows'
-        run: choco install unzip --yes --no-progress
+        shell: pwsh
+        run: |
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+            choco install unzip --yes --no-progress
+          }
+          "C:\ProgramData\chocolatey\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $env:Path = "C:\ProgramData\chocolatey\bin;$env:Path"
+          unzip -v | Select-Object -First 2
       - uses: subosito/flutter-action@v2
         with:
           channel: stable

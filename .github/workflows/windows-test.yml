@@ -25,6 +25,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      # windows-latest 的 Git Bash 有时不带 unzip；flutter-action 解压 SDK 时会以 127 失败。
+      - name: 确保 unzip 可用
+        shell: pwsh
+        run: |
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+            choco install unzip --no-progress -y
+            $env:Path = "C:\ProgramData\chocolatey\bin;$env:Path"
+            "C:\ProgramData\chocolatey\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+          unzip -v | Select-Object -First 2
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
