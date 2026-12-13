@@ -268,11 +268,53 @@ function findDshPkg(nodeBin) {
   }
 
   /*
-   * dry-run 不启动 npm：即使 npm root 也可能写日志/缓存。非常规前缀请显式指定。
-   * 本机没装 906MB 的官方包时，回退到仓库里的静态骨架——它只让预检把
-   * 「缺哪些上游依赖」列清楚，绝不假装能装配出可运行产物。
+   * dry-run 不写仓库、不启动 npm；只使用事先准备好的临时目录缓存：
+   * 版本必须跟 vendor/dsh 的 provenance 对齐，否则预检会在版本一致性那步
+   * 正确地报错（asar 里的版本可能更新，不能拿来假装匹配）。
+   * 准备不出来再退回静态骨架，只列缺失依赖，绝不假装能装配产物。
    */
   if (dryRun) {
+    // 回退①：按 vendor provenance 的版本从 registry 取匹配源（缓存于临时目录）。
+    try {
+      const provFile = path.join(REPO, 'vendor', 'dsh', 'PROVENANCE.json');
+      const version = JSON.parse(fs.readFileSync(provFile, 'utf8')).upstream_version;
+      if (typeof version === 'string' && /^\d/.test(version)) {
+        const srcRoot = path.join(os.tmpdir(), `ondra-dsh-src-${version}`);
+        const pkg = path.join(srcRoot, 'node_modules', '@deepseek-ai', 'dsh');
+        // dry-run 绝不自己装包（见 check_assemble_dry_run.mjs）；只认事先
+        // 由 `node tool/prepare_dsh_source.mjs` 准备好的缓存目录。
+        if (fs.existsSync(path.join(pkg, 'package.json'))) {
+          say(`dsh 包   : 从 registry 准备匹配源 dsh@${version}（${pkg}）`);
+          return pkg;
+        }
+      }
+    } catch (error) {
+      warn(`  ! 读 vendor provenance 失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+    // 回退②：本机 Electron 宿主的 app.asar 里带完整官方 dsh 安装（含依赖闭包），
+    // 不需要联网也不用改全局环境。抽取失败就继续走骨架，不把 dry-run 卡死。
+    const asarScript = path.join(REPO, 'tool', 'dsh_source_from_asar.mjs');
+    const asar = process.env.ONDRA_DSH_ASAR
+      || path.join('/Applications', 'DeepSeek Harness.app', 'Contents', 'Resources', 'app.asar');
+    if (fs.existsSync(asarScript) && fs.existsSync(asar)) {
+      const extracted = spawnSync(process.execPath, [asarScript, '--full'], {
+        encoding: 'utf8',
+        env: process.env,
+        timeout: 10 * 60 * 1000,
+      });
+      const dir = extracted.status === 0
+        ? extracted.stdout.trim().split(/\r?\n/).pop()
+        : undefined;
+      // 抽取结果指向 dsh 包本身；它的依赖与它同级（<root>/node_modules/@deepseek-ai/dsh）。
+      const nmRoot = dir && path.dirname(path.dirname(path.dirname(dir)));
+      if (dir && fs.existsSync(path.join(dir, 'package.json'))
+          && fs.existsSync(path.join(nmRoot, 'node_modules'))) {
+        say(`dsh 包   : 从本机 app.asar 抽取官方源（${dir}）`);
+        return path.resolve(dir);
+      }
+      warn('  ! app.asar 抽取官方 dsh 源失败，继续用静态骨架预检');
+    }
+    // 回退③：静态骨架只让预检把「缺哪些上游依赖」列清楚，绝不假装能装配产物。
     const fixture = path.join(REPO, 'tool', 'fixtures', 'dsh-pkg');
     if (fs.existsSync(path.join(fixture, 'lib', 'bin.js'))) {
       say('dsh 包   : 本机未装官方包，改用静态骨架（只做依赖预检，不能装配产物）');
@@ -1368,6 +1410,7 @@ if (dryRun) {
     if (fs.existsSync(target)) say(`  ${item.padEnd(8)}: ${mb(sizeOf(target))}`);
   }
   say(`  合计    : ${mb(sizeOf(tmp))}`);
+  say('  未写入产物；未尝试 npm 补装（源来自本机已缓存 / app.asar / 显式指定）');
   rimrafQuietly(tmp, 'dry-run 临时目录');
   process.exit(0);
 }

@@ -38,14 +38,14 @@
 | ② 桌面聊天一轮通 | 真机 | 真机排除 |
 | ③ 记忆提炼一轮通 | 真机 | 真机排除 |
 | ④ `grep -rn "ondra-llm-gateway" plugin-profile lib` 为空 | 同名 grep | `plugin-profile/` 0 命中；`lib/app/profile_patch_merge.dart` 有 4 处命中（行 110–130）→ **字面红 / 语义绿**，详见「红项 R-1」 |
-| 附：`node tool/assemble_runtime.mjs --dry-run` | 原命令 | `rc=1`：本机无官方 `@deepseek-ai/dsh` 源安装，回退 `tool/fixtures/dsh-pkg` 后版本不匹配 → **环境红**，详见「红项 R-2」 |
+| 附：`node tool/assemble_runtime.mjs --dry-run` | 原命令 | **已转绿（2026-12-13）**：`rc=0`，回退① 从 registry 取与 `vendor/dsh/PROVENANCE.json` 对齐的 `dsh@0.2.2-rc.1`（缓存临时目录），234 闭包包、体积预检全过；详见 R-2 |
 
 ### P3 · llama.cpp 本地分支
 
 `node tool/check_magpie_llamacpp.mjs` → `OK magpie-llamacpp 本地分支门禁通过（101 项断言，覆盖 P3 退出标准①–⑤）`。
 退出标准①（假 server 五条）与③（manifest 缺文件报 `runtime-missing` 且不崩）由假夹具覆盖 → **绿**；
 ②「真机导入一个 GGUF → 一轮对话出字」→ 真机排除；
-④ `flutter test` 本轮全量 **875 通过 / 5 跳过 / 0 失败** → **绿**。
+④ `flutter test` 本轮全量 **890 通过 / 20 跳过 / 0 失败** → **绿**。
 
 ### P4 · OFM 免费分支
 
@@ -77,7 +77,7 @@
 
 ### P8 · 出包与双路回归
 
-①「装配后五个 `@ondra/` 新包都在运行时里」需要官方 dsh 源安装（同 R-2），本机只有静态骨架，无法出正式包 → **环境阻塞**。
+① 装配预检 `node tool/assemble_runtime.mjs --dry-run` 已 `rc=0`（同 R-2）；dry-run 按设计不落盘，正式 ZIP 出包属真机环节 → **预检绿 / 出包真机排除**。
 ② ZIP 解压启动、全新资料五域各一条；③ 旧资料升级后旧 provider / 旧 API Key / 旧模型选择全部消失；④ 五域联动（本地模型 + 飞书 + 桌面截图 + 免费额度提示）→ 全部真机，见清单二节。
 
 ## 红项（按 M-1 要求开条目）
@@ -89,15 +89,18 @@
 - 证据：`cordis.patch.yml` 里 0 命中，`lib/` 里仅清理器命中，`check_model_hub.mjs` 110 项断言全绿（新服务 `magpie` 已接管 7 消费者）。
 - 处置：**不把清理器字符串改成拼接来骗 grep**（那样会让幂等清理失效，违反 R-12）。建议在手册下一次修订时把判据 ④ 改成「`plugin-profile/cordis.patch.yml` 与模型消费者中无 `ondra-llm-gateway` 服务键；一次性清理器允许保留旧键字面量」。手册原件已移入废纸篓，本轮不改它。
 
-### R-2 · `assemble_runtime.mjs --dry-run` 依赖官方内核源
+### R-2 · `assemble_runtime.mjs --dry-run` 依赖官方内核源（已闭环）
 
-- 原命令 `node tool/assemble_runtime.mjs --dry-run` → `rc=1`，显式指定 `ONDRA_DSH_PKG=/tmp/dsh-rc1-real/node_modules/@deepseek-ai/dsh` 后仍 `rc=1`：预检要求源安装版本匹配，不会自动降级到 latest，回退的 `tool/fixtures/dsh-pkg` 不满足。
-- 这是清单六.3 已列的环境项，不是新缺口；不把 fixture 冒充正式装配。
-- P8 ① 与 P2 附命令都卡在同一处，故两条同判环境阻塞。
+- 原状态：`rc=1`，本机无官方 `@deepseek-ai/dsh` 源安装，fixture 版本不匹配；P8 ① 与 P2 附命令同判环境阻塞。
+- 处置（2026-12-13）：`tool/assemble_runtime.mjs --dry-run` 增加三级回退，且**不写仓库**：
+  1. 显式命令 `node tool/prepare_dsh_source.mjs` 按 `vendor/dsh/PROVENANCE.json` 的 `upstream_version` 在临时目录装匹配源（本机 `0.2.2-rc.1`，652 包 / 11 s）；dry-run 只认缓存、自己绝不装包，预检闭包 234 包；
+  2. registry 不可用时从本机 Electron `app.asar` 抽取完整官方安装（`tool/dsh_source_from_asar.mjs --full`，含 `app.asar.unpacked` 原生文件，20668 文件 / 185 MB；本机为 `0.2.2-rc.5`，会因版本一致性预检正确报红，不拿它冒充匹配源）；
+  3. 仍失败才回静态骨架，只列缺失依赖。
+- 实测：`node tool/assemble_runtime.mjs --dry-run` **rc=0**，体积预检完成。R-2 从红项转绿；清单六.3 的「app.asar 抽取回退」已落地。
 
 ## 结论
 
 - 八阶段中**所有可在本机验证的退出标准均已实跑通过**：P1 4 项、P2 1 项、P3 3 项、P4 5 项、P5 5 项、P6 5 份门禁、P7 6 项。
-- 两处红项分别是 R-1（判据字面与幂等清理器冲突，语义已达成，需手册修订判据）和 R-2（官方 dsh 源安装缺失，清单六.3 已列）。
+- 唯一红项是 R-1（判据字面与幂等清理器冲突，语义已达成，需手册修订判据）；R-2 已闭环。
 - 其余为清单二节明确排除的真机演示项，**不判绿也不判红**。
 - 本对账只补证据，不重做施工，不改动任何模型/插件代码。
