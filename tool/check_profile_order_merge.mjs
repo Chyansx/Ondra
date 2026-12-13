@@ -28,15 +28,20 @@ const merge = readFileSync(join(root, 'lib/app/profile_order_merge.dart'), 'utf8
 const test = readFileSync(join(root, 'test/profile_order_merge_test.dart'), 'utf8');
 
 // ── §1 接线位置：补缺 → 升级 → 合并清单 ───────────────────────────────
-const fillAt = seed.indexOf('_fillMissing(');
-const upgradeAt = seed.indexOf('_upgradeOwnedFiles(');
-const mergeAt = seed.indexOf('_mergePluginOrder(');
-check('补缺 → 升级 → 合并依次调用', fillAt > 0 && upgradeAt > fillAt && mergeAt > upgradeAt, `fill=${fillAt} upgrade=${upgradeAt} merge=${mergeAt}`);
+// 必须查**调用点**，不是函数定义位置：定义先后随重构变化，与运行时顺序无关。
+const callBlock = seed.slice(
+  seed.indexOf('final changed = <String>{};'),
+  seed.indexOf('} on FileSystemException'),
+);
+const fillAt = callBlock.indexOf('_fillMissing(');
+const mergeAt = callBlock.indexOf('_mergePluginOrder(');
+const upgradeAt = callBlock.indexOf('_upgradeOwnedFiles(');
+check('补缺 → 清单登记 → 升级依次调用', fillAt > 0 && mergeAt > fillAt && upgradeAt > mergeAt, `fill=${fillAt} merge=${mergeAt} upgrade=${upgradeAt}`);
 check('合并在「目标已存在」的分支里（升级路径，不是首次铺设）', mergeAt > 0 && mergeAt < seed.indexOf('_copyTree('), '位置不对');
 check('合并结果记入 changed（日志与结果能看到）', /changed\.addAll\(\s*_mergePluginOrder\(/.test(seed), '没记账');
 
 // ── §2 三份清单都读到了 ─────────────────────────────────────────────────
-check('读源快照清单', /_snapshotOrderOf\(File\('\$\{source\.path\}/.test(seed), '没读新版默认');
+check('读源快照清单', /_snapshotOrderOf\(sourceFile\)/.test(seed), '没读新版默认');
 check('读目标当前清单', /_snapshotOrderOf\(targetFile\)/.test(seed), '没读用户当前');
 check('读上次记下的旧版默认', /manifest\['order'\] is List/.test(seed), '没读旧版默认');
 check('三份都交给 mergePluginOrder', /mergePluginOrder\(\s*oldDefaults: oldDefaults,\s*newDefaults: sourceOrder,\s*current: currentOrder,/.test(seed), '参数没对齐');
@@ -44,13 +49,13 @@ check('三份都交给 mergePluginOrder', /mergePluginOrder\(\s*oldDefaults: old
 // ── §3 写入必须可回滚 ───────────────────────────────────────────────────
 check('先写临时文件', /ondra-package\.json\.tmp/.test(seed), '没有临时文件');
 check('写完解析回验', /jsonDecode\(temp\.readAsStringSync\(\)\)/.test(seed), '没有回验');
-check('回验不过就删掉临时文件、不替换', /temp\.deleteSync\(\);\s*return const \[\];/.test(seed), '没兜底');
+check('回验不过就删掉临时文件、不替换', /temp\.deleteSync\(\);\s*return changed;/.test(seed), '没兜底');
 check('原子替换用 rename', /temp\.renameSync\(targetFile\.path\)/.test(seed), '没 rename');
 check('任何一份读不出来就一个字节都不动', /if \(sourceOrder == null \|\| currentOrder == null\) return const \[\];/.test(seed), '没有早退');
 
 // ── §4 基准要记进摘要清单 ───────────────────────────────────────────────
 check('摘要清单记下 order（下次判「用户删了什么」的唯一基准）', /'order': \?order/.test(seed), '没记');
-check('基准取目标的当前状态（含本次合入的）', /final order = _snapshotOrderOf\(\s*File\('\$target/.test(seed), '取错了');
+check('基准取随包快照的出厂 order（含本次合入的）', /final order = _snapshotOrderOf\(File\('\$source/.test(seed), '取错了');
 
 // ── §5 判据本身 ─────────────────────────────────────────────────────────
 check('用户删掉的项不补（keptRemoved）', /keptRemoved/.test(merge), '没有');

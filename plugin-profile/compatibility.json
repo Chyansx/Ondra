@@ -2,5 +2,9 @@
   "@ondra/cordis-plugin-ondra-filter-chain@2.1.2": [
     "0.2.1-rc.3",
     "0.2.2-rc.5"
+  ],
+  "@ondra/cordis-plugin-ondra-proactive-reason@2.1.2": [
+    "0.2.1-rc.3",
+    "0.2.2-rc.5"
   ]
 }

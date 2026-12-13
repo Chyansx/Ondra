@@ -48,7 +48,10 @@ check('坏值不抛（tryParse 而非 parse）', /int\.tryParse/.test(endpoint),
 
 const transport = codeOnly(read('lib/plugins/ondra-core/ondra-ui/ondra-chat/ui/transport/stdio_transport_io.dart'));
 check('桌面传输选择用户端点或随包进程内模型路由',
-  transport.includes('userSource.existsSync() ? userSource : automatic'), '未选择真实模型来源');
+  /userSource\.existsSync\(\)/.test(transport)
+  && /automatic\.existsSync\(\)/.test(transport)
+  && /route = automatic\.path/.test(transport)
+  && /'--patch', route/.test(transport), '未选择真实模型来源');
 check('桌面端启动内核时禁用隐式端口探测',
   /ONDRA_DESKTOP_IN_PROCESS/.test(read('lib/plugins/ondra-core/ondra-ui/ondra-chat/ui/transport/stdio_transport_io.dart')), '未声明进程内路由');
 

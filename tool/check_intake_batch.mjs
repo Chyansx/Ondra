@@ -52,6 +52,12 @@ function mount(config) {
                     return { id: `raw-${rawTurns.length}` };
                 };
             }
+            // 真实 memory-core 提供此投影（撤回/归池后由它统一模型视图）。
+            // 缺了它，批量触发时 projectModelRequest(...).messages 会抛错并被
+            // intake 的 catch 吞掉——门禁会误报「提炼没发生」。
+            if (prop === 'projectModelRequest') {
+                return (input) => ({ messages: input.messages });
+            }
             return () => undefined;
         },
     });

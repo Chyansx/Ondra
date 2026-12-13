@@ -106,7 +106,13 @@ void main() {
     await boot(label: 'first', baseUrl: baseUrl);
     final start = startOf('override-first');
 
-    expect(start['args'], ['--fixture-argument', '--profile', 'ondra']);
+    final args = start['args'] as List;
+    expect(args.take(3).toList(), ['--fixture-argument', '--profile', 'ondra']);
+    // P1 起桌面模型路由走显式 --patch：路由文件必须随内核启动参数进入内核，
+    // 光有 --profile 会让「用户端点 / 随包进程内模型」的选择落空。
+    expect(args.length, 5);
+    expect(args[3], '--patch');
+    expect(args[4], endsWith('/profiles/ondra/desktop-model.patch.yml'));
     expect(start['dshHome'], '${home.path}/first-dsh');
     expect(
       File('${home.path}/first-dsh/profiles/ondra/cordis.patch.yml')
