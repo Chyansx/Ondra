@@ -57,19 +57,17 @@ function readPolicies() {
   }))
 }
 
-/** 三个 provider 的真实窗口（与 patch 的 llm 段一致）。 */
+/** 当前唯一模型入口 `magpie` 的真实窗口（与 patch 的 llm 段一致）。 */
 const WINDOWS = {
-  'ondra-ui-magpie': 1048576,
   magpie: 1000000,
-  'local-qwen': 262144,
 }
 
-test('patch 里三条路由各有自己的策略，缺一条都算没对齐', () => {
+test('patch 里每条配置路由都有自己的策略，缺一条都算没对齐', () => {
   const policies = readPolicies()
-  assert.equal(policies.length, 3)
+  assert.equal(policies.length, 1)
   assert.deepEqual(
     policies.map((item) => item.provider),
-    ['ondra-ui-magpie', 'magpie', 'local-qwen'],
+    ['magpie'],
   )
   for (const policy of policies) {
     assert.ok(WINDOWS[policy.provider] !== undefined, `未知 provider ${policy.provider}`)
@@ -93,7 +91,7 @@ test('每条路由的触发线都为正，且过 §0B.3 的 0.3 判据', () => {
   }
 })
 
-test('三条路由的触发线各不相同——「按 provider 算」不是一句口号', () => {
+test('magpie 的触发线与 §0B.3 算式逐字一致', () => {
   const thresholds = readPolicies().map((policy) =>
     thresholdOf({
       window: WINDOWS[policy.provider],
@@ -102,18 +100,16 @@ test('三条路由的触发线各不相同——「按 provider 算」不是一�
       ratio: policy.thresholdRatio,
     }),
   )
-  // 838861 / 800000 / 163840：三条全不同，且小窗口那条是被第二项压下来的。
-  assert.deepEqual(thresholds, [838860, 800000, 163840])
-  assert.equal(new Set(thresholds).size, 3)
+  // 1000000 → min(800000, 1000000 − 8192 − 65536) = min(800000, 926272) = 800000
+  assert.deepEqual(thresholds, [800000])
 })
 
-test('local-qwen 是唯一「第二项真正起作用」的路由', () => {
-  const policy = readPolicies().find((item) => item.provider === 'local-qwen')
-  const w = WINDOWS['local-qwen']
-  const first = w * policy.thresholdRatio
-  const second = w - policy.maxTokens - policy.headroomTokens
+test('小窗口反例说明「按 provider 算」仍是硬约束', () => {
+  const w = 262144
+  const first = w * 0.8
+  const second = w - 256000 - 65536
   assert.ok(second < first, '小窗口上第二项必须小于第一项，否则说明 headroom/预留配错了')
-  assert.equal(thresholdOf({ window: w, reserved: policy.maxTokens, headroom: policy.headroomTokens, ratio: policy.thresholdRatio }), second)
+  assert.equal(thresholdOf({ window: w, reserved: 256000, headroom: 65536, ratio: 0.8 }), second)
 })
 
 test('手册 §0B.3 的反例仍然复现：262144 + 预留 256000 = 负数', () => {
@@ -132,13 +128,11 @@ test('loader 的 zod 契约接受这份配置（真 schema，不是我自己写�
   }
   const parsed = BasicCompactionEngine.Config['~standard'].validate(config)
   assert.equal(parsed.issues, undefined, JSON.stringify(parsed.issues))
-  assert.equal(parsed.value.modelPolicies.length, 3)
+  assert.equal(parsed.value.modelPolicies.length, 1)
   assert.deepEqual(
     parsed.value.modelPolicies.map((item) => [item.provider, item.model, item.maxTokens]),
     [
-      ['ondra-ui-magpie', 'group/ntars', 8192],
       ['magpie', 'group/ntars', 8192],
-      ['local-qwen', 'qwen3.6-35b-a3b', 32768],
     ],
   )
 })

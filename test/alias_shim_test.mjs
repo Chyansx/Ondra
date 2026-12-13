@@ -3,7 +3,7 @@
  * 而且**拿不到的时候不会崩**。
  *
  * 判据（手册 `:997`）：「写键名对齐垫片 `aliases/` → 装入合并版后 23 个读旧键的包不退化」。
- * 实测读旧键的包数：`ondra-store-sqlite` **25**、`ondra-emotion-core` 10、`ondra-llm-gateway` 8
+ * 实测读旧键的包数：`ondra-store-sqlite` **25**、`ondra-emotion-core` 10、`magpie` 8
  * —— 手册的 23 是旧数，以实测为准。
  *
  * 五条必须钉住的性质：
@@ -81,7 +81,7 @@ function makeCtx() {
 test('对照表：只列实测有读者的三组，且每组都带能力闸门', () => {
   assert.equal(name, 'ondra-aliases')
   const table = ALIAS_TABLE.map((spec) => `${spec.from}→${spec.to.join(',')}`)
-  assert.deepEqual(table, ['store→ondra-store-sqlite', 'emotion→ondra-emotion-core', 'modelBase→ondra-llm-gateway'])
+  assert.deepEqual(table, ['store→ondra-store-sqlite', 'emotion→ondra-emotion-core', 'modelBase→magpie'])
   assert.deepEqual([...ALIAS_TABLE[0].requires], STORE_METHODS)
   assert.deepEqual([...ALIAS_TABLE[1].requires], EMOTION_METHODS)
   assert.deepEqual([...ALIAS_TABLE[2].requires], MODEL_METHODS)
@@ -175,7 +175,7 @@ test('三组同时就绪 → 三个旧键全部到位，effect 标签可追溯',
   box.services.set('modelBase', withMethods(MODEL_METHODS))
   box.flush()
   const keys = box.provided.map((item) => item.key).sort()
-  assert.deepEqual(keys, ['ondra-emotion-core', 'ondra-llm-gateway', 'ondra-store-sqlite'])
+  assert.deepEqual(keys, ['magpie', 'ondra-emotion-core', 'ondra-store-sqlite'])
   assert.equal(box.effects.length, 3)
   for (const label of box.effects) assert.match(label, /^ondra-aliases: .+ ← .+$/)
 })

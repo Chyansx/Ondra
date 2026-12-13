@@ -16,6 +16,8 @@ const ONDRA = 'plugin-profile/node_modules/@ondra';
 const ROOT = join(import.meta.dirname, '..');
 const { ImpulseService } = await import(`./../${ONDRA}/cordis-plugin-ondra-impulse/lib/service.js`);
 const { LedgerService } = await import(`./../${ONDRA}/cordis-plugin-ondra-ledger/lib/service.js`);
+const { PORTS } = await import(`./../${ONDRA}/cordis-plugin-ondra-impulse/lib/types.js`);
+const { MAGPIE_SERVICE_KEY } = await import(`./../${ONDRA}/cordis-plugin-ondra-magpie/lib/types.js`);
 
 let ok = 0;
 const fails = [];
@@ -32,6 +34,8 @@ const eq = (label, actual, expected) => {
 };
 
 const log = { info() {}, warn() {}, debug() {}, error() {} };
+check('impulse 模型端口键与 magpie 唯一服务键一致', PORTS.model === MAGPIE_SERVICE_KEY,
+  `PORTS.model=${PORTS.model}，MAGPIE_SERVICE_KEY=${MAGPIE_SERVICE_KEY}`);
 const clock = () => ({ dayKey: () => 'DAY1' });
 const tmpDirs = [];
 function newDir() {

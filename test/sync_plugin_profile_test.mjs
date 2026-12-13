@@ -68,7 +68,7 @@ test('compatibility grants use plugin identity, not dependency requirement keys'
     fs.readFileSync(path.join(dest, 'compatibility.json'), 'utf8'),
   );
   assert.deepEqual(grants, {
-    '@ondra/cordis-plugin-fixture@1.2.3': ['0.2.1-rc.3'],
+    '@ondra/cordis-plugin-fixture@1.2.3': ['0.2.2-rc.5'],
   });
   fs.rmSync(tmp, { recursive: true, force: true });
 });

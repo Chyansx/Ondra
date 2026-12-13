@@ -22,18 +22,25 @@ const DAY = 86_400_000
 /** 内存假存储：形状与 `ondra-store-sqlite` 的端口一致，只实现本插件用到的三个方法。 */
 function fakeStore() {
   const rows = new Map()
+  const daily = new Map()
   return {
     rows,
+    daily,
     ensureTable() {
       return { issues: [] }
     },
-    select(_table, query) {
+    runSql() {
+      // 视图/迁移语句由真 sqlite 执行；这里只验关系状态机，不验 SQL 文本。
+    },
+    select(table, query) {
+      const bucket = table === 'relationship_daily' ? daily : rows
       const want = query.where?.[0]?.value
-      const row = rows.get(String(want))
+      const row = bucket.get(String(want))
       return row === undefined ? [] : [{ ...row }]
     },
-    upsert(_table, row) {
-      rows.set(String(row.peer_id), { ...row })
+    upsert(table, row) {
+      if (table === 'relationship_daily') daily.set(String(row.key), { ...row })
+      else rows.set(String(row.peer_id), { ...row })
     },
   }
 }

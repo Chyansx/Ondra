@@ -199,6 +199,7 @@ try {
   }
 }
 const mountErr = mount?.stderr ?? '';
+check('真实 mount 无 apply 期配置降级告警', !mountErr.includes('schema 缺席'), mountErr.slice(0, 300));
 const disabledLine = (mountErr.match(/disabling profile plugin row[^\n]*/) ?? [''])[0];
 const incompatibleLine = (mountErr.match(/incompatible with dsh[^\n]*/) ?? [''])[0];
 check('真实 mount（--help）退出码 0', mount?.status === 0, `rc=${mount?.status}`);

@@ -415,6 +415,19 @@ const evidence = {};
 }
 
 // ── 汇总 ────────────────────────────────────────────────────────────────
+// 使用面：bot-core 只注册内核、不碰网络，必须默认常开；否则用户「只打开 QQ 适配器」
+// 时核心仍被 disabled，通道看着装好却完全不工作。
+{
+    const patch = readFileSync(join(ROOT, 'plugin-profile', 'cordis.patch.yml'), 'utf8');
+    const row = (patch.match(/^    - id: bot-core\b[\s\S]*?(?=^    - id: |\Z)/m) ?? [''])[0];
+    check(row !== '' && !/^\s*disabled:\s*true\s*$/m.test(row),
+        'bot-core 默认启用：打开任一平台适配器即可用', 'bot-core 仍被 disabled');
+    for (const platform of ['bot-qq', 'bot-wecom', 'bot-feishu', 'bot-dingtalk', 'bot-wechat-claw']) {
+        const adapterRow = (patch.match(new RegExp(`^    - id: ${platform}\\b[\\s\\S]*?(?=^    - id: |\\Z)`, 'm')) ?? [''])[0];
+        check(/^\s*disabled:\s*true\s*$/m.test(adapterRow), `${platform} 默认关闭（无凭据不启动）`, `${platform} 未默认关闭`);
+    }
+}
+
 if (fail.length > 0) {
     console.error(`FAIL bot-core 门禁：${fail.length} 项不合规 / ${ok.length} 项通过`);
     for (const line of fail)

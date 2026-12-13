@@ -337,6 +337,8 @@ function buildWanted() {
  * 同步是「用运行时覆盖仓库」的方向，一旦仓库里有未提交的工作，这个方向就是数据损失。
  */
 function uncommittedInDest() {
+  // 目标还不存在 = 没有可覆盖的工作，不是「读不到 git 状态」。
+  if (!fs.existsSync(DEST)) return [];
   try {
     const out = execFileSync('git', ['-C', DEST, 'status', '--porcelain', '.'], {
       encoding: 'utf8',

@@ -433,7 +433,7 @@ test('filtered-empty output fails closed instead of leaking the original reply',
 test('review limits are per session/turn; urgent guidance is not truncated or forced into roleplay', async () => {
     const h = await harness();
     const reviewed = [];
-    h.ctx.provide('ondra-llm-gateway', { available: true, async complete(input) {
+    h.ctx.provide('magpie', { available: true, async complete(input) {
         reviewed.push(input);
         return { text: '分数：90\n反馈：无' };
     } });
@@ -468,7 +468,7 @@ test('review limits are per session/turn; urgent guidance is not truncated or fo
 
 test('organ gate runs before real tool admission; unknown tools and other permissions survive', async () => {
     const h = await harness();
-    await h.core('dsh-system-prompt'); await h.core('dsh-tools');
+    await h.core('dsh-system-prompt'); await h.core('dsh-tools'); await h.core('dsh-tool-executor-native');
     for (const name of ['read', 'edit', 'bash', 'web_fetch', 'brand_new_capability']) h.ctx.tools.register({ name, description: name, parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) });
     const gate = await h.plugin('organ-gate', { mode: 'enforce', minToolsToGate: 1, minKeepTools: 1, maxDenyRatio: 0.9 });
     let toolContext;
@@ -480,13 +480,13 @@ test('organ gate runs before real tool admission; unknown tools and other permis
     const signal = new AbortController().signal;
     // dsh-tools 当前版本把“可见性”与“执行准入”统一放在 view() 里；
     // resolve() 是旧版 API，在本机内核里已经不存在。
-    const tools = h.ctx.tools.view(a);
     const names = h.ctx.tools.schemas(a).map(t => t.name);
     assert.deepEqual(names.sort(), ['brand_new_capability', 'read']);
-    const prompt = await h.ctx.systemPrompt.assemble({ ...assembleContextFor(a, signal), toolSet: tools });
+    const toolSet = await h.ctx.tools.resolve({ agent: a, signal });
+    const prompt = await h.ctx.systemPrompt.assemble({ ...assembleContextFor(a, signal), toolSet });
     assert.deepEqual(prompt.tools.map(t => t.name).sort(), names, 'advertised schema equals executable admission');
-    assert.equal(h.ctx.tools.resolveExecution('edit', a), undefined);
-    assert.ok(h.ctx.tools.resolveExecution('read', a));
+    assert.equal(h.ctx.tools.executable('edit', a, toolSet), undefined);
+    assert.ok(h.ctx.tools.executable('read', a, toolSet));
     assert.equal(h.ctx.tools.schemas(b).length, 5);
     await agentEvents(h.ctx, a).waterfall('agent/pre-step', { turn: 1, step: 1, signal, messages: [user('读文件')] }, () => Promise.resolve({ kind: 'enter', messages: [] }));
     assert.deepEqual(h.ctx.tools.schemas(a).map(t => t.name).sort(), names);
@@ -494,12 +494,13 @@ test('organ gate runs before real tool admission; unknown tools and other permis
     start(h.ctx, a, 2);
     assert.equal(h.ctx.tools.get('bash', a), undefined, 'permission guard never lifted');
     assert.ok(h.ctx.tools.get('edit', a));
+    toolSet.dispose();
     revokePermission();
 });
 
 test('real loop advertises and executes the same gated tools across a tool continuation', async () => {
     const h = await harness();
-    for (const name of ['dsh-agent', 'dsh-session', 'dsh-session-projection', 'dsh-system-prompt', 'dsh-tools', 'dsh-llm', 'dsh-agent-loop']) await h.core(name);
+    for (const name of ['dsh-agent', 'dsh-session', 'dsh-session-projection', 'dsh-system-prompt', 'dsh-tools', 'dsh-tool-executor-native', 'dsh-llm', 'dsh-agent-loop']) await h.core(name);
     let executions = 0;
     const requests = [], errors = [];
     for (const name of ['read', 'edit', 'web_fetch', 'brand_new_capability']) h.ctx.tools.register({
@@ -535,7 +536,7 @@ test('real loop advertises and executes the same gated tools across a tool conti
 
 test('real agent loop claims input, assembles persona/recall and commits only filtered output', async () => {
     const h = await harness();
-    for (const name of ['dsh-agent', 'dsh-session', 'dsh-session-projection', 'dsh-system-prompt', 'dsh-tools', 'dsh-llm', 'dsh-agent-loop']) await h.core(name);
+    for (const name of ['dsh-agent', 'dsh-session', 'dsh-session-projection', 'dsh-system-prompt', 'dsh-tools', 'dsh-tool-executor-native', 'dsh-llm', 'dsh-agent-loop']) await h.core(name);
     const queries = [], requests = [], errors = [], frames = [];
     h.ctx.provide('ondra-memory-recall', { available: true, search({ text }) { queries.push(text); return { ok: true, hits: [] }; } });
     h.ctx.provide('ondra-memory-core', { available: true, listFacts: () => [], getFact: () => undefined });
