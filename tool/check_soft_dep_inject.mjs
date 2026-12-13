@@ -175,7 +175,7 @@ for (const id of ids) if (!color.has(id)) dfs(id, []);
 check('inject 依赖图无环', cycles.length === 0, cycles.slice(0, 3).join(' / '));
 
 if (fails.length > 0) {
-  console.error(`FAIL 软依赖可见性门禁（${fails.length} 项不合规 / ${ok} 项通过）`);
+  console.error(`FAIL 必需依赖可见性门禁（${fails.length} 项不合规 / ${ok} 项通过）`);
   for (const line of fails) console.error(`  · ${line}`);
   process.exit(1);
 }
