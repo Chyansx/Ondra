@@ -34,9 +34,13 @@ jobs:
         run: |
           npm install -g '@deepseek-ai/dsh@0.2.2-rc.1'
           node tool/assemble_runtime.mjs
+      - name: Verify relationship migration and live conversation context
+        run: |
+          node --test test/relationship_stage_test.mjs test/desktop_role_turns_test.mjs test/plugin_profile_integration_test.mjs
+          node tool/check_relationship_quota.mjs
       - name: Exercise the desktop session and upgrades
         run: |
-          flutter test --no-pub --reporter expanded test/bundled_kernel_test.dart test/bundled_runtime_test.dart test/profile_patch_merge_test.dart test/desktop_font_draft_test.dart test/stdio_transport_test.dart test/chat_segments_test.dart test/chat_ui_test.dart test/scheduled_notifications_test.dart test/transfer_engine_test.dart
+          flutter test --no-pub --reporter expanded test/bundled_kernel_test.dart test/bundled_runtime_test.dart test/profile_patch_merge_test.dart test/relationship_reading_test.dart test/desktop_font_draft_test.dart test/stdio_transport_test.dart test/chat_segments_test.dart test/chat_ui_test.dart test/scheduled_notifications_test.dart test/transfer_engine_test.dart
       - name: Build the app and check the packaged SDK
         run: |
           ./tool/bundle_macos.sh

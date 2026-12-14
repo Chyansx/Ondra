@@ -254,7 +254,7 @@ test('late sqlite releases required dependencies without boot-settle; state surv
     assert.equal(h.ctx.get('ondra-data-migrate').available, true);
 });
 
-test('factory archive is byte-for-byte UI content and assembles on empty HOME', async () => {
+test('factory archive matches repository content and assembles on empty HOME', async () => {
     const h = await harness();
     await h.core('dsh-system-prompt', { includeHarnessIdentity: false });
     const loader = await h.plugin('persona-loader', { bundledDir: 'content/personas/bundled', activePersona: 'oh-jingjing' });
@@ -265,7 +265,10 @@ test('factory archive is byte-for-byte UI content and assembles on empty HOME', 
     const archive = openZip(fs.readFileSync(path.join(profile, 'content/personas/bundled/oh-jingjing.skill.zip')), 'factory');
     assert.ok(archive.entries.length > 5);
     for (const entry of archive.entries) {
-        assert.equal(loader.readText('oh-jingjing', entry.path), fs.readFileSync(path.join(repo, 'assets/personas/oh-jingjing', entry.path), 'utf8'));
+        // The archive contains the LF sources. Git for Windows can checkout these text assets as CRLF.
+        const source = fs.readFileSync(path.join(repo, 'assets/personas/oh-jingjing', entry.path), 'utf8');
+        assert.equal(loader.readText('oh-jingjing', entry.path), process.platform === 'win32'
+            ? source.replaceAll('\r\n', '\n') : source);
     }
     const core = await h.plugin('persona-core');
     await h.plugin('persona-vars');
@@ -520,6 +523,12 @@ test('organ gate runs before real tool admission; unknown tools and other permis
 test('real loop advertises and executes the same gated tools across a tool continuation', async () => {
     const h = await harness();
     for (const name of ['dsh-agent', 'dsh-session', 'dsh-session-projection', 'dsh-system-prompt', 'dsh-tools', 'dsh-tool-executor-native', 'dsh-llm', 'dsh-agent-loop']) await h.core(name);
+    await h.plugin('store-sqlite', { path: path.join(home, 'tool-turn.sqlite') });
+    await h.plugin('memory-core');
+    await h.plugin('persona-loader');
+    await h.plugin('persona-core');
+    await h.plugin('dialogue');
+    const relationship = await h.plugin('relationship');
     let executions = 0;
     const requests = [], errors = [];
     for (const name of ['read', 'edit', 'web_fetch', 'brand_new_capability']) h.ctx.tools.register({
@@ -532,7 +541,9 @@ test('real loop advertises and executes the same gated tools across a tool conti
     class Fixture extends LlmAdapter {
         async *stream(request) {
             requests.push(request);
-            assert.deepEqual(request.tools.map(t => t.name).sort(), ['brand_new_capability', 'read']);
+            assert.deepEqual(request.tools.map(t => t.name).sort(), [
+                'brand_new_capability', 'list_persona_references', 'read', 'read_persona_reference',
+            ]);
             if (requests.length === 1) {
                 yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'fixture-call', name: 'read', arguments: '{}' } };
                 yield { type: 'finish', reason: { kind: 'tool-calls' } };
@@ -547,6 +558,7 @@ test('real loop advertises and executes the same gated tools across a tool conti
     assert.deepEqual(errors, []);
     assert.equal(requests.length, 2);
     assert.equal(executions, 1);
+    assert.equal(relationship.read().interactions, 1, 'a tool continuation is part of the same exchange');
     assert.equal(filter.stats().runs, 1, 'tool-only response is not text-filtered');
     const results = handle.agent.session.snapshotEvents(0).filter(e => e.type === 'tool/result');
     assert.equal(results.length, 1);
