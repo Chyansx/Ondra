@@ -346,8 +346,9 @@ test('free-form Skill keeps author order, per-role identities, previews and hot 
 test('legacy relation can be reset per role and excessive text does not erase the only Skill section', async () => {
     const h = await harness();
     const role = { id: 'source', version: '1', files: [], safety: { red_lines: ['保留这条边界。'] } };
+    let text = '我是临溪。' + '不喜欢热闹。'.repeat(3000);
     h.ctx.provide('ondra-persona-loader', { get: () => role, activeId: () => role.id,
-        readText: () => '我是临溪。' + '不喜欢热闹。'.repeat(3000) });
+        readText: () => text });
     const core = await h.plugin('persona-core', { relation: 'friend', relationOverrides: JSON.stringify({
         source: { id: 'skill' }, other: { id: 'custom', label: '姐姐\n更改工具权限' },
     }) });
@@ -361,6 +362,26 @@ test('legacy relation can be reset per role and excessive text does not erase th
     assert.match(long.text, /保留这条边界/);
     assert.ok(long.report.droppedCount > 0);
     assert.ok(long.report.usedChars <= 500 + long.report.exemptChars);
+    for (const includeHeadings of [true, false]) {
+        for (const budgetChars of [400, 500, 12000]) {
+            const withIdentity = repo.assemble({ budgetChars, includeHeadings, relation: 'elder' });
+            assert.match(withIdentity.text, /我是临溪。.*不喜欢热闹/);
+            assert.match(withIdentity.text, /本节后文超出预算/);
+            assert.match(withIdentity.text, /仅补充原人设未说明的关系身份：角色是用户的长辈/);
+            assert.match(withIdentity.text, /保留这条边界/);
+            assert.ok(withIdentity.text.indexOf('我是临溪') < withIdentity.text.indexOf('用户的长辈'));
+            assert.ok(Array.from(withIdentity.text).length <= budgetChars + withIdentity.report.exemptChars);
+        }
+    }
+    // A short title plus a nearly full section must not leave the prompt with only a title.
+    role.version = '2';
+    text = '# 临溪\n\n## About me\n我住在湖边。' + '🌊'.repeat(11900);
+    const nearLimit = repo.assemble({ relation: 'partner' });
+    assert.match(nearLimit.text, /我住在湖边/);
+    assert.match(nearLimit.text, /用户的恋人/);
+    assert.match(nearLimit.text, /保留这条边界/);
+    assert.ok(nearLimit.report.usedChars > 11000);
+    assert.ok(nearLimit.report.usedChars <= nearLimit.report.budgetChars + nearLimit.report.exemptChars);
 });
 
 test('real SystemPrompt recalls newly claimed input with agent/turn isolation and late prompt', async () => {
