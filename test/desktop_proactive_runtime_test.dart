@@ -16,6 +16,8 @@ const third = '我差点看成了鹅';
 const continuation = '后来我把那张蓝色车票夹回扉页了。';
 const openingCue = '点开对方的私聊框';
 const replyCue = '如果对方接着问你刚才主动说的事';
+const shareCue = '角色 Skill 没写分享方式时';
+const chatCue = '【接话参考】';
 
 String systemText(List<dynamic> messages) => messages
     .lastWhere((m) => m['role'] == 'system')['content']
@@ -214,6 +216,8 @@ void main() {
             await until(() => client!.messages.isNotEmpty);
             expect(requests, hasLength(1));
             expect(client!.messages.single.text, '我下午走到图书馆门口，一摸包，书没带。');
+            expect(systemText(requests.single), contains(shareCue));
+            expect(systemText(requests.single), isNot(contains(chatCue)));
             final diary = await client!.dailyLife({'action': 'view'});
             final events = diary['experiences'] as List;
             expect(events[0]['disclosures'], isNull);
@@ -273,6 +277,10 @@ void main() {
               await until(() => client!.messages.isNotEmpty);
               expect(client!.messages.single.text, '面试材料记得带。');
               expect(requests, hasLength(1));
+              final reminder = systemText(requests.single);
+              expect(reminder, contains('提醒时说清惦记的具体事项'));
+              expect(reminder, isNot(contains(shareCue)));
+              expect(reminder, isNot(contains(chatCue)));
               final current = await client!.dailyLife({'action': 'view'});
               expect(current['experiences'], isEmpty);
               evidence = true;
@@ -298,6 +306,8 @@ void main() {
             expect(client!.messages, isEmpty);
             expect((await history.load()).records, isEmpty);
             if (mode == 'skip') {
+              expect(systemText(requests.single), contains(shareCue));
+              expect(systemText(requests.single), contains('{"action":"skip"}'));
               await transport!.close();
               client!.dispose();
               await open();
@@ -328,6 +338,8 @@ void main() {
             expect(requests, hasLength(2));
             expect(systemText(requests.last), isNot(contains(openingCue)));
             expect(systemText(requests.last), isNot(contains(replyCue)));
+            expect(systemText(requests.last), contains(chatCue));
+            expect(jsonEncode(requests.last), isNot(contains(shareCue)));
             expect(offeredTools.first, isEmpty);
             expect(offeredTools.last, isNotEmpty);
             expect(
@@ -343,6 +355,8 @@ void main() {
             );
             expect(client!.messages.map((m) => m.text), [first, second, third]);
             expect(systemText(requests.first), contains(openingCue));
+            expect(systemText(requests.first), contains(shareCue));
+            expect(systemText(requests.first), isNot(contains(chatCue)));
             final input = jsonEncode(requests.first);
             expect(input, contains('local-ticket'));
             expect(input, contains('local-hardware'));
@@ -355,6 +369,8 @@ void main() {
               expect(requests, hasLength(2));
               expect(systemText(requests.last), contains(replyCue));
               expect(systemText(requests.last), contains('对方换了话题'));
+              expect(jsonEncode(requests.last), isNot(contains(shareCue)));
+              expect(systemText(requests.last), isNot(contains(chatCue)));
               expect(systemText(requests.last), isNot(contains(openingCue)));
               evidence = true;
               return;
@@ -390,6 +406,8 @@ void main() {
             expect(client!.messages.map((m) => m.text).last, continuation);
             expect(requests, hasLength(2));
             expect(systemText(requests.last), contains(replyCue));
+            expect(jsonEncode(requests.last), isNot(contains(shareCue)));
+            expect(systemText(requests.last), isNot(contains(chatCue)));
             for (final request in requests) {
               final system = systemText(request);
               expect(system, contains('【角色 Skill】'));
@@ -434,6 +452,8 @@ void main() {
             expect(row['affection'], closeTo(0.116, 1e-8));
             expect(systemText(requests.last), isNot(contains(replyCue)));
             expect(systemText(requests.last), isNot(contains(openingCue)));
+            expect(chatCue.allMatches(jsonEncode(requests.last)), hasLength(1));
+            expect(jsonEncode(requests.last), isNot(contains(shareCue)));
             // Simulate the UI closing before its append; the durable kernel receipt fills the gap.
             await transport!.close();
             client!.dispose();
