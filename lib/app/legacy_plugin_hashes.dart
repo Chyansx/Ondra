@@ -133,6 +133,7 @@ const legacyPluginHashes = <String, Set<String>>{
     '22a0430418cb4f1a6a6b19337cc3f96d90bb06aae8a2ba2e4c036e513cdda450',
   },
   'node_modules/@ondra/cordis-plugin-ondra-persona-assemble/lib/index.js': {
+    'c3ce066ee4cbc53155301222a1481e9ba682e41b248686b35c102af2bb0253be',
     '096451a0f583da5203af86bac5f98325c99b0b20c6c029e8708dabda36dd9c52',
     '6e9b61754de90b055906780bbd46d8d816d427e6ec0e71ed043fb6bb23697072',
   },
@@ -209,5 +210,35 @@ const legacyPluginHashes = <String, Set<String>>{
   },
   'node_modules/@ondra/cordis-plugin-ondra-relationship/lib/types.js': {
     'c2409328cfcd4af88a1ccf01914dafd8e327984bd22f4147ecc6ed862ea5ef44',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-assemble/lib/sections.js': {
+    'c7aec9641a12bf88f4e2107bcaed79062028c2efc8851bf51de25e54a36e357a',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-assemble/lib/service.js': {
+    'eaf75afcf0483842f8fa4b78341c331e7c2454a95505fe077d0d9f6e864742a8',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-core/lib/index.js': {
+    '58f2d26d4a5f6dea1b20d0d859c948a4a487f8f004b3ba6a6c9372a24c6eff47',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-core/lib/kernel.js': {
+    '517ef1ecc40c430b4ddceecf51a46a66958e285afa57ce79f3fb07efd4618d5e',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-core/lib/service.js': {
+    'b7f062eecf21cb4f2a049f5e3100f0c98612e8dabce4f30a9dac18f5d7e01cb6',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-core/lib/settings.js': {
+    '1248bb1e957fb759e6c6ef36e00fbbfe7ca861eaf0435e38827c77265422c1ac',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-core/lib/slots.js': {
+    '4a90534c54701c0551cf3a2cc2d8a5e79155b2cd337fba729344fafe75fef68d',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-core/lib/types.js': {
+    'abf0175b247c854efd28ec9fdeaade4b89262f06f030016ba4099ac114c1fa49',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-core/lib/variants.js': {
+    '42a0e72cb97df78bdfbc72c7aede01d58aadfd7f41c0cc02755cfa4ab6b62817',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-vars/lib/service.js': {
+    '4e680345d7e8bf1c403830ca162b441450fddd3b139a37a721b97cd3e71dfb25',
   },
 };

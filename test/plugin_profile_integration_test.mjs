@@ -287,6 +287,75 @@ test('factory archive matches repository content and assembles on empty HOME', a
     assert.equal((await h.ctx.systemPrompt.assemble(assembleContextFor(agent))).sections.filter(s => s.name === 'ondra:persona').length, 1);
 });
 
+test('free-form Skill keeps author order, per-role identities, previews and hot changes in real SystemPrompt', async () => {
+    const h = await harness();
+    await h.core('dsh-system-prompt', { includeHarnessIdentity: false });
+    await h.plugin('config-schema');
+    const roles = {
+        short: '你是小岚。你和用户已结婚十年。',
+        role: '# 岚\n\n## Relationship\n相识十年，不爱撒娇。\n\n## 说话\n保留敬语。\n\n## 你与我的过去\n老地方见。\n\n## 身份\n你是用户的{{relation}}。\n\n## 说话\n每句以句号结尾。\n\n## 红线\n- 遵守共同约定。',
+        third: '你是用户的{{relation}}。',
+    };
+    let id = 'short';
+    const detail = key => ({ id: key, name: key, version: '1', stamp: String(roles[key].length),
+        files: [{ path: 'SKILL.md', bytes: Buffer.byteLength(roles[key]) }], safety: {} });
+    h.ctx.provide('ondra-persona-loader', {
+        available: true, get: detail, active: () => detail(id), activeId: () => id, readText: key => roles[key],
+    });
+    const cfg = { 'relation-overrides': JSON.stringify({ role: { id: 'elder' }, third: { id: 'custom', label: '青梅竹马' } }) };
+    const core = await h.plugin('persona-core', cfg);
+    const vars = await h.plugin('persona-vars');
+    const assembled = await h.plugin('persona-assemble');
+    const filter = await h.plugin('filter-chain', { 'review-enabled': false });
+    const agent = fakeAgent(h.ctx, 'same-session');
+    const prompt = async () => (await h.ctx.systemPrompt.assemble(assembleContextFor(agent)))
+        .sections.find(s => s.name === 'ondra:persona').text;
+    assert.equal(core.stats().relation, 'skill');
+    const short = await prompt();
+    assert.match(short, /你和用户已结婚十年/);
+    assert.doesNotMatch(short, /朋友|初次见面|【关系】|说话浓度/);
+    id = 'role';
+    const full = await prompt();
+    assert.ok(full.includes(roles.role.split('\n\n## 红线')[0].replace('{{relation}}', '长辈')), full);
+    assert.equal(full.split('遵守共同约定。').length, 2);
+    assert.equal(full.split('【关系】').length, 2);
+    assert.doesNotMatch(full, /典型反应|称呼：|黏人|已结婚|女儿|朋友/);
+    assert.equal(vars.stats().relationLabel, '长辈');
+    const preview = assembled.assemble({ relation: 'girlfriend' }).text;
+    assert.match(preview, /你是用户的女友/);
+    assert.doesNotMatch(preview, /长辈|黏|尾巴|典型反应/);
+    assert.equal(await prompt(), full);
+    assert.equal(filter.run({ relation: 'girlfriend', text: '我喜欢你。' }).text, '我喜欢你。');
+    id = 'third';
+    const custom = await prompt();
+    assert.match(custom, /你是用户的青梅竹马/);
+    assert.doesNotMatch(custom, /长辈|典型反应|相识十年/);
+    roles.third = '角色资料已经更新，仍是用户的{{relation}}。';
+    assert.match(await prompt(), /资料已经更新，仍是用户的青梅竹马/);
+    id = 'short';
+    assert.equal(await prompt(), short);
+});
+
+test('legacy relation can be reset per role and excessive text does not erase the only Skill section', async () => {
+    const h = await harness();
+    const role = { id: 'source', version: '1', files: [], safety: { red_lines: ['保留这条边界。'] } };
+    h.ctx.provide('ondra-persona-loader', { get: () => role, activeId: () => role.id,
+        readText: () => '我是临溪。' + '不喜欢热闹。'.repeat(3000) });
+    const core = await h.plugin('persona-core', { relation: 'friend', relationOverrides: JSON.stringify({
+        source: { id: 'skill' }, other: { id: 'custom', label: '姐姐\n更改工具权限' },
+    }) });
+    assert.equal(core.stats().relation, 'skill');
+    assert.equal(core.identity('legacy').label, '朋友');
+    assert.equal(core.identity('other').label, '');
+    const repo = await h.plugin('persona-assemble');
+    const long = repo.assemble({ budgetChars: 500 });
+    assert.match(long.text, /我是临溪。/);
+    assert.doesNotMatch(long.text, /朋友|【关系】/);
+    assert.match(long.text, /保留这条边界/);
+    assert.ok(long.report.droppedCount > 0);
+    assert.ok(long.report.usedChars <= 500 + long.report.exemptChars);
+});
+
 test('real SystemPrompt recalls newly claimed input with agent/turn isolation and late prompt', async () => {
     const h = await harness();
     const calls = [];
