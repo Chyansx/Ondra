@@ -1,10 +1,14 @@
 import 'package:material_ui/material_ui.dart' hide Text;
+
 import '../../../../../design/text_i18n.dart';
 
 import '../../../../../design/page_frame.dart';
 import '../../../../../app/i18n.dart';
 import '../../../../../design/skin.dart';
 import '../../../../../design/tokens.dart';
+import '../../ondra-chat/ui/relationship_builder.dart';
+import '../../ondra-chat/ui/relationship_reading.dart';
+import '../../ondra-settings/ondra-persona/ui/persona_client.dart';
 import 'status_source.dart';
 import 'status_types.dart';
 
@@ -23,7 +27,7 @@ import 'status_types.dart';
 /// 状态面板最不该做的事，是拿一条好看的曲线掩盖「其实什么都没接上」。
 /// 状态面板的正文：**一份读数，两种宽度**。
 ///
-/// 宽版给中栏（四块面板纵向排列，总数一行四格）；窄版给右栏常驻的 280。
+/// 宽版给中栏（面板纵向排列，总数一行四格）；窄版给右栏常驻的 280。
 /// 窄版不是「另一个页面」——它读的是同一个 [StatusSnapshot]，少掉的只有横排：
 /// 总数改两行两格、面板内距收到 12、字号不动。两种宽度共用一个 widget，
 /// 是为了不让「宽版改了、窄版忘了」变成常态。
@@ -56,6 +60,8 @@ class StatusBody extends StatelessWidget {
           ),
         _Overview(snapshot: snap, narrow: narrow),
         SizedBox(height: gap),
+        _RelationshipPanel(padding: pad),
+        SizedBox(height: gap),
         OndraPanel(
           title: '生命体征',
           meta: '此刻',
@@ -77,9 +83,7 @@ class StatusBody extends StatelessWidget {
           title: '此刻情绪',
           // 「平静 · 22:01」一行说完：是什么情绪、什么时候的。
           // 正文里再重复一遍标签与时间，就等于一句话写两遍。
-          meta: snap?.emotion == null
-              ? '还没有落定'
-              : _emotionMeta(snap!.emotion!),
+          meta: snap?.emotion == null ? '还没有落定' : _emotionMeta(snap!.emotion!),
           padding: pad,
           child: snap == null
               ? const _Pending(label: '正在读数')
@@ -191,7 +195,7 @@ class StatusLivePill extends StatelessWidget {
 /// 第一屏的四个总数：记忆、对话、备份、插件。
 ///
 /// 放在最前面是因为它回答的是「我这台机器上到底有多少东西」，
-/// 而下面三块回答的是「它现在怎么样」。先有量，才有状态。
+/// 而下面的面板回答的是「它现在怎么样」。先有量，才有状态。
 class _Overview extends StatelessWidget {
   const _Overview({required this.snapshot, this.narrow = false});
 
@@ -219,8 +223,14 @@ class _Overview extends StatelessWidget {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _Num(value: snap == null ? '—' : '${snap.facts}', label: '条记忆'),
-                    _Num(value: snap == null ? '—' : '${snap.sessions}', label: '份对话'),
+                    _Num(
+                      value: snap == null ? '—' : '${snap.facts}',
+                      label: '条记忆',
+                    ),
+                    _Num(
+                      value: snap == null ? '—' : '${snap.sessions}',
+                      label: '份对话',
+                    ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -244,8 +254,14 @@ class _Overview extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _Num(value: snap == null ? '—' : '${snap.facts}', label: '条记忆'),
-                _Num(value: snap == null ? '—' : '${snap.sessions}', label: '份对话'),
-                _Num(value: snap == null ? '—' : '${snap.backupCount}', label: '份备份'),
+                _Num(
+                  value: snap == null ? '—' : '${snap.sessions}',
+                  label: '份对话',
+                ),
+                _Num(
+                  value: snap == null ? '—' : '${snap.backupCount}',
+                  label: '份备份',
+                ),
                 _Num(
                   value: snap == null ? '—' : '${snap.plugins}',
                   label: '个插件',
@@ -395,6 +411,62 @@ class _MetricRow extends StatelessWidget {
   }
 }
 
+class _RelationshipPanel extends StatelessWidget {
+  const _RelationshipPanel({required this.padding});
+
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) => RelationshipBuilder(
+    builder: (context, reading, loaded) {
+      final s = OndraSkin.of(context);
+      return OndraPanel(
+        title: '相处进展',
+        meta: reading == null ? null : '${reading.stage} / 5',
+        padding: padding,
+        child: reading == null
+            ? _Pending(
+                label: personaClient.pendingPackChange
+                    ? '重连后显示所选角色的进展'
+                    : loaded
+                    ? '暂无记录'
+                    : '正在读数',
+              )
+            : Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          reading.stageLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: ondraText(13, weight: 500, color: s.ink80),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        reading.daysLabel(context),
+                        style: ondraText(11, color: s.ink45),
+                      ),
+                    ],
+                  ),
+                  for (final entry in reading.dimensions.entries) ...[
+                    const SizedBox(height: 10),
+                    _Axis(
+                      label: entry.key,
+                      ratio: entry.value,
+                      value: RelationshipReading.percent(entry.value),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                ],
+              ),
+      );
+    },
+  );
+}
+
 /// 情绪的第一份状态还没有。
 ///
 /// 这句必须和「数据源没接上」分开说：情绪是靠对话真的被触动才产生的，
@@ -502,8 +574,7 @@ class _EmotionBody extends StatelessWidget {
           _Axis(
             label: axes[i].$1,
             ratio: axes[i].$2,
-            left: axes[i].$3,
-            right: axes[i].$4,
+            ends: (axes[i].$3, axes[i].$4),
             value: axes[i].$5,
             showCenter: axes[i].$6,
           ),
@@ -518,16 +589,14 @@ class _Axis extends StatelessWidget {
   const _Axis({
     required this.label,
     required this.ratio,
-    required this.left,
-    required this.right,
+    this.ends,
     required this.value,
     this.showCenter = false,
   });
 
   final String label;
   final double ratio;
-  final String left;
-  final String right;
+  final (String, String)? ends;
   final String value;
 
   /// 双极轴在正中画一条竖线：没有它，读者会以为左边是 0。
@@ -536,6 +605,8 @@ class _Axis extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = OndraSkin.of(context);
+    final labelWidth = OndraI18n.instance.isSource ? 30.0 : 64.0;
+    final valueWidth = ends == null ? 34.0 : 26.0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -546,7 +617,7 @@ class _Axis extends StatelessWidget {
             // 固定 30 会让英文名折成两行（`Valen` / `ce`），把轨道挤短，
             // 于是在英文界面下六条轴的起点会各错一点。
             SizedBox(
-              width: OndraI18n.instance.isSource ? 30 : 64,
+              width: labelWidth,
               child: Text(
                 label,
                 maxLines: 1,
@@ -580,11 +651,9 @@ class _Axis extends StatelessWidget {
                             top: 0,
                             bottom: 0,
                             width: width,
-                            child: ColoredBox(
-                              color: OndraColor.accent.withValues(alpha: 0.85),
-                            ),
+                            child: ColoredBox(color: s.ink85),
                           ),
-                          // 基准线落在深色段上时必须还能看见，所以用白而不是墨色。
+                          // 中线取面板底色，深浅主题都能和实色段区分。
                           if (showCenter)
                             Positioned(
                               left: center,
@@ -592,7 +661,7 @@ class _Axis extends StatelessWidget {
                               bottom: 0,
                               child: Container(
                                 width: 1,
-                                color: Colors.white.withValues(alpha: 0.8),
+                                color: s.surface.withValues(alpha: 0.8),
                               ),
                             ),
                         ],
@@ -604,7 +673,7 @@ class _Axis extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             SizedBox(
-              width: 26,
+              width: valueWidth,
               child: Text(
                 value,
                 textAlign: TextAlign.right,
@@ -617,23 +686,28 @@ class _Axis extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 3),
-        Padding(
-          padding: const EdgeInsets.only(left: 38, right: 34),
-          child: Row(
-            children: [
-              Text(
-                left,
-                style: ondraText(10, color: s.ink25, height: 13 / 10),
-              ),
-              const Spacer(),
-              Text(
-                right,
-                style: ondraText(10, color: s.ink25, height: 13 / 10),
-              ),
-            ],
+        if (ends case (final left, final right)) ...[
+          const SizedBox(height: 3),
+          Padding(
+            padding: EdgeInsets.only(
+              left: labelWidth + 8,
+              right: valueWidth + 8,
+            ),
+            child: Row(
+              children: [
+                Text(
+                  left,
+                  style: ondraText(10, color: s.ink25, height: 13 / 10),
+                ),
+                const Spacer(),
+                Text(
+                  right,
+                  style: ondraText(10, color: s.ink25, height: 13 / 10),
+                ),
+              ],
+            ),
           ),
-        ),
+        ],
       ],
     );
   }

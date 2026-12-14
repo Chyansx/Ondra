@@ -40,16 +40,18 @@ class RelationshipReading {
   /// 信任条画到哪（0…1）。
   double get ratio => trust.clamp(0.0, 1.0);
 
-  /// 旧档只有信任时不替其余维度编造百分比。
-  Map<String, String> get percentages {
-    String percent(double value) => '${(value.clamp(0.0, 1.0) * 100).round()}%';
-    return {
-      if (familiarity case final v?) '熟悉': percent(v),
-      if (affection case final v?) '好感': percent(v),
-      '信任': percent(trust),
-      if (intimacy case final v?) '亲密': percent(v),
-    };
-  }
+  /// 旧档只有信任时不替其余维度编造读数。
+  Map<String, double> get dimensions => {
+    if (familiarity case final v?) '熟悉': v.clamp(0.0, 1.0),
+    if (affection case final v?) '好感': v.clamp(0.0, 1.0),
+    '信任': ratio,
+    if (intimacy case final v?) '亲密': v.clamp(0.0, 1.0),
+  };
+
+  static String percent(double ratio) => '${(ratio * 100).round()}%';
+
+  Map<String, String> get percentages =>
+      dimensions.map((name, value) => MapEntry(name, percent(value)));
 }
 
 /// 读数函数。测试与演示可以换掉它；正式路径就是 `loadRelationship`。

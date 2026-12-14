@@ -1,13 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ondra/design/theme.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/relationship_reading.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-status/ui/status_body.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-status/ui/status_types.dart';
 
-/// 只验正文排版，不验取数：`StatusBody` 是纯函数式的——给一份读数就画。
-/// 取数那一层由 `OndraStatusRail` 负责（见 `panel_swap_test.dart` 的右栏用例）。
-///
-/// [narrow] 对应右栏常驻的 280：同一份读数换排法，读数一条都不能少。
+/// 状态快照由外层提供，关系读数与聊天栏共用。窄栏和宽栏都要保留真实读数。
 Widget host(StatusSnapshot? snapshot, {bool narrow = false}) => MaterialApp(
   theme: ondraTheme(Brightness.light),
   home: Scaffold(
@@ -21,6 +19,35 @@ Widget host(StatusSnapshot? snapshot, {bool narrow = false}) => MaterialApp(
 );
 
 void main() {
+  final load = relationshipLoader;
+  tearDown(() => relationshipLoader = load);
+
+  testWidgets('旧档只显示信任，离开再打开空档不沿用上个角色的进展', (tester) async {
+    relationshipLoader = () async => const RelationshipReading(
+      stage: 2,
+      stageLabel: '熟络',
+      trust: 0.32,
+      knownDays: 7,
+      at: null,
+    );
+    await tester.pumpWidget(host(StatusSnapshot.empty));
+    await tester.pumpAndSettle();
+    for (final label in ['熟络', '2 / 5', '已记录 7 天', '信任', '32%']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    for (final missing in ['熟悉', '好感', '亲密']) {
+      expect(find.text(missing), findsNothing);
+    }
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    relationshipLoader = () async => null;
+    await tester.pumpWidget(host(StatusSnapshot.empty, narrow: true));
+    await tester.pumpAndSettle();
+    expect(find.text('暂无记录'), findsOneWidget);
+    expect(find.text('熟络'), findsNothing);
+    expect(find.text('32%'), findsNothing);
+    expect(find.text('0%'), findsNothing);
+  });
 
   testWidgets('数据库读数为零但存在查询错误时，告警仍显示', (tester) async {
     const snap = StatusSnapshot(
@@ -103,9 +130,7 @@ void main() {
       backupCount: 1,
       backupBytes: 2048,
       sources: const [],
-      metrics: const [
-        MetricReading(label: '记忆', hint: '测试', value: '4 件'),
-      ],
+      metrics: const [MetricReading(label: '记忆', hint: '测试', value: '4 件')],
       emotion: EmotionReading(
         label: '平静',
         pleasure: 0.5,
@@ -129,11 +154,7 @@ void main() {
 
     // 六条轴的标签都在，一条都不能少。
     for (final label in ['愉悦', '唤醒', '支配', '心情', '精力', '紧张']) {
-      expect(
-        find.textContaining(label),
-        findsWidgets,
-        reason: '缺了「$label」这条轴',
-      );
+      expect(find.textContaining(label), findsWidgets, reason: '缺了「$label」这条轴');
     }
 
     // 数值照库里的原值显示。0.5 就是中性，不能再套一层映射画成 0.75；

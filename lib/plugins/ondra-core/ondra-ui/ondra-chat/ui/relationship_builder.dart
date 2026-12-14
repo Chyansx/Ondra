@@ -1,41 +1,61 @@
 import 'package:flutter/widgets.dart';
 
+import '../../../../../app/i18n.dart';
 import '../../ondra-settings/ondra-persona/ui/persona_client.dart';
 import './chat_client.dart';
 import './relationship_reading.dart';
 
-/// 聊天栏和设置页都只看当前角色。换角色期间清掉上一份读数，
-/// 回复完成或重连后才重新读，避免每个流式片段都查询数据库。
-class RelationshipBuilder extends StatefulWidget {
+extension RelationshipDisplay on RelationshipReading {
+  String daysLabel(BuildContext context) => knownDays <= 0
+      ? OndraI18nScope.translate(context, '今天开始记录')
+      : OndraI18nScope.translate(context, '已记录 {n} 天', {'n': knownDays});
+}
+
+/// 聊天栏和状态面板常常同时可见。两处共用一份当前角色的读数，
+/// 每次回复完成或重连只需启动一次 SQLite 查询。
+class RelationshipBuilder extends StatelessWidget {
   const RelationshipBuilder({super.key, required this.builder});
 
   final Widget Function(BuildContext, RelationshipReading?, bool loaded)
   builder;
 
+  static final _source = _RelationshipSource();
+
   @override
-  State<RelationshipBuilder> createState() => _RelationshipBuilderState();
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _source,
+    builder: (context, _) => builder(context, _source.reading, _source.loaded),
+  );
 }
 
-class _RelationshipBuilderState extends State<RelationshipBuilder> {
-  RelationshipReading? _reading;
-  bool _loaded = false;
-  bool _busy = chatClient.busy;
-  bool _connected = chatClient.connected;
+class _RelationshipSource extends ChangeNotifier {
+  RelationshipReading? reading;
+  bool loaded = false;
+  late bool _busy;
+  late bool _connected;
   int _request = 0;
 
   @override
-  void initState() {
-    super.initState();
+  void addListener(VoidCallback listener) {
+    final first = !hasListeners;
+    super.addListener(listener);
+    if (!first) return;
+    _busy = chatClient.busy;
+    _connected = chatClient.connected;
     personaClient.addListener(_onPersonaChanged);
     chatClient.addListener(_onChatChanged);
     _load();
   }
 
   @override
-  void dispose() {
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (hasListeners) return;
     personaClient.removeListener(_onPersonaChanged);
     chatClient.removeListener(_onChatChanged);
-    super.dispose();
+    _request++;
+    reading = null;
+    loaded = false;
   }
 
   void _onChatChanged() {
@@ -47,29 +67,24 @@ class _RelationshipBuilderState extends State<RelationshipBuilder> {
   }
 
   void _onPersonaChanged() {
-    setState(() {
-      _reading = null;
-      _loaded = false;
-    });
+    // 切换时先清空，两处都不能短暂显示上一个角色的数值。
+    reading = null;
+    loaded = false;
+    notifyListeners();
     _load();
   }
 
   Future<void> _load() async {
     final request = ++_request;
-    RelationshipReading? reading;
+    RelationshipReading? next;
     try {
-      reading = await relationshipLoader();
+      next = await relationshipLoader();
     } catch (_) {
       // 读数不可用时保持聊天可用。
     }
-    if (!mounted || request != _request) return;
-    setState(() {
-      _reading = reading;
-      _loaded = true;
-    });
+    if (!hasListeners || request != _request) return;
+    reading = next;
+    loaded = true;
+    notifyListeners();
   }
-
-  @override
-  Widget build(BuildContext context) =>
-      widget.builder(context, _reading, _loaded);
 }

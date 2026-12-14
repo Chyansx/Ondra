@@ -24,8 +24,6 @@ import './feedback.dart';
 import '../../../../../app/model_api_connection_stub.dart'
     if (dart.library.io) '../../../../../app/model_api_connection_io.dart';
 import '../../ondra-chat/ui/chat_client.dart';
-import '../../ondra-chat/ui/relationship_builder.dart';
-import '../../ondra-chat/ui/relationship_reading.dart';
 import './maintenance.dart';
 import './settings_client.dart';
 import './settings_spec.dart';
@@ -636,32 +634,22 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
         ],
         const SizedBox(height: 20),
         _Section(
-          title: '关系与互动',
+          title: '关系与称呼',
           children: [
             _Row(
               title: '关系身份',
-              desc: personaClient.relationError ?? 'Skill 没写明关系时使用',
+              desc: personaClient.relationError ?? 'Skill 未设定时生效',
               value: personaClient.relation.label,
               chevron: ready,
               descMaxLines: 3,
               onTap: ready ? _pickRelation : null,
             ),
-            RelationshipBuilder(
-              builder: (context, reading, loaded) => _Row(
-                title: '相处进展',
-                desc: personaClient.pendingPackChange
-                    ? '重连后显示所选角色的进展'
-                    : '随互动变化，换身份也会保留',
-                descMaxLines: 3,
-                value: reading?.stageLabel ?? (loaded ? '暂无记录' : '…'),
-                chevron: reading != null,
-                onTap: reading == null ? null : () => _showProgress(reading),
-              ),
-            ),
-            const _Row(
-              title: '日常互动',
-              desc: '接话、关心和分享优先遵循 Skill，没写到的部分由空谷补充。',
-              descMaxLines: 3,
+            _Row(
+              title: '我的界面昵称',
+              desc: '不影响聊天称呼',
+              value: _nickname.isEmpty ? '不指定' : _nickname,
+              chevron: true,
+              onTap: _editNickname,
               showDivider: false,
             ),
           ],
@@ -719,20 +707,6 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
               title: '重置为默认人设',
               desc: '只切回默认包，记忆不删',
               onTap: () => personaClient.resetToDefault(),
-              showDivider: false,
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-        _Section(
-          title: '称呼',
-          children: [
-            _Row(
-              title: '我的界面昵称',
-              desc: '仅用于界面。聊天中的称呼优先遵循 Skill。',
-              value: _nickname.isEmpty ? '不指定' : _nickname,
-              chevron: true,
-              onTap: _editNickname,
               showDivider: false,
             ),
           ],
@@ -980,44 +954,6 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
     if (confirmed != true) return;
     final result = await personaClient.remove(pack.id);
     if (mounted) OndraToast.show(context, result.message, ok: result.ok);
-  }
-
-  void _showProgress(RelationshipReading reading) {
-    final s = OndraSkin.of(context);
-    final metrics = reading.percentages;
-    final days = reading.knownDays <= 0
-        ? '今天开始记录'
-        : OndraI18nScope.translate(context, '已记录 {n} 天', {
-            'n': reading.knownDays,
-          });
-    OndraDialog.show<void>(
-      context,
-      OndraDialog(
-        title: '相处进展',
-        body: '阶段随互动变化，角色设定保持不变。',
-        content: _Card(
-          children: [
-            _Row(
-              title: reading.stageLabel,
-              desc: days,
-              action: Text(
-                OndraI18nScope.translate(context, '第 {n} 阶段，共 5 个阶段', {
-                  'n': reading.stage,
-                }),
-                style: ondraText(12, color: s.ink60),
-              ),
-            ),
-            for (final item in metrics.entries)
-              _Row(
-                title: item.key,
-                action: Text(item.value, style: ondraText(13, color: s.ink80)),
-                showDivider: item.key != metrics.keys.last,
-              ),
-          ],
-        ),
-        actions: const [OndraDialogButton(label: '关闭')],
-      ),
-    );
   }
 
   Future<void> _pickRelation() async {

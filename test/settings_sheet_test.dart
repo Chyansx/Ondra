@@ -5,7 +5,7 @@ import 'package:flutter/services.dart' show MethodCall, StandardMethodCodec;
 import 'package:ondra/app/i18n.dart';
 import 'package:ondra/app/keychain.dart';
 import 'package:ondra/app/ondra_app.dart';
-import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/relationship_reading.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ui/console_sheet.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ui/chassis.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ui/shell_state.dart';
 
@@ -107,16 +107,7 @@ void main() {
     expect(find.text('深色'), findsNothing);
   }, variant: desktopFormFactor);
 
-  testWidgets('人设页和聊天栏共用角色进展，详情保留旧档已有的读数', (tester) async {
-    final previous = relationshipLoader;
-    addTearDown(() => relationshipLoader = previous);
-    relationshipLoader = () async => const RelationshipReading(
-      stage: 2,
-      stageLabel: '熟络',
-      trust: 0.32,
-      knownDays: 7,
-      at: null,
-    );
+  testWidgets('人设页只保留可设置的关系身份和界面昵称', (tester) async {
     tester.view.physicalSize = const Size(2400, 1560);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
@@ -133,16 +124,16 @@ void main() {
     expect(find.text('人设包'), findsOneWidget);
     expect(find.text('外观'), findsNothing);
     await tester.pumpAndSettle();
-    expect(find.text('熟络'), findsAtLeastNWidgets(2));
-    await tester.tap(find.text('相处进展'));
+    final settings = find.byType(ConsoleSheet);
+    Finder inSettings(String name) =>
+        find.descendant(of: settings, matching: find.text(name));
+    expect(inSettings('关系身份'), findsOneWidget);
+    expect(inSettings('我的界面昵称'), findsOneWidget);
+    expect(inSettings('相处进展'), findsNothing);
+    expect(inSettings('日常互动'), findsNothing);
+    await tester.tap(inSettings('我的界面昵称'));
     await tester.pumpAndSettle();
-    expect(find.text('32%'), findsOneWidget);
-    for (final missing in ['熟悉', '好感', '亲密']) {
-      expect(find.text(missing), findsNothing);
-    }
-    await tester.tap(find.text('关闭').last);
-    await tester.pumpAndSettle();
-    expect(find.text('32%'), findsNothing);
+    expect(find.text('保存'), findsOneWidget);
     expect(tester.takeException(), isNull);
   }, variant: desktopFormFactor);
 }

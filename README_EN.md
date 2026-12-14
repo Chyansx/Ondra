@@ -303,7 +303,7 @@ A successful import selects the new persona. To switch, click **Select** beside 
 
 The Skill defines the persona's character and voice. Ondra uses the current conversation, relationship progress and reason for reaching out to suggest how to respond, show care or share an experience. For example, if you select **Elder** and the Skill leaves that role open, Ondra suggests offering experience when wanted and leaving the decision to you. Existing Skills need no changes. The model decides which suggestions fit as it writes the reply, with no extra model call to check the Skill.
 
-In **Persona → Relationship and interaction**, open **Relationship progress** to see your current stage, days logged and the available readings for familiarity, affection, trust and intimacy. Older saves show only the values they contain.
+Use **Persona → Relationship and nickname** to change the relationship and your display name. **Status → Relationship progress** shows the current stage, days logged, familiarity, affection, trust and intimacy for the selected persona. Older saves show only the values they contain.
 
 Switching back to a persona resumes its last chat. On the first upgrade, the active persona inherits the unlabelled desktop conversation. The old files stay in place. Mixed histories cannot be split automatically. Long-term memory continues to use the existing store. For packs without `meta.json`, the content determines the persona ID, so editing and reimporting creates a new persona. To keep the same conversation, export the pack first and preserve its `meta.json` and original `slug` when editing.
 

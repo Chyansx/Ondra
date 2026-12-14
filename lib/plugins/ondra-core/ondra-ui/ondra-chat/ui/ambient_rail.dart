@@ -259,11 +259,7 @@ class _RelationshipStrip extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  reading.knownDays <= 0
-                      ? '今天开始记录'
-                      : OndraI18nScope.translate(context, '已记录 {n} 天', {
-                          'n': reading.knownDays,
-                        }),
+                  reading.daysLabel(context),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: ondraText(11, color: s.ink40, height: 16 / 11),
