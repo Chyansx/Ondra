@@ -537,6 +537,8 @@ test('role-specific speech survives the default output path, explicit bans and o
     assert.match(persona.assemble().text, /偏热情/);
     assert.match(persona.assemble().text, /原人设未指定称呼时/);
     await h.plugin('dialogue');
+    h.ctx.systemPrompt.section({ name: 'tool:fixture', order: h.ctx.systemPrompt.getSectionOrder('TOOL_READ'),
+        text: '工具使用说明', interpolate: false });
     const agent = fakeAgent(h.ctx, 'butler');
     const assembled = async () => renderPrompt(await h.ctx.systemPrompt.assemble(assembleContextFor(agent)));
     assert.doesNotMatch(await assembled(), /【接话参考】/, 'no owner input yet');
@@ -545,8 +547,9 @@ test('role-specific speech survives the default output path, explicit bans and o
     const request = await assembled();
     assert.match(request, /始终称呼对方为「先生」/);
     assert.match(request, /偏热情/);
+    assert.ok(request.indexOf('工具使用说明') >= 0 && request.indexOf('工具使用说明') < request.indexOf('【接话参考】'));
     assert.match(request, /只补充角色 Skill.*报喜/);
-    assert.doesNotMatch(request, /一条短消息/, 'explicit tone supplies the rhythm');
+    assert.doesNotMatch(request, /短气泡/, 'explicit tone supplies the rhythm');
     const oral = await h.plugin('oral');
     assert.equal(oral.desktopEnabled, false);
     const filter = await h.plugin('filter-chain', { 'redline-patterns': ['另设禁词'] });

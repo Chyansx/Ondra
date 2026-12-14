@@ -155,16 +155,16 @@ test('desktop rhythm uses only this role’s completed samples and keeps the Ski
     }));
     assert.equal(lexicon.observe(samples).accepted, 29);
     const before = runtime.begin('A', 1, 'before', '我到家啦');
-    assert.match(before, /一条短消息/);
+    assert.match(before, /短气泡/);
     assert.doesNotMatch(before, /用户近期的表达习惯/);
     runtime.finish('A', 1);
     const learned = runtime.begin('A', 2, 'after', '路上遇见一只猫');
     assert.match(learned, /用户近期的表达习惯.*措辞沿用角色设定/);
-    assert.match(learned, /经历、习惯、安排以设定和记录为准/);
-    assert.doesNotMatch(learned, /一条短消息|第28趟车/);
+    assert.match(learned, /【接话参考】/);
+    assert.doesNotMatch(learned, /短气泡|第28趟车/);
     runtime.switchTo('other-role');
     const other = runtime.begin('B', 1, 'other', '路上遇见一只猫');
-    assert.match(other, /一条短消息/);
+    assert.match(other, /短气泡/);
     assert.doesNotMatch(other, /用户近期的表达习惯/);
 });
 
