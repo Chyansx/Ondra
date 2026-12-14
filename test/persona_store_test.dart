@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ondra/app/prefs.dart';
@@ -39,6 +40,7 @@ path, spec = sys.argv[1], json.load(open(sys.argv[2], encoding='utf-8'))
 with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_DEFLATED) as z:
     for entry in spec['entries']:
         info = zipfile.ZipInfo(entry['name'].replace('\x00', '!'))
+        info.filename = entry['name'].replace('\x00', '!')  # keep literal backslashes on Windows
         info.create_system = 3
         info.external_attr = (stat.S_IFLNK | 0o777 if entry.get('link') else stat.S_IFREG | 0o600) << 16
         info.compress_type = zipfile.ZIP_DEFLATED if entry.get('repeat') else zipfile.ZIP_STORED
@@ -101,29 +103,28 @@ void main() {
     // spec 走临时文件而不是命令行参数：Windows 命令行上限 32K，条目数上限
     // 用例要传 2048 个条目，内联 JSON 会触发 “filename or extension too long”。
     final specFile = File('${temp.path}/spec-${sequence++}.json');
-    await specFile.writeAsString(jsonEncode({
-      'entries': [
-        {
-          'name': '${prefix}meta.json',
-          'text': jsonEncode(meta ?? {'slug': slug, 'name': 'Hero'}),
-        },
-        if (skill != null) {'name': '${prefix}SKILL.md', 'text': skill},
-        {
-          'name': '${prefix}references/context.txt',
-          'text': 'unchanged reference',
-        },
-        ...extra,
-      ],
-      'corrupt': corrupt,
-      'oversize': oversize,
-    }));
-    final result = await Process.run('python3', [
-      '-I',
-      '-c',
-      _makeZip,
-      path,
-      specFile.path,
-    ]);
+    await specFile.writeAsString(
+      jsonEncode({
+        'entries': [
+          {
+            'name': '${prefix}meta.json',
+            'text': jsonEncode(meta ?? {'slug': slug, 'name': 'Hero'}),
+          },
+          if (skill != null) {'name': '${prefix}SKILL.md', 'text': skill},
+          {
+            'name': '${prefix}references/context.txt',
+            'text': 'unchanged reference',
+          },
+          ...extra,
+        ],
+        'corrupt': corrupt,
+        'oversize': oversize,
+      }),
+    );
+    final result = await Process.run(
+      Platform.isWindows ? 'python' : 'python3',
+      ['-I', '-c', _makeZip, path, specFile.path],
+    );
     expect(result.exitCode, 0, reason: '${result.stderr}');
     return path;
   }
@@ -210,13 +211,7 @@ if (!result.detail || result.detail.id !== 'hero' || result.detail.skillChars ==
       expect(outside.readAsStringSync(), 'keep');
       expect(Directory(store.root).listSync(), isEmpty);
       expect(Directory(store.kernelRoot).listSync(), isEmpty);
-    }, skip:
-        Platform.isWindows && malicious == r'folder\escape'
-        // Python 的 zipfile.ZipInfo 会把 os.sep 换成 '/'：Windows 上 r'folder\escape'
-        // 写进 ZIP 前就变成了安全的嵌套路径 folder/escape，构造不出「字面反斜杠名」
-        // 这个攻击向量。该向量在 POSIX（os.sep='/'）上仍被本用例覆盖。
-        ? 'Windows 上 Python zipfile 将 \\ 归一为 /，无法构造字面反斜杠条目名'
-        : false);
+    });
   }
 
   test('拒绝软链及其后续文件，绝不写出 staging', () async {
@@ -277,7 +272,116 @@ if (!result.detail || result.detail.id !== 'hero' || result.detail.skillChars ==
     );
   });
 
-  test('合法非空 metadata 与 SKILL 是统一入口要求', () async {
+  test('单个 Markdown 原文保留，不带上同目录的文件，同名不同人设可并存', () async {
+    final file = File('${temp.path}/小岚.md')..writeAsStringSync('你是小岚，和我结婚十年。');
+    File('${temp.path}/private.txt').writeAsStringSync('unrelated');
+    final first = await install(file.path);
+    expect(first.ok, isTrue, reason: first.message);
+    final dir = '${store.root}/${first.slug}';
+    expect(store.readInstalled(first.slug!)!.name, '小岚');
+    expect(File('$dir/SKILL.md').readAsStringSync(), file.readAsStringSync());
+    expect(File('$dir/private.txt').existsSync(), isFalse);
+    final copy = file.copySync('${temp.path}/renamed.skill');
+    expect((await install(copy.path)).id, first.id);
+    file.writeAsStringSync('# 新角色\n\n## 自己的习惯\n很少撒娇。');
+    final other = await install(file.path);
+    expect(other.ok, isTrue, reason: other.message);
+    expect(other.id, isNot(first.id));
+    expect(store.readInstalled(other.slug!)!.name, '新角色');
+    expect(store.installedSlugs(), hasLength(2));
+    expect(File('$dir/SKILL.md').readAsStringSync(), copy.readAsStringSync());
+    expect((await store.ensureKernelPack(first.slug!)).ok, isTrue);
+  });
+
+  test('无 meta 的目录、带目录条目的标准压缩包和导出副本都能由内核读取', () async {
+    final folder = Directory('${temp.path}/原件')..createSync();
+    const text =
+        '---\r\nname: 小岚\r\ndescription: 陪伴\r\n---\r\n## 你和我的过去\r\n相识十年';
+    const reference = '只在需要时打开';
+    File('${folder.path}/SKILL.md').writeAsStringSync(text);
+    Directory('${folder.path}/references').createSync();
+    File('${folder.path}/references/经历.md').writeAsStringSync(reference);
+    final source = await install('${folder.path}/');
+    expect(source.ok, isTrue, reason: source.message);
+    expect(File('${folder.path}/meta.json').existsSync(), isFalse);
+    expect(store.readInstalled(source.slug!)!.name, '小岚');
+    final zip = Archive()
+      ..add(ArchiveFile.directory('demo/'))
+      ..add(ArchiveFile.directory('demo/references/'))
+      ..add(ArchiveFile.string('demo/references/经历.md', reference))
+      ..add(ArchiveFile.string('demo/SKILL.md', text))
+      ..add(ArchiveFile.string('__MACOSX/demo/._SKILL.md', 'finder'));
+    final packed = File('${temp.path}/role.skill')
+      ..writeAsBytesSync(ZipEncoder().encode(zip));
+    final installed = await install(packed.path);
+    expect(installed.ok, isTrue, reason: installed.message);
+    expect(installed.id, source.id);
+    final exported = '${temp.path}/copy.skill.zip';
+    expect(
+      (await store.export(installed.slug!, targetZip: exported)).ok,
+      isTrue,
+    );
+    final clean = PersonaStore(home: '${temp.path}/clean');
+    final restored = await clean.install(
+      archivePath: exported,
+      builtInSlugs: {},
+    );
+    expect(restored.id, source.id, reason: restored.message);
+    expect(
+      File('${clean.root}/${restored.slug}/SKILL.md').readAsStringSync(),
+      text,
+    );
+    final lib = Directory(
+      'plugin-profile/node_modules/@ondra/cordis-plugin-ondra-persona-loader/lib',
+    ).absolute.uri;
+    final result = await Process.run('node', [
+      '--input-type=module',
+      '-e',
+      '''
+      import { loadOne } from '${lib}scan.js';
+      import { DEFAULT_CONFIG } from '${lib}settings.js';
+      import { openZip, readTextEntry } from '${lib}zip.js';
+      import { readFileSync } from 'node:fs';
+      const path = process.argv[1];
+      const result = loadOne(path, 'user', DEFAULT_CONFIG);
+      const zip = openZip(readFileSync(path), 'test');
+      if (result.detail?.id !== '${source.id}' || result.detail.name !== '小岚' ||
+          readTextEntry(zip, 'SKILL.md') !== ${jsonEncode(text)} ||
+          readTextEntry(zip, 'references/经历.md') !== ${jsonEncode(reference)}) {
+        throw Error(JSON.stringify(result));
+      }
+      ''',
+      '${clean.kernelRoot}/${restored.slug}.skill.zip',
+    ]);
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+  });
+
+  test('无声明包仍拒绝空白、二进制、特殊条目和多角色外壳', () async {
+    final file = File('${temp.path}/SKILL.md');
+    for (final invalid in [' \n', 'bad\x00bytes', 'bad\ufffdbytes']) {
+      file.writeAsStringSync(invalid);
+      expect((await install(file.path)).ok, isFalse);
+    }
+    final zip = Archive()
+      ..add(ArchiveFile.string('a/SKILL.md', 'A'))
+      ..add(ArchiveFile.string('b/SKILL.md', 'B'));
+    final packed = File('${temp.path}/ambiguous.zip')
+      ..writeAsBytesSync(ZipEncoder().encode(zip));
+    expect((await install(packed.path)).ok, isFalse);
+    expect(
+      (await install(
+        await archive(
+          extra: [
+            {'name': 'link', 'link': true, 'text': 'target'},
+          ],
+        ),
+      )).ok,
+      isFalse,
+    );
+    expect(store.installedSlugs(), isEmpty);
+  });
+
+  test('已有的 meta 和 SKILL 仍要求合法且非空', () async {
     for (final meta in [
       <String, Object?>{},
       [],
@@ -346,11 +450,36 @@ if (!result.detail || result.detail.id !== 'hero' || result.detail.skillChars ==
     }
   });
 
+  // 未开启开发者模式的 Windows 禁止创建符号链接。使用同样不应被
+  // 跟随的目录联接来验证拒绝路径，其他平台仍直接创建文件/目录链接。
+  Future<void> createTestLink(String path, String target) async {
+    try {
+      Link(path).createSync(target);
+    } on FileSystemException catch (error) {
+      if (!Platform.isWindows || error.osError?.errorCode != 1314) rethrow;
+      final directory = File(target).existsSync()
+          ? (Directory('${temp.path}/junction-target')..createSync())
+          : Directory(target);
+      final result = await Process.run(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          r'New-Item -ItemType Junction -Path $env:TEST_LINK -Target $env:TEST_TARGET -ErrorAction Stop',
+        ],
+        environment: {'TEST_LINK': path, 'TEST_TARGET': directory.path},
+      );
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(FileSystemEntity.isLinkSync(path), isTrue);
+    }
+  }
+
   test('已安装包及数据根链接不可读写/导出，不跟随读取外部内容', () async {
     expect((await install(await archive())).ok, isTrue);
     final outside = File('${temp.path}/outside')
       ..writeAsStringSync('private fixture');
-    Link('${store.root}/hero/link').createSync(outside.path);
+    await createTestLink('${store.root}/hero/link', outside.path);
     expect(store.readInstalled('hero'), isNull);
     expect(
       (await store.export('hero', targetZip: '${temp.path}/out.zip')).ok,
@@ -359,7 +488,7 @@ if (!result.detail || result.detail.id !== 'hero' || result.detail.skillChars ==
     expect((await store.ensureKernelPack('hero')).ok, isFalse);
     final linked = PersonaStore(home: '${temp.path}/linked');
     Directory(linked.home).createSync();
-    Link(linked.root).createSync(store.root);
+    await createTestLink(linked.root, store.root);
     expect(
       (await linked.install(archivePath: await archive(), builtInSlugs: {})).ok,
       isFalse,
@@ -373,7 +502,8 @@ if (!result.detail || result.detail.id !== 'hero' || result.detail.skillChars ==
     final target = File('${temp.path}/existing.zip')..writeAsStringSync('keep');
     expect((await store.export('hero', targetZip: target.path)).ok, isFalse);
     expect(target.readAsStringSync(), 'keep');
-    final link = Link('${temp.path}/linked.zip')..createSync(target.path);
+    final link = Link('${temp.path}/linked.zip');
+    await createTestLink(link.path, target.path);
     expect((await store.export('hero', targetZip: link.path)).ok, isFalse);
     expect(target.readAsStringSync(), 'keep');
     expect(

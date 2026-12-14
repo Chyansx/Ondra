@@ -672,9 +672,15 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
               _Row(title: '人设操作未完成', desc: personaClient.error),
             _Row(
               title: '导入人设包',
-              desc: '支持 .skill / .zip 文件，校验与落盘由 ondra-persona 完成',
+              desc: '选择 Markdown 文件、.skill、.zip 或 .ondra 人设包',
               chevron: true,
               onTap: _importPersona,
+            ),
+            _Row(
+              title: '导入 Skill 文件夹',
+              desc: '选择包含 SKILL.md 的文件夹，连同目录下的附件一起导入',
+              chevron: true,
+              onTap: () => _importPersona(folder: true),
             ),
             _Row(
               title: '重置为默认人设',
@@ -892,14 +898,14 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
   /// 这里**不读文件内容**：判后缀、判 PK 头、解压、找 meta.json、查 slug 合法性
   /// 全在 `PersonaStore.install` 里做。界面层如果自己也判一遍，两处的规则
   /// 迟早会分叉——一处放行、另一处拒绝，用户看到的是「选完没反应」。
-  Future<void> _importPersona() async {
+  Future<void> _importPersona({bool folder = false}) async {
     if (!ondraCapabilities.filePicker && mounted) {
       OndraToast.show(context, '这台系统还没有接入文件选择面板', ok: false);
       return;
     }
-    final path = await DesktopPicker.pickFile(
-      prompt: '选择人设包（.skill / .zip / .ondra）',
-    );
+    final path = folder
+        ? await DesktopPicker.pickDirectory('选择包含 SKILL.md 的文件夹')
+        : await DesktopPicker.pickFile(prompt: '选择 Markdown 文件或人设包');
     if (path == null) return; // 取消就是什么都不做。
     final r = await personaClient.importPack(archivePath: path);
     if (!mounted) return;
