@@ -57,6 +57,7 @@ const legacyPluginHashes = <String, Set<String>>{
     '2e2cb4160db9a7658773be28dad1897961d4803c899016c5fa464be79ed60687',
   },
   'node_modules/@ondra/cordis-plugin-ondra-first-meet/lib/service.js': {
+    '043fbd91dfe24f5bebd520f4369bb1c4168596df7545075a13595f1c9cde356a',
     '585fe80b6bc96b48f97448f656b9206b65999071b32300377e70581e03c99ef7',
   },
   'node_modules/@ondra/cordis-plugin-ondra-first-meet/lib/store.js': {
@@ -83,6 +84,7 @@ const legacyPluginHashes = <String, Set<String>>{
     'b4a89d24b03069b8badf44863fd3479957c0c6ec88781073204f65b54a439ad9',
   },
   'node_modules/@ondra/cordis-plugin-ondra-lexicon/lib/shape.js': {
+    '0eb53abb5bb4356ab8f040eac35c8df355dfc24c5ff511cd1f20dc88f0592fa6',
     'c45aeaf121160bddad85ac50fa89ed67e540af1b4411965558c9a0ba742ecc6d',
   },
   'node_modules/@ondra/cordis-plugin-ondra-live/lib/branches/lunar-js.js': {
@@ -240,5 +242,11 @@ const legacyPluginHashes = <String, Set<String>>{
   },
   'node_modules/@ondra/cordis-plugin-ondra-persona-vars/lib/service.js': {
     '4e680345d7e8bf1c403830ca162b441450fddd3b139a37a721b97cd3e71dfb25',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-first-meet/lib/settings.js': {
+    'c279625ed59b6bd859a377379fc835113700359b4cefeb80b5ef767d75c9bf86',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-prompt-inject/lib/types.js': {
+    '80dba858be9a22fc4dd05be6acb16241294473c410944ecebd0928165c425afe',
   },
 };

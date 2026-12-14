@@ -9,7 +9,7 @@ import { boundaryUnit, pack, relationUnit } from '../plugin-profile/node_modules
 import { RelationshipService, DEFAULT_CONFIG } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-relationship/lib/index.js';
 import { watchDesktopTurns } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-dialogue/lib/desktop_turn.js';
 
-function host(directory) {
+function host(directory, meet = {}) {
     const sessions = new Map();
     const services = new Map();
     const listeners = new Map();
@@ -32,7 +32,7 @@ function host(directory) {
         on: (type, callback) => { listeners.set(type, callback); },
     };
     services.set('ondra-relationship', new RelationshipService({ log, settings: DEFAULT_CONFIG, activePersona: () => persona }));
-    firstMeet(ctx, {});
+    firstMeet(ctx, meet);
     lexicon(ctx, {});
     watchDesktopTurns(ctx, log);
     return {
@@ -59,10 +59,35 @@ function host(directory) {
     };
 }
 
-test('desktop completion belongs to the role at admission and stays idempotent across restart', t => {
+test('default first turn respects an existing relationship and pauses old onboarding without deleting it', t => {
     const directory = mkdtempSync(join(tmpdir(), 'ondra-role-'));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     let runtime = host(directory);
+    const first = runtime.begin('local', 1, 'new', '我们结婚已经十年啦。');
+    assert.match(first, /本地互动记录尚少/);
+    assert.doesNotMatch(first, /不许先要名字|刚认识|不急于交底|还在了解|私人话题|朋友/);
+    runtime.finish('local', 1);
+    assert.equal(runtime.get('ondra-first-meet').snapshot().position, 0);
+    assert.equal(runtime.get('ondra-relationship').read().interactions, 1);
+    runtime.close();
+    runtime = host(directory, { autoStart: true });
+    assert.match(runtime.begin('local', 2, 'second', '你好'), /不许先要名字/);
+    runtime.finish('local', 2);
+    runtime.close();
+    runtime = host(directory);
+    assert.equal(runtime.get('ondra-first-meet').plan().current, null);
+    assert.equal(runtime.get('ondra-first-meet').snapshot().position, 1);
+    runtime.close();
+    runtime = host(directory, { autoStart: true });
+    assert.ok(runtime.get('ondra-first-meet').plan().current);
+    assert.equal(runtime.get('ondra-first-meet').snapshot().position, 1);
+    runtime.close();
+});
+
+test('desktop completion belongs to the role at admission and stays idempotent across restart', t => {
+    const directory = mkdtempSync(join(tmpdir(), 'ondra-role-'));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    let runtime = host(directory, { 'auto-start': true });
     const first = 'A';
     const second = 'B';
     const text = '两个角色收到相同的样本文字。';
@@ -94,7 +119,7 @@ test('desktop completion belongs to the role at admission and stays idempotent a
     runtime.finish(second, 3);
     assert.equal(relationship.read().interactions, 2);
     runtime.close();
-    runtime = host(directory);
+    runtime = host(directory, { 'auto-start': true });
     assert.equal(runtime.get('ondra-first-meet').snapshot().position, 1);
     assert.doesNotMatch(runtime.begin(first, 1, 'same-id', text), /不许先要名字/);
     runtime.finish(first, 1);

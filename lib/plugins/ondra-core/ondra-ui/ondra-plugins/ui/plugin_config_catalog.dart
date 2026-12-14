@@ -168,6 +168,9 @@ const pluginConfigCatalog = <String, PluginConfigSpec>{
     }),
     PluginField.flag('breath', '允许呼吸感动作', true),
   ], help: '这些选项由情绪插件读取。'),
+  'ondra-first-meet': PluginConfigSpec('初次见面', [
+    PluginField.flag('auto-start', '使用初见引导', false),
+  ], help: '适合从陌生人开始的角色。关闭会保留引导进度，不影响互动积累。'),
   'ondra-oral': PluginConfigSpec('口语塑形', [
     PluginField.flag('desktop-enabled', '在对话中使用口语润饰', false),
     PluginField.flag('habit-enabled', '使用口癖', true),

@@ -14,5 +14,8 @@ export declare function advance(row: RelationRow, daily: DailyRow, at: number, r
     next: RelationRow;
     gain: number;
 };
-/** 四条相互独立的相处分寸，不把阶段名、分数、命令式台词写进角色。 */
+/**
+ * 用空谷内的互动积累描述角色近期的感受。低分只是缺少记录，不能据此
+ * 否认 Skill 中原有的身份和经历，也不推断用户的意愿或替角色决定说法。
+ */
 export declare function relationshipContext(d: Dimensions): string;

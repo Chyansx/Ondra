@@ -677,7 +677,8 @@ test('real agent loop claims input, assembles persona/recall and commits only fi
     const header = request => request.messages.filter(m => m.role === 'system')
         .flatMap(m => m.content).map(b => b.text).join('\n');
     assert.equal(header(requests[0]).match(/【相处分寸】/g)?.length, 1);
-    assert.match(header(requests[0]), /不急于交底/);
+    assert.match(header(requests[0]), /本地互动记录尚少/);
+    assert.doesNotMatch(header(requests[0]), /不急于交底|私人话题让对方先开口/);
     store.runSql('UPDATE relationship SET trust = ? WHERE peer_id = ?', [0.8, relationship.peerId]);
     agent.send(user('我们接着聊。'), 'next-turn', true);
     await agent.whenIdle();
@@ -685,8 +686,8 @@ test('real agent loop claims input, assembles persona/recall and commits only fi
     assert.equal(requests.length, 2);
     assert.equal(relationship.read().interactions, 2);
     assert.equal(relationship.stage(), 1);
-    assert.match(header(requests[1]), /愿意说出自己的顾虑/);
-    assert.doesNotMatch(header(requests[1]), /不急于交底/);
+    assert.match(header(requests[1]), /愿意分享顾虑和不同看法/);
+    assert.doesNotMatch(header(requests[1]), /本地互动记录尚少/);
     assert.equal(JSON.stringify(requests[1].messages).match(/【相处分寸】/g)?.length, 1);
     // Reload an already-present prompt, then admit another turn: exactly one
     // contribution survives each dependency reload, with no stale input retained.
