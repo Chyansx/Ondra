@@ -214,6 +214,9 @@ const legacyPluginHashes = <String, Set<String>>{
   'node_modules/@ondra/cordis-plugin-ondra-relationship/lib/types.js': {
     'c2409328cfcd4af88a1ccf01914dafd8e327984bd22f4147ecc6ed862ea5ef44',
   },
+  'node_modules/@ondra/cordis-plugin-ondra-rhythm/lib/service.js': {
+    '420df9e144b59fbad0fe4134280457a6ca054b5e166e74466d554f9447a71fdc',
+  },
   'node_modules/@ondra/cordis-plugin-ondra-persona-assemble/lib/sections.js': {
     'c7aec9641a12bf88f4e2107bcaed79062028c2efc8851bf51de25e54a36e357a',
   },
