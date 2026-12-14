@@ -24,7 +24,7 @@ function makeHome() {
   fs.cpSync(path.join(repo, 'plugin-profile'), profile, { recursive: true });
   const sdkLinks = path.join(profile, 'node_modules', '@deepseek-ai');
   if (fs.existsSync(sdkLinks)) fs.rmSync(sdkLinks, { recursive: true, force: true });
-  fs.symlinkSync(path.join(sdk, 'node_modules', '@deepseek-ai'), sdkLinks, 'dir');
+  fs.symlinkSync(path.join(sdk, 'node_modules', '@deepseek-ai'), sdkLinks, process.platform === 'win32' ? 'junction' : 'dir');
   return { home, profile };
 }
 
