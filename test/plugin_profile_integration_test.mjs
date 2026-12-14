@@ -670,21 +670,35 @@ test('organ gate runs before real tool admission; unknown tools and other permis
     revokePermission();
 });
 
-test('real loop advertises and executes the same gated tools across a tool continuation', async () => {
+test('desktop tool continuation retains the same gated tools and turn when startup dependencies settle', async t => {
+    const previous = process.env.ONDRA_DESKTOP_IN_PROCESS;
+    process.env.ONDRA_DESKTOP_IN_PROCESS = '1';
+    t.after(() => {
+        if (previous === undefined) delete process.env.ONDRA_DESKTOP_IN_PROCESS;
+        else process.env.ONDRA_DESKTOP_IN_PROCESS = previous;
+    });
     const h = await harness();
     for (const name of ['dsh-agent', 'dsh-session', 'dsh-session-projection', 'dsh-system-prompt', 'dsh-tools', 'dsh-tool-executor-native', 'dsh-llm', 'dsh-agent-loop']) await h.core(name);
     await h.plugin('store-sqlite', { path: path.join(home, 'tool-turn.sqlite') });
     await h.plugin('memory-core');
     await h.plugin('persona-loader');
     await h.plugin('persona-core');
-    await h.plugin('dialogue');
+    await h.loader.create({ id: 'ondra-dialogue', name: pathToFileURL(pluginPath('dialogue')).href });
+    await h.loader.await();
     const relationship = await h.plugin('relationship');
     let executions = 0;
     const requests = [], errors = [];
     for (const name of ['read', 'edit', 'web_fetch', 'brand_new_capability']) h.ctx.tools.register({
         name, description: `local fixture ${name}`, parameters: { type: 'object', properties: {} },
         output: { schema: { type: 'object' }, render: () => [{ type: 'text', text: 'local fixture result' }] },
-        execute: async () => { executions++; return {}; },
+        execute: async () => {
+            executions++;
+            // Old desktop profiles request this restart while the first turn can already be in flight.
+            await h.plugin('boot-settle', {
+                services: ['ondra-store-sqlite'], targets: ['ondra-dialogue'], graceMs: 0,
+            });
+            return {};
+        },
     });
     await h.plugin('organ-gate', { mode: 'enforce', minToolsToGate: 1, minKeepTools: 1, maxDenyRatio: 0.9 });
     const filter = await h.plugin('filter-chain', { reviewEnabled: false });
@@ -708,6 +722,11 @@ test('real loop advertises and executes the same gated tools across a tool conti
     assert.deepEqual(errors, []);
     assert.equal(requests.length, 2);
     assert.equal(executions, 1);
+    for (const request of requests) {
+        const system = JSON.stringify(request.messages.filter(m => m.role === 'system'));
+        assert.equal(system.match(/【相处分寸】/g)?.length, 1);
+        assert.equal(system.match(/【接话参考】/g)?.length, 1);
+    }
     assert.equal(relationship.read().interactions, 1, 'a tool continuation is part of the same exchange');
     assert.equal(filter.stats().runs, 1, 'tool-only response is not text-filtered');
     const results = handle.agent.session.snapshotEvents(0).filter(e => e.type === 'tool/result');
