@@ -295,6 +295,14 @@ Expected result: the boot screen shows "空谷 · 记得住，也帮得上", the
 
 Debug parameters (web only): `?page=plugins`, `?settings=1`, `?boot=hold`.
 
+### Desktop personas and relationships
+
+In **Settings → Persona**, import a Markdown file or a `.skill`, `.zip` or `.ondra` pack. To include attachments, choose **Import Skill folder** and select the directory containing `SKILL.md`. Importing a single Markdown file reads only that file. Ondra keeps the author's section order within the prompt budget. The model can read attachments on demand. Importing a pack never runs its scripts.
+
+A successful import selects the new persona. To switch, click **Select** beside another persona. Open **Relationship**. Keep **Follow the Skill**, pick a relationship or enter a custom one. Click **Reconnect** to apply. The prompt asks the model to use the selected relationship only when the Skill leaves it open. Changing the relationship alone preserves the conversation and its progress.
+
+Switching back to a persona resumes its last chat. On the first upgrade, the active persona inherits the unlabelled desktop conversation. The old files stay in place. Mixed histories cannot be split automatically. Long-term memory continues to use the existing store. For packs without `meta.json`, the content determines the persona ID, so editing and reimporting creates a new persona. To keep the same conversation, export the pack first and preserve its `meta.json` and original `slug` when editing.
+
 ---
 
 ## 9. Configuration
