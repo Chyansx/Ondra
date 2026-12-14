@@ -43,7 +43,8 @@ function host(directory) {
             const agent = sessions.get(id) ?? { session: { id } };
             sessions.set(id, agent);
             listeners.get('agent/inbox/claimed')({ agent, turn, message: {
-                id: messageId, role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }],
+                id: messageId, role: 'user', source: { kind: 'user' },
+                content: typeof text === 'string' ? [{ type: 'text', text }] : text,
             } });
             return render({ agent });
         },
@@ -81,8 +82,17 @@ test('desktop completion belongs to the role at admission and stays idempotent a
     assert.equal(relationship.read('owner:first-role').interactions, 1);
     assert.equal(runtime.get('ondra-first-meet').snapshot().position, 0);
     assert.equal(runtime.get('ondra-lexicon').forPersona('first-role').stats().samples, 1);
-    runtime.begin(second, 2, 'retry-id', text);
+    const imageTurn = runtime.begin(second, 2, 'image', [{ type: 'image', data: 'fixture' }]);
+    assert.match(imageTurn, /相处分寸/);
+    assert.doesNotMatch(imageTurn, /不许先要名字/);
     runtime.finish(second, 2);
+    assert.equal(relationship.read().interactions, 1);
+    assert.equal(runtime.get('ondra-lexicon').stats().samples, 0);
+    assert.equal(runtime.get('ondra-first-meet').snapshot().position, 0);
+    runtime.begin(second, 3, 'retry-id', text);
+    runtime.begin(second, 3, 'additional', '补充一句');
+    runtime.finish(second, 3);
+    assert.equal(relationship.read().interactions, 2);
     runtime.close();
     runtime = host(directory);
     assert.equal(runtime.get('ondra-first-meet').snapshot().position, 1);
@@ -100,7 +110,7 @@ test('desktop completion belongs to the role at admission and stays idempotent a
     assert.equal(runtime.get('ondra-first-meet').snapshot().done, true);
     runtime.switchTo('second-role');
     assert.equal(runtime.get('ondra-first-meet').snapshot().position, 1);
-    assert.equal(runtime.get('ondra-lexicon').stats().samples, 1);
+    assert.equal(runtime.get('ondra-lexicon').stats().samples, 2, 'both texts retained for a single exchange');
     runtime.close();
 });
 
