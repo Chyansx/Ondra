@@ -166,3 +166,58 @@ String personaBasename(String path) {
   final i = normalized.lastIndexOf('/');
   return i < 0 ? normalized : normalized.substring(i + 1);
 }
+
+/// 角色相对于用户的身份。与熟悉、好感、信任、亲密和阶段无关。
+class PersonaRelation {
+  const PersonaRelation(this.id, [this.custom = '']);
+
+  final String id;
+  final String custom;
+
+  static const choices = {
+    'skill': '遵循 Skill 原设定',
+    'partner': '恋人',
+    'friend': '朋友',
+    'sibling': '兄弟姐妹',
+    'child': '子女',
+    'elder': '长辈',
+    'custom': '自定义',
+  };
+
+  static const legacy = {
+    'girlfriend': '女友',
+    'sister': '妹妹',
+    'daughter': '女儿',
+    'assistant': '助手',
+  };
+
+  String get label => id == 'custom' && custom.isNotEmpty
+      ? custom
+      : choices[id] ?? legacy[id] ?? choices['skill']!;
+
+  bool get valid => id == 'custom'
+      ? RegExp(
+              r'^[\p{L}\p{M}\p{N} ·-]{1,16}$',
+              unicode: true,
+            ).hasMatch(custom) &&
+            custom.trim().isNotEmpty
+      : choices.containsKey(id) || legacy.containsKey(id);
+
+  Map<String, String> toJson() => {
+    'id': id,
+    if (id == 'custom') 'label': custom.trim(),
+  };
+
+  static PersonaRelation fromConfig(Object? raw, String? fallback) {
+    if (raw is Map && raw['id'] is String) {
+      final item = PersonaRelation(
+        raw['id'],
+        raw['label'] is String ? raw['label'] : '',
+      );
+      if (item.valid) return item;
+      if (item.id == 'custom') return const PersonaRelation('skill');
+    }
+    final previous = PersonaRelation(fallback ?? 'skill');
+    return previous.valid ? previous : const PersonaRelation('skill');
+  }
+}

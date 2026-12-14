@@ -48,7 +48,7 @@ typedef RelationshipLoader = Future<RelationshipReading?> Function();
 Future<RelationshipReading?> _loadForRail() async {
   if (Platform.environment['FLUTTER_TEST'] == 'true' ||
       personaClient.packs.isEmpty ||
-      personaClient.pendingRestart) {
+      personaClient.pendingPackChange) {
     return null;
   }
   return loadRelationship(personaId: personaClient.active.id);

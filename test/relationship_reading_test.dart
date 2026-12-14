@@ -148,7 +148,7 @@ insert into relationship (peer_id, persona_id, trust, stage, known_days, updated
     await tester.pumpAndSettle();
 
     expect(find.textContaining('亲近'), findsOneWidget);
-    expect(find.textContaining('认识 5 天'), findsOneWidget);
+    expect(find.textContaining('已记录 5 天'), findsOneWidget);
     // 信任按百分比显示：0.32 是 32%，不是「0.32」。
     expect(find.text('信任 32%'), findsOneWidget);
     expect(find.byTooltip('熟悉 50% · 好感 43% · 信任 32% · 亲密 15%'), findsOneWidget);

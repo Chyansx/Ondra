@@ -100,7 +100,15 @@ Future<void> main() async {
   dataMaintenance
     ..pause = chatClient.pauseKernel
     ..closeTransport = chatClient.closeTransport
-    ..resume = chatClient.resumeKernel
+    ..resume = () async {
+      final revision = personaClient.configurationRevision;
+      final configuration = settingsClient.captureKernelConfiguration();
+      await chatClient.resumeKernel();
+      if (chatClient.connected) {
+        personaClient.markKernelApplied(revision);
+        settingsClient.markKernelApplied(configuration);
+      }
+    }
     ..reload = () async => pluginsClient.load();
 
   runApp(const OndraApp());
@@ -146,12 +154,14 @@ Future<void> main() async {
         chatClient.useTransport(transport);
         pluginsClient.readRuntime = transport.readPluginStatus;
         final bootConfiguration = settingsClient.captureKernelConfiguration();
+        final personaRevision = personaClient.configurationRevision;
         await chatClient.connect().timeout(
           const Duration(seconds: 8),
           onTimeout: () {},
         );
         if (chatClient.connected) {
           settingsClient.markKernelApplied(bootConfiguration);
+          personaClient.markKernelApplied(personaRevision);
           await pluginsClient.load();
         }
       }),

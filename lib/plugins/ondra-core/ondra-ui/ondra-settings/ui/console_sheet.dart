@@ -17,6 +17,7 @@ import '../../../../../design/form_factor.dart';
 import '../../../../../design/brand.dart';
 import '../../../../../design/dialog.dart';
 import '../ondra-persona/ui/persona_client.dart';
+import '../ondra-persona/ui/persona_model.dart';
 import '../../ondra-browser/ui/browser_client.dart';
 import '../../ui/shell_state.dart';
 import './feedback.dart';
@@ -278,11 +279,14 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
               ],
             ),
           if (settingsClient.restartRequired || personaClient.pendingRestart)
-            const _Section(
+            _Section(
               children: [
                 _Row(
                   title: '有配置待内核重载',
-                  desc: '重连会保留已存数据；正在生成时等待本轮结束',
+                  desc: '重连后生效，已保存的记忆和互动进展会保留',
+                  action: ondraCapabilities.localSubprocess
+                      ? _LinkText(label: '重连内核', onTap: _restartKernel)
+                      : null,
                   descMaxLines: 2,
                   showDivider: false,
                 ),
@@ -292,6 +296,25 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
         ]);
       },
     );
+  }
+
+  Future<void> _restartKernel() async {
+    if (dataMaintenance.locked) return;
+    if (chatClient.busy || personaClient.selecting) {
+      OndraToast.show(context, '请等当前回复或保存结束后再重连', ok: false);
+      return;
+    }
+    try {
+      await dataMaintenance.run(() async {});
+      if (!mounted) return;
+      OndraToast.show(
+        context,
+        chatClient.connected ? '内核已重新连接' : '重连失败，设置已保留',
+        ok: chatClient.connected,
+      );
+    } catch (_) {
+      if (mounted) OndraToast.show(context, '重连失败，设置已保留', ok: false);
+    }
   }
 
   Future<void> _showSettingErrors() async {
@@ -633,16 +656,25 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
                 final p = personaClient.active;
                 return _Row(
                   title: '当前人设',
-                  desc: p.tagline.isEmpty ? '（包里没有写一句话内核）' : p.tagline,
+                  desc: p.tagline.isEmpty ? p.name : p.tagline,
                   descMaxLines: 1,
-                  // 「重载」挂在这一行上：它重载的就是这个人设包。
+                  // 刷新只重读清单，不代表运行中的内核已切换角色。
                   action: _LinkText(
-                    label: '重载',
+                    label: '刷新列表',
                     onTap: () => personaClient.reload(),
                   ),
                   value: 'v${p.version}',
                 );
               },
+            ),
+            _Row(
+              title: '关系身份',
+              desc: personaClient.relationError ?? '只补充身份，性格和互动进展保持不变',
+              value: personaClient.relation.label,
+              chevron: true,
+              onTap: personaClient.packs.isEmpty || personaClient.selecting
+                  ? null
+                  : _pickRelation,
             ),
             for (final pack in personaClient.packs)
               _Row(
@@ -695,8 +727,8 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
           title: '称呼',
           children: [
             _Row(
-              title: '让你怎么叫我',
-              desc: '本项只影响界面：内核提示词段的称呼要等人设切换接上后一并生效',
+              title: '我的界面昵称',
+              desc: '仅用于界面。聊天中的称呼优先遵循 Skill。',
               value: _nickname.isEmpty ? '不指定' : _nickname,
               chevron: true,
               onTap: _editNickname,
@@ -949,14 +981,63 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
     if (mounted) OndraToast.show(context, result.message, ok: result.ok);
   }
 
+  Future<void> _pickRelation() async {
+    final target = personaClient.active;
+    final current = personaClient.relation;
+    final choices = {
+      ...PersonaRelation.choices,
+      if (PersonaRelation.legacy.containsKey(current.id))
+        current.id: current.label,
+    };
+    final key = await OndraDialog.show<String>(
+      context,
+      OndraDialog(
+        title: '这个角色是你的谁？',
+        body: 'Skill 已经写明关系时，沿用原设定。选择身份只补充空白，不会改写原文。',
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final item in choices.entries)
+              _kindOption(
+                item.value,
+                selected: current.id == item.key,
+                result: item.key,
+              ),
+          ],
+        ),
+        actions: const [OndraDialogButton(label: '取消')],
+      ),
+    );
+    if (key == null || !mounted) return;
+    var choice = PersonaRelation(key);
+    if (key == 'custom') {
+      final controller = TextEditingController(text: current.custom);
+      final name = await OndraDialog.show<String>(
+        context,
+        _TextPromptDialog(
+          title: '角色是我的…',
+          hint: '例如老师、青梅竹马，最多 16 个字',
+          maxLength: 16,
+          controller: controller,
+        ),
+      );
+      controller.dispose();
+      if (name == null || !mounted) return;
+      choice = PersonaRelation('custom', name.trim());
+    }
+    if (choice.id == current.id && choice.custom == current.custom) return;
+    final result = await personaClient.setRelation(target.id, choice);
+    if (mounted) OndraToast.show(context, result.message, ok: result.ok);
+  }
+
   /// 改称呼：一个输入框、一句话说明。
   Future<void> _editNickname() async {
     final controller = TextEditingController(text: _nickname);
     final value = await OndraDialog.show<String>(
       context,
       _TextPromptDialog(
-        title: '让你怎么叫我',
-        hint: '留空表示不指定，就按「你」称呼',
+        title: '我的界面昵称',
+        hint: '留空表示不指定',
         controller: controller,
         maxLength: 16,
       ),
@@ -1184,31 +1265,35 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
     setState(() => _feedbackKind = chosen);
   }
 
-  Widget _kindOption(String kind, {required bool selected}) {
-    final s = OndraSkin.of(context);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => OndraDialog.close(context, kind),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 2),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-        decoration: BoxDecoration(
-          color: selected ? s.fill : Colors.transparent,
-          borderRadius: BorderRadius.circular(OndraRadius.md),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                kind,
-                style: ondraText(13, color: s.ink80, height: 18 / 13),
-              ),
+  Widget _kindOption(String kind, {required bool selected, String? result}) {
+    return Builder(
+      builder: (dialogContext) {
+        final s = OndraSkin.of(dialogContext);
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => OndraDialog.close(dialogContext, result ?? kind),
+          child: Container(
+            margin: const EdgeInsets.only(bottom: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            decoration: BoxDecoration(
+              color: selected ? s.fill : Colors.transparent,
+              borderRadius: BorderRadius.circular(OndraRadius.md),
             ),
-            if (selected)
-              const Glyph(Glyphs.check, size: 14, color: OndraColor.accent),
-          ],
-        ),
-      ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    kind,
+                    style: ondraText(13, color: s.ink80, height: 18 / 13),
+                  ),
+                ),
+                if (selected)
+                  const Glyph(Glyphs.check, size: 14, color: OndraColor.accent),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -1867,10 +1952,12 @@ class _Row extends StatelessWidget {
             // Flexible 兜住窄屏：宽屏上 230 上限生效（行为不变），
             // 手机上剩余宽度可能只有几十 dp，没有弹性这行必溢出。
             Flexible(
+              fit: chevron ? FlexFit.tight : FlexFit.loose,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 230),
                 child: Text(
                   OndraI18nScope.translate(context, value!),
+                  textAlign: chevron ? TextAlign.end : TextAlign.start,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: ondraText(12, color: s.ink45, height: 18 / 12),

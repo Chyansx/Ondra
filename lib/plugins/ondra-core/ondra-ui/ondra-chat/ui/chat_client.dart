@@ -722,21 +722,8 @@ class ChatClient extends ChangeNotifier {
     await _transport.close();
   }
 
-  Future<void> resumeKernel() async {
-    final generation = ++_connectionGeneration;
-    try {
-      await _transport.connect();
-      if (generation != _connectionGeneration) return;
-      _connected = true;
-      settingsClient.markConnected();
-      _offlineReason = null;
-    } catch (e) {
-      if (generation != _connectionGeneration) return;
-      _connected = false;
-      _offlineReason = '$e';
-    }
-    notifyListeners();
-  }
+  // 重连与首次连接使用同一套模型就绪检查，失败时保留待重载标记。
+  Future<void> resumeKernel() => connect(duringMaintenance: true);
 
   @override
   void dispose() {

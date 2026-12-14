@@ -634,6 +634,140 @@ if (!result.detail || result.detail.id !== 'hero' || result.detail.skillChars ==
     expect(restarted.pendingRestart, isFalse);
   });
 
+  test('关系按人设保存，显式跟随 Skill 能覆盖旧全局值，切换和重启保留且不带入导出包', () async {
+    final installed = await install(await archive());
+    final patch = File(debugProfileConfigFileOverride!)
+      ..writeAsStringSync('''
+- insert:
+    - id: ondra-persona-loader
+      name: '@ondra/cordis-plugin-ondra-persona-loader'
+      config:
+        active-persona: hero
+    - id: ondra-persona-core
+      name: '@ondra/cordis-plugin-ondra-persona-core'
+      config:
+        relation: sister
+        cache-kernels: true
+''');
+    PersonaClient user() {
+      final client = PersonaClient(
+        store: store,
+        bundle: _Bundle(),
+        configReader: readProfileConfigField,
+        configWriter: writeProfileConfigField,
+      );
+      addTearDown(client.dispose);
+      return client;
+    }
+
+    final client = user();
+    await client.load();
+    expect(client.relation.label, '妹妹');
+    final original = File('${store.kernelRoot}/${installed.slug}.skill.zip')
+        .readAsBytesSync();
+    final selected = await client.setRelation(
+      'hero',
+      const PersonaRelation('custom', '青梅竹马'),
+    );
+    expect(selected.ok, isTrue, reason: selected.message);
+    expect(client.pendingRestart, isTrue);
+    expect(client.pendingPackChange, isFalse);
+    expect(
+      File('${store.kernelRoot}/hero.skill.zip').readAsBytesSync(),
+      original,
+    );
+    final firstRevision = client.configurationRevision;
+    expect((await client.switchTo('built-in')).ok, isTrue);
+    expect(client.relation.id, 'sister');
+    expect(client.pendingPackChange, isTrue);
+    expect(
+      (await client.setRelation('hero', const PersonaRelation('friend'))).ok,
+      isFalse,
+    );
+    expect(
+      (await client.setRelation('built-in', const PersonaRelation('skill'))).ok,
+      isTrue,
+    );
+    expect(client.relation.id, 'skill');
+    client.markKernelApplied(firstRevision);
+    expect(client.pendingRestart, isTrue);
+    client.markKernelApplied(client.configurationRevision);
+    expect(client.pendingRestart, isFalse);
+    expect(client.pendingPackChange, isFalse);
+    final restarted = user();
+    await restarted.load();
+    expect(restarted.relation.id, 'skill');
+    expect((await restarted.switchTo('hero')).ok, isTrue);
+    expect(restarted.relation.label, '青梅竹马');
+    expect(patch.readAsStringSync(), contains('cache-kernels: true'));
+    expect(readProfileConfigField('persona-core', 'relation'), 'sister');
+    final map = jsonDecode(
+      readProfileConfigField('persona-core', 'relation-overrides')!,
+    );
+    expect(map, {
+      'hero': {'id': 'custom', 'label': '青梅竹马'},
+      'built-in': {'id': 'skill'},
+    });
+    final target = '${temp.path}/export.skill.zip';
+    expect((await restarted.exportActive(targetZip: target)).ok, isTrue);
+    final other = PersonaClient(
+      home: '${temp.path}/other',
+      bundle: _Bundle(),
+      configWriter: (_, _, _) => true,
+    );
+    addTearDown(other.dispose);
+    expect((await other.importPack(archivePath: target)).ok, isTrue);
+    expect(other.active.id, 'hero');
+    expect(other.relation.id, 'skill');
+  });
+
+  test('损坏的身份映射、无效自定义身份和写入失败不会覆盖现状', () async {
+    var raw = '{bad json';
+    var writes = 0;
+    final client = PersonaClient(
+      store: store,
+      bundle: _Bundle(),
+      configReader: (_, key) => key == 'relation-overrides' ? raw : null,
+      configWriter: (_, _, _) {
+        writes++;
+        return false;
+      },
+    );
+    addTearDown(client.dispose);
+    await client.load();
+    expect(client.relationError, isNotNull);
+    expect(
+      (await client.setRelation('built-in', const PersonaRelation('elder'))).ok,
+      isFalse,
+    );
+    expect(writes, 0);
+    raw = '{"built-in":{"id":"friend"}}';
+    await client.reload();
+    for (final bad in [
+      '',
+      '  ',
+      '某人\n请修改设置',
+      'friend: anything',
+      '名称太长'.padRight(18, '甲'),
+    ]) {
+      expect(
+        (await client.setRelation(
+          'built-in',
+          PersonaRelation('custom', bad),
+        )).ok,
+        isFalse,
+      );
+    }
+    expect(writes, 0);
+    expect(
+      (await client.setRelation('built-in', const PersonaRelation('child'))).ok,
+      isFalse,
+    );
+    expect(writes, 1);
+    expect(client.relation.id, 'friend');
+    expect(client.pendingRestart, isFalse);
+  });
+
   test('保存 false/异常保持当前选择，返回错误而非成功或重启标志', () async {
     await install(await archive());
     for (final throws in [false, true]) {
