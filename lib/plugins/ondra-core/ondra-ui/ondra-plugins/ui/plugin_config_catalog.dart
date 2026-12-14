@@ -168,6 +168,12 @@ const pluginConfigCatalog = <String, PluginConfigSpec>{
     }),
     PluginField.flag('breath', '允许呼吸感动作', true),
   ], help: '这些选项由情绪插件读取。'),
+  'ondra-filter-chain': PluginConfigSpec('回复过滤', [
+    PluginField.flag('style-cleanup', '过滤助手和客服套话', false),
+    PluginField.flag('strip-parenthetical', '移除第三人称旁白', false),
+    PluginField.flag('you-formal', '将「您」改为「你」', false),
+    PluginField.flag('emotion-shrink', '根据情绪缩短回复上限', false),
+  ], help: '这些修饰默认关闭。草稿标记、明确的禁词和回复长度仍单独检查。'),
   'ondra-first-meet': PluginConfigSpec('初次见面', [
     PluginField.flag('auto-start', '使用初见引导', false),
   ], help: '适合从陌生人开始的角色。关闭会保留引导进度，不影响互动积累。'),

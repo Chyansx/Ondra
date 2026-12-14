@@ -249,4 +249,16 @@ const legacyPluginHashes = <String, Set<String>>{
   'node_modules/@ondra/cordis-plugin-ondra-prompt-inject/lib/types.js': {
     '80dba858be9a22fc4dd05be6acb16241294473c410944ecebd0928165c425afe',
   },
+  'node_modules/@ondra/cordis-plugin-ondra-filter-chain/lib/agent-stream.js': {
+    '3d1a365df712f7af6250b89d5a25cdb60fa9e4549e5deefb75b1e029dbdd7d3a',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-filter-chain/lib/review.js': {
+    'a5dcfb825cde244adf32c693d236ba747a5135b72d8f5b22e3f0824568d706e7',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-oral/lib/settings.js': {
+    '27daaff95a7648fd3cfa440f6e6bcd4afbed2c4cf3879fc9c726b474af47ac44',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-vars/lib/settings.js': {
+    'b401d700245e6540fd393a2f9b7f941de0e76685ea41af525ee6c68974dceedb',
+  },
 };

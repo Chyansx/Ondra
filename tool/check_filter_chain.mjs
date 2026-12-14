@@ -54,8 +54,9 @@ else
     fail.push(`disabled 未过滤脏值：${JSON.stringify(dirty)}`);
 
 const DRAFT = '首先，让我来分析一下这个问题。其次，这是第二句。';
-const full = make({}).run({ text: DRAFT });
-const offStep = make({ disabled: ['strip-draft'] }).run({ text: DRAFT });
+const full = make({ styleCleanup: true }).run({ text: DRAFT });
+const offStep = make({ styleCleanup: true, disabled: ['strip-draft'] }).run({ text: DRAFT });
+if (full.text.includes('首先')) fail.push('主动开启套话过滤后没有去掉草稿句');
 if (full.steps.length - offStep.steps.length === 1)
     ok.push(`关掉一步后步数减一（${full.steps.length} → ${offStep.steps.length}）`);
 else

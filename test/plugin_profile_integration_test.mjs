@@ -427,9 +427,45 @@ test('crisis input is assessed once, isolated, required, suspends only roleplay,
     assert.equal(guard.forAgent(a), undefined);
 });
 
+test('role-specific speech survives the default output path, explicit bans and optional edits still work', async () => {
+    const h = await harness();
+    const rules = ['始终称呼对方为「先生」', '禁止使用「越界称呼」'];
+    const skill = '你是 AI 管家。\n\n## 硬规则\n- ' + rules.join('\n- ') + '\n\n## 自定内容\n允许旁白。';
+    h.ctx.provide('ondra-persona-loader', {
+        activeId: () => 'butler',
+        get: () => ({ id: 'butler', version: '1', files: [], safety: {} }),
+        readText: () => skill,
+    });
+    await h.plugin('persona-core');
+    const vars = await h.plugin('persona-vars', { 'tone-level': 75, 'user-address': '先生' });
+    assert.equal(vars.stats().level, 75);
+    assert.equal(vars.stats().userAddress, '先生');
+    const persona = await h.plugin('persona-assemble');
+    assert.match(persona.assemble().text, /偏热情/);
+    assert.match(persona.assemble().text, /原人设未指定称呼时/);
+    const oral = await h.plugin('oral');
+    assert.equal(oral.desktopEnabled, false);
+    const filter = await h.plugin('filter-chain', { 'redline-patterns': ['另设禁词'] });
+    const input = '（她轻轻把茶放在桌上）先生，您好。我是一个AI。很高兴为您服务。';
+    assert.equal(filter.run({ text: input }).text, input);
+    for (const term of ['越界称呼', '另设禁词']) {
+        const hit = filter.run({ text: term + '。' });
+        assert.equal(hit.hardCut, true);
+        assert.equal(hit.needsRegenerate, true);
+    }
+    assert.equal(filter.run({ text: '【草稿】还没写完。先生，晚安。' }).text, '先生，晚安。');
+    const other = await harness();
+    const edits = await other.plugin('filter-chain', {
+        'style-cleanup': true, 'strip-parenthetical': true, 'you-formal': true,
+    });
+    assert.equal(edits.run({ text: input }).text, '先生，你好。');
+    const enabled = await other.plugin('oral', { 'desktop-enabled': true });
+    assert.equal(enabled.desktopEnabled, true);
+});
+
 test('output waterfall filters once, preserves nontext/errors, excludes auxiliary calls and isolates history', async () => {
     const h = await harness();
-    const filter = await h.plugin('filter-chain', { reviewEnabled: false });
+    const filter = await h.plugin('filter-chain', { reviewEnabled: false, styleCleanup: true });
     const a = fakeAgent(h.ctx, 'filter-a'), b = fakeAgent(h.ctx, 'filter-b');
     async function request(agent, history = []) {
         const signal = new AbortController().signal;
@@ -651,7 +687,7 @@ test('real agent loop claims input, assembles persona/recall and commits only fi
     class Fixture extends LlmAdapter {
         stream(request) {
             requests.push(request);
-            return textStream(requests.length === 1 ? '好的，以下是我的回答。我记住这件事了，明天再聊。' : '你是我的好朋友。');
+            return textStream(requests.length === 1 ? '【草稿】内部占位。我记住这件事了，明天再聊。' : '你是我的好朋友。');
         }
     }
     h.ctx.llm.registerAdapter(['fixture'], new Fixture());
@@ -670,7 +706,7 @@ test('real agent loop claims input, assembles persona/recall and commits only fi
     assert.equal(replies[0].data.message.content.find(b => b.type === 'text').text, '我记住这件事了，明天再聊。');
     assert.equal(filter.stats().runs, 1);
     assert.ok(frames.length > 0);
-    assert.ok(!JSON.stringify(frames).includes('好的，以下是'), 'unfiltered draft never reaches live UI');
+    assert.ok(!JSON.stringify(frames).includes('内部占位'), 'unfiltered draft never reaches live UI');
     assert.equal(h.ctx.get('ondra-crisis').stats().assessments, 1);
     // The prefix is stable. A change in one dimension alone must reach the next request.
     assert.equal(relationship.read().interactions, 1);
