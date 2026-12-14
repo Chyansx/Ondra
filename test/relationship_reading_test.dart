@@ -74,6 +74,7 @@ insert into relationship (peer_id, trust, stage, known_days, first_seen_at, upda
     final old = await loadRelationship(dbPath: dbPath, personaId: 'first');
     expect(old!.stageLabel, '第 3 阶段');
     expect(old.familiarity, isNull);
+    expect(old.percentages, {'信任': '32%'});
     expect(old.trust, closeTo(0.32, 1e-9));
   });
 

@@ -1,6 +1,9 @@
 import '../../../../../app/i18n.dart';
+
 import 'package:material_ui/material_ui.dart' hide Text;
+
 import '../../../../../design/text_i18n.dart';
+
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
 import '../../../../../app/demo_flag.dart';
@@ -18,6 +21,7 @@ import '../../../../../design/primitives.dart';
 import '../../../../../design/skin.dart';
 import '../../../../../design/tokens.dart';
 import './chat_client.dart';
+import './relationship_builder.dart';
 import './relationship_reading.dart';
 import './neuron_backdrop.dart';
 import './withdrawal_source_error.dart';
@@ -210,72 +214,20 @@ class _RailBody extends StatelessWidget {
 }
 
 /// 阶段概括长期关系，横条只代表信任。悬停或长按可看四维。
-class _RelationshipStrip extends StatefulWidget {
+class _RelationshipStrip extends StatelessWidget {
   const _RelationshipStrip();
 
   @override
-  State<_RelationshipStrip> createState() => _RelationshipStripState();
-}
+  Widget build(BuildContext context) => RelationshipBuilder(builder: _content);
 
-class _RelationshipStripState extends State<_RelationshipStrip> {
-  RelationshipReading? _reading;
-  bool _loaded = false;
-  bool _busy = chatClient.busy;
-  bool _connected = chatClient.connected;
-  int _request = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    personaClient.addListener(_onPersonaChanged);
-    chatClient.addListener(_onChatChanged);
-    _load();
-  }
-
-  @override
-  void dispose() {
-    personaClient.removeListener(_onPersonaChanged);
-    chatClient.removeListener(_onChatChanged);
-    super.dispose();
-  }
-
-  void _onChatChanged() {
-    final completed = _busy && !chatClient.busy;
-    final connected = !_connected && chatClient.connected;
-    _busy = chatClient.busy;
-    _connected = chatClient.connected;
-    if (completed || connected) _load();
-  }
-
-  void _onPersonaChanged() {
-    setState(() {
-      _reading = null;
-      _loaded = false;
-    });
-    _load();
-  }
-
-  Future<void> _load() async {
-    final request = ++_request;
-    RelationshipReading? reading;
-    try {
-      reading = await relationshipLoader();
-    } catch (_) {
-      // 读数不可用时保持聊天可用。
-    }
-    if (!mounted || request != _request) return;
-    setState(() {
-      _reading = reading;
-      _loaded = true;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _content(
+    BuildContext context,
+    RelationshipReading? reading,
+    bool loaded,
+  ) {
     final s = OndraSkin.of(context);
     // 还没读完时保持占位高度，避免读到数据那一刻整栏往上跳一格。
-    if (!_loaded) return const SizedBox(height: 26);
-    final reading = _reading;
+    if (!loaded) return const SizedBox(height: 26);
     if (reading == null) {
       return Padding(
         padding: const EdgeInsets.only(left: 16, right: 54, bottom: 6),
@@ -286,9 +238,8 @@ class _RelationshipStripState extends State<_RelationshipStrip> {
       );
     }
 
-    String metric(String name, double value) =>
-        '${OndraI18nScope.translate(context, name)} ${(value * 100).round()}%';
-    final trust = metric('信任', reading.ratio);
+    final metrics = reading.percentages;
+    final trust = '${OndraI18nScope.translate(context, '信任')} ${metrics['信任']}';
     return Padding(
       padding: const EdgeInsets.only(left: 16, right: 54, bottom: 8),
       child: Column(
@@ -298,18 +249,21 @@ class _RelationshipStripState extends State<_RelationshipStrip> {
             children: [
               Text(
                 reading.stageLabel,
-                style: ondraText(11, weight: 500, color: s.ink60, height: 16 / 11),
+                style: ondraText(
+                  11,
+                  weight: 500,
+                  color: s.ink60,
+                  height: 16 / 11,
+                ),
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   reading.knownDays <= 0
                       ? '今天开始记录'
-                      : OndraI18nScope.translate(
-                              context,
-                              '已记录 {n} 天',
-                              {'n': reading.knownDays},
-                            ),
+                      : OndraI18nScope.translate(context, '已记录 {n} 天', {
+                          'n': reading.knownDays,
+                        }),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: ondraText(11, color: s.ink40, height: 16 / 11),
@@ -317,10 +271,8 @@ class _RelationshipStripState extends State<_RelationshipStrip> {
               ),
               Tooltip(
                 message: [
-                  if (reading.familiarity case final v?) metric('熟悉', v),
-                  if (reading.affection case final v?) metric('好感', v),
-                  trust,
-                  if (reading.intimacy case final v?) metric('亲密', v),
+                  for (final item in metrics.entries)
+                    '${OndraI18nScope.translate(context, item.key)} ${item.value}',
                 ].join(' · '),
                 child: Text(
                   trust,
@@ -1135,9 +1087,7 @@ class _WithdrawalRecoveryState extends State<_WithdrawalRecovery> {
       if (mounted) {
         OndraToast.show(
           context,
-          error is StateError
-              ? error.message
-              : '独立聊天启动失败，请检查空谷的安装和资料目录。',
+          error is StateError ? error.message : '独立聊天启动失败，请检查空谷的安装和资料目录。',
           ok: false,
         );
       }
