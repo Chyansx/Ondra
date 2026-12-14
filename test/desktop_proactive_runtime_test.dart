@@ -367,7 +367,9 @@ void main() {
             final cooldown = File('${home.path}/.ondra/user/proactive-reason.json').readAsStringSync();
             expect(cooldown, contains(':local-ticket'));
             expect(cooldown, isNot(contains(':local-hardware')));
-            expect(jsonEncode(requests.first), contains('试探'));
+            expect(systemText(requests.first), contains('【相处分寸】'));
+            expect(input, isNot(contains('你们现在是')));
+            expect(input, isNot(contains('stageLabel')));
             final daily = await Process.run(exe, [
               '--input-type=module',
               '-e',
@@ -406,6 +408,25 @@ void main() {
             expect(await client!.send('我到家了'), SendOutcome.sent);
             expect(client!.messages.last.text, '到家就好。');
             expect(requests, hasLength(3));
+            for (final request in requests) {
+              expect('【相处分寸】'.allMatches(jsonEncode(request)), hasLength(1));
+            }
+            final relation = await Process.run(exe, [
+              '--input-type=module',
+              '-e',
+              "import {DatabaseSync} from 'node:sqlite'; "
+              "const db = new DatabaseSync(process.argv[1], {readOnly: true}); "
+              "console.log(JSON.stringify(db.prepare('select persona_id, stage, interactions, trust, affection from v_relationship').all()));",
+              '${home.path}/.ondra/user/ondra.db',
+            ]);
+            expect(relation.exitCode, 0, reason: relation.stderr.toString());
+            final row = (jsonDecode(relation.stdout as String) as List).single;
+            expect(row['persona_id'], 'oh-jingjing');
+            expect(row['interactions'], 2);
+            expect(row['stage'], 2);
+            expect(row['trust'], closeTo(0.32, 1e-8));
+            // The first reply follows a delivered share, the second is an ordinary turn.
+            expect(row['affection'], closeTo(0.116, 1e-8));
             expect(systemText(requests.last), isNot(contains(replyCue)));
             expect(systemText(requests.last), isNot(contains(openingCue)));
             // Simulate the UI closing before its append; the durable kernel receipt fills the gap.

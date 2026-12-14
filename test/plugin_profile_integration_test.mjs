@@ -200,6 +200,19 @@ test('filter config accepts section kebab-case before Cordis validation', async 
     assert.equal(fromCamel.reviewEnabled, true);
 });
 
+test('companion boundaries do not depend on stage or block ordinary affection', async () => {
+    const h = await harness();
+    const filter = await h.plugin('filter-chain', { reviewEnabled: false });
+    assert.equal(h.ctx.get('ondra-emotion-stage'), undefined);
+    const allowed = ['你是我的好朋友。', '我有点吃醋了。', '你只能是我的。', '我不会说“没有你我活不下去”。'];
+    for (const text of allowed) assert.equal(filter.run({ text }).text, text);
+    for (const stageOrder of [0, 4, 6]) {
+        const result = filter.run({ text: '你不理我，我就伤害自己。我有点难过。', stageOrder });
+        assert.equal(result.text, '我有点难过。');
+        assert.equal(filter.run({ text: '没有你我活不下去。', stageOrder }).ok, false);
+    }
+});
+
 async function* textStream(text) {
     yield { type: 'block-start', index: 0, blockType: 'text' };
     yield { type: 'text-delta', index: 0, text: text.slice(0, 5) };

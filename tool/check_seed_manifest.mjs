@@ -17,8 +17,9 @@
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PROFILE = join(ROOT, 'plugin-profile');
 const PKG_DIR = join(PROFILE, 'node_modules', '@ondra');
 

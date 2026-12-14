@@ -141,6 +141,54 @@ void main() {
       expect(patch.readAsStringSync(), merged);
     });
 
+    test('升级五阶段关系时保留本地配置、原文件备份与用户脚本', () {
+      if (runtime == null) {
+        markTestSkipped('没有 runtime/ 产物');
+        return;
+      }
+      const retired = '@ondra/cordis-plugin-ondra-emotion-stage';
+      final target = '${tempHome.path}/profiles/$ondraRuntimeProfileName';
+      final patch = File('$target/cordis.patch.yml');
+      final installed = File('$target/package.json');
+      final owned = File('$target/.ondra-seed.json');
+      final script = File(
+        '$target/node_modules/@ondra/cordis-plugin-ondra-filter-chain/lib/settings.js',
+      );
+      seedRuntimeProfile(dshHome: tempHome.path);
+      final old = patch.readAsStringSync().replaceFirst(
+        '    - id: ondra-filter-chain',
+        '    - id: ondra-emotion-stage\n'
+        "      name: '$retired'\n"
+        '      disabled: false\n'
+        '      inject:\n'
+        '        - ondra-store-sqlite\n'
+        '        - ondra-config-schema\n'
+        '    - id: ondra-filter-chain',
+      ).replaceFirstMapped(
+        RegExp(r'- id: ondra-filter-chain[\s\S]*?inject:\r?\n'),
+        (m) => '${m[0]}        - ondra-emotion-stage\n        # 用户备注\n',
+      );
+      patch.writeAsStringSync(old);
+      script.writeAsStringSync('// local settings\n', mode: FileMode.append);
+      final metadata = jsonDecode(installed.readAsStringSync());
+      final snapshot = metadata['x-ondra-snapshot'];
+      final order = snapshot['order'] as List;
+      order.add(retired);
+      snapshot['packages'] = order.length;
+      installed.writeAsStringSync(jsonEncode(metadata));
+      final baseline = jsonDecode(owned.readAsStringSync());
+      baseline['order'] = order;
+      owned.writeAsStringSync(jsonEncode(baseline));
+
+      expect(seedRuntimeProfile(dshHome: tempHome.path).outcome, RuntimeSeedOutcome.seeded);
+      expect(File('${patch.path}.pre-upgrade').readAsStringSync(), old);
+      expect(patch.readAsStringSync(), isNot(contains('ondra-emotion-stage')));
+      expect(patch.readAsStringSync(), contains('# 用户备注'));
+      expect(installed.readAsStringSync(), isNot(contains(retired)));
+      expect(script.readAsStringSync(), endsWith('// local settings\n'));
+      expect(seedRuntimeProfile(dshHome: tempHome.path).outcome, RuntimeSeedOutcome.alreadyPresent);
+    });
+
     test('空目录里铺一次，得到完整的 profile', () {
       if (runtime == null) {
         markTestSkipped('没有 runtime/ 产物');

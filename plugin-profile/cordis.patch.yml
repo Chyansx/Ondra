@@ -133,7 +133,7 @@
         - ondra-store-sqlite
         - ondra-config-schema
     # 合并版情绪：四项可调（总开关 / 表达门槛 / 呼吸 / 离席判定）。
-    # 与上面三个拆分件并存是有意的——拆分件各管一摊、没有「表达门槛」与
+    # 与其他情绪拆分件并存是有意的——拆分件各管一摊、没有「表达门槛」与
     # 「离席判定」，接管它们属 P3-03。
     - id: ondra-emotion
       name: '@ondra/cordis-plugin-ondra-emotion'
@@ -198,12 +198,6 @@
       inject:
         - ondra-config-schema
       disabled: false
-    - id: ondra-emotion-stage
-      name: '@ondra/cordis-plugin-ondra-emotion-stage'
-      disabled: false
-      inject:
-        - ondra-store-sqlite
-        - ondra-config-schema
     - id: ondra-evidence-gate
       name: '@ondra/cordis-plugin-ondra-evidence-gate'
       inject:
@@ -231,7 +225,6 @@
       inject:
         - ondra-persona-core
         - ondra-emotion-express
-        - ondra-emotion-stage
         - ondra-config-schema
     - id: ondra-first-meet
       name: '@ondra/cordis-plugin-ondra-first-meet'

@@ -75,4 +75,51 @@ void main() {
       expect(mergeLaunchPatch(seed, result, {'alpha', 'beta'}), result);
     },
   );
+
+  test('仅移除旧关系插件和过滤器对它的依赖，保留用户配置、换行与第三方项目', () {
+    const seed = """- insert:
+    - id: ondra-relationship
+      name: '@ondra/cordis-plugin-ondra-relationship'
+    - id: ondra-filter-chain
+      name: '@ondra/cordis-plugin-ondra-filter-chain'
+      inject: [ondra-config-schema]
+""";
+    for (final dependencies in [
+      '[ondra-emotion-stage, ondra-config-schema]',
+      '\n        - ondra-emotion-stage\n        - ondra-config-schema',
+    ]) {
+      final current = """- insert:
+    - id: ondra-relationship
+      name: '@ondra/cordis-plugin-ondra-relationship'
+      config: {trust-per-turn: 0.012}
+    - id: ondra-emotion-stage
+      name: '@ondra/cordis-plugin-ondra-emotion-stage'
+      disabled: false
+      inject:
+        - ondra-store-sqlite
+        - ondra-config-schema
+    - id: ondra-filter-chain
+      name: '@ondra/cordis-plugin-ondra-filter-chain'
+      config: {min-chars: 1}
+      inject: $dependencies
+    # 保留原注释
+    - id: third-party
+      name: custom
+      config: {value: ondra-emotion-stage}
+""".replaceAll('\n', '\r\n');
+      final result = mergeLaunchPatch(seed, current, {});
+      final items = loadYaml(result)[0]['insert'] as YamlList;
+      expect(items.map((row) => row['id']), [
+        'ondra-relationship',
+        'ondra-filter-chain',
+        'third-party',
+      ]);
+      expect(items.first['config']['trust-per-turn'], 0.012);
+      expect(items[1]['inject'], ['ondra-config-schema']);
+      expect(items[1]['config']['min-chars'], 1);
+      expect(items.last['config']['value'], 'ondra-emotion-stage');
+      expect(result, contains('    # 保留原注释\r\n'));
+      expect(mergeLaunchPatch(seed, result, {}), result);
+    }
+  });
 }

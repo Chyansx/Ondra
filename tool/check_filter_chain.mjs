@@ -23,7 +23,7 @@ const warn = [];
 
 /** 手册 §6.6.6 九步的名字（顺序即手册顺序）。 */
 const HANDBOOK = [
-    '草稿腔', 'AI 自我暴露', '硬红线', '关系越线', '阶段适配',
+    '草稿腔', 'AI 自我暴露', '硬红线', '关系越线', '陪伴边界',
     '长度与分条', '情绪一致性', '口语化', '最终兜底',
 ];
 
@@ -33,13 +33,12 @@ const { PASSES } = await import(`${LIB}/passes.js`);
 const settings = await import(`${LIB}/settings.js`);
 
 const log = { info() {}, warn() {}, debug() {}, error() {} };
-/** 造一个实例；四个上游一律给 undefined，让依赖步静默跳过（它们本来就该能缺席）。 */
+/** 造一个实例；三个上游一律给 undefined，让依赖步静默跳过（它们本来就该能缺席）。 */
 const make = (cfg) => new Filter({
     settings: settings.completeConfig(cfg),
     log,
     now: () => Date.now(),
     persona: () => undefined,
-    stage: () => undefined,
     express: () => undefined,
     gateway: () => undefined,
 });
@@ -118,7 +117,6 @@ const boom = new Filter({
     log,
     now: () => Date.now(),
     persona: () => { throw new Error('模拟上游炸了'); },
-    stage: () => undefined,
     express: () => undefined,
     gateway: () => undefined,
 });
@@ -199,7 +197,7 @@ const MAPPING = {
     'ai-self-expose': 'AI 自我暴露',
     'hard-redline': '硬红线',
     'relation-redline': '关系越线',
-    'stage-redline': '阶段适配',
+    'stage-redline': '陪伴边界',
     'narration-trim': '长度与分条',
     'emotion-consistency': '情绪一致性',
     'service-tone': '口语化',
