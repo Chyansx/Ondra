@@ -439,6 +439,14 @@
       name: '@ondra/cordis-plugin-ondra-organ-host'
       inject:
         - ondra-config-schema
+    # sdk-minimal 的缺省身份是软件工程助手。空谷由 Skill 提供身份，
+    # 只继承部署方显式填写的前缀，保留宿主工具和权限约束。
+    - id: system-prompt
+      name: '@deepseek-ai/dsh-system-prompt'
+      config:
+        includeHarnessIdentity: false
+        includeRuntimeContext: false
+        personaPrefix: !!js "process.env.DSH_SYSTEM_PROMPT ?? ''"
     - id: ondra-persona-assemble
       name: '@ondra/cordis-plugin-ondra-persona-assemble'
       inject:

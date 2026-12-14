@@ -391,6 +391,12 @@ void main() {
             expect(client!.messages.map((m) => m.text).last, continuation);
             expect(requests, hasLength(2));
             expect(systemText(requests.last), contains(replyCue));
+            for (final request in requests) {
+              final system = systemText(request);
+              expect(system, contains('【角色 Skill】'));
+              expect(system, isNot(contains('helpful software engineer assistant')));
+              expect(system, isNot(contains('powered by DeepSeek Harness')));
+            }
             expect(jsonEncode(requests.last), isNot(contains('local-hardware')));
             expect(systemText(requests.last), isNot(contains(openingCue)));
             expect(offeredTools.last, isNotEmpty);
