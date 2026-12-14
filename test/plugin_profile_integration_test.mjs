@@ -345,6 +345,67 @@ test('free-form Skill keeps author order, per-role identities, previews and hot 
         assert.equal(scoped.split(piece).length, 2);
 });
 
+test('a declared chat section follows its Skill across switches and hot updates, without leaking supporting material', async () => {
+    const h = await harness();
+    await h.core('dsh-system-prompt', { includeHarnessIdentity: false });
+    let active = 'radio', stamp = 1;
+    const index = [
+        '## 按需读取', '`references/note.md` [语气](./references/note.md#voice) `references/missing.md`',
+        '[声音](references/style.md) `references/unknown.md` `references/large.md`',
+        '~~~md', '`references/ignored.md`', '~~~',
+    ].join('\n');
+    const source = {
+        'SKILL.md': '## 身份\n我是电台主持人。\n\n' + index + '\n\n## 硬规则\n保留笔名。',
+        'references/note.md': '幕后资料\n## 聊天人格\n喜欢自嘲。\n### 紧张时\n会结巴。\n## 阶段参考\n未发生的旅行',
+        'references/style.md': '~~~md\n## 聊天表达\n围栏假标题\n~~~\n## Chat voice\n用敬称。\n## 原文依据\n示例台词',
+        'references/ignored.md': '## 聊天人格\n隐藏情节',
+        'references/private.md': '## 聊天表达\n未引用的资料',
+        'references/unknown.md': '## 聊天表达\n未声明的资料',
+        'references/missing.md': 'unreadable',
+        'references/large.md': '## 聊天表达\n' + 'a'.repeat(256 * 1024),
+    };
+    const files = Object.entries(source).map(([path, body]) => ({
+        path, bytes: Buffer.byteLength(body), declared: path !== 'references/unknown.md',
+    }));
+    const reads = [];
+    h.ctx.provide('ondra-persona-loader', {
+        activeId: () => active, get: id => ({ id, version: '1', stamp: String(stamp), files, safety: {} }),
+        readText(id, path) {
+            reads.push(path);
+            if (path === 'references/missing.md') throw new Error('optional attachment unavailable');
+            return id === 'radio' ? source[path] : '我是画师。';
+        },
+    });
+    await h.plugin('persona-core');
+    const repo = await h.plugin('persona-assemble');
+    const agent = fakeAgent(h.ctx, 'chat');
+    const prompt = async () => renderPrompt(await h.ctx.systemPrompt.assemble(assembleContextFor(agent)));
+    const original = await prompt();
+    assert.match(original, /我是电台主持人。.*喜欢自嘲。.*会结巴。.*用敬称。.*保留笔名。/s);
+    assert.doesNotMatch(original, /幕后资料|未发生的旅行|围栏假标题|示例台词|隐藏情节|未引用的资料|未声明的资料/);
+    assert.equal(await prompt(), original);
+    assert.deepEqual(reads, ['SKILL.md', 'references/note.md', 'references/missing.md', 'references/style.md']);
+    active = 'artist';
+    assert.doesNotMatch(await prompt(), /主持人|用敬称|会结巴/);
+    active = 'radio';
+    assert.equal(await prompt(), original);
+    source['references/style.md'] = '## 聊天表达\n改用方言。' + '长句。'.repeat(230);
+    stamp++;
+    assert.match(await prompt(), /改用方言/);
+    assert.doesNotMatch(await prompt(), /用敬称/);
+    const narrow = repo.assemble({ budgetChars: 550, relation: 'elder' });
+    assert.doesNotMatch(narrow.text, /改用方言|本节后文超出预算/);
+    assert.match(narrow.text, /我是电台主持人。.*喜欢自嘲。.*长辈.*保留笔名。/s);
+    assert.equal(narrow.report.skippedReferences, 1);
+    assert.equal(narrow.report.droppedCount, 0);
+    const strict = await harness();
+    strict.ctx.provide('ondra-persona-loader', h.ctx.get('ondra-persona-loader'));
+    reads.length = 0;
+    const core = await strict.plugin('persona-core', { includeExtras: false });
+    assert.deepEqual(reads, ['SKILL.md']);
+    assert.equal(core.compose().sections[0].text, '## 身份\n我是电台主持人。');
+});
+
 test('legacy relation can be reset per role and excessive text does not erase the only Skill section', async () => {
     const h = await harness();
     const role = { id: 'source', version: '1', files: [], safety: { red_lines: ['保留这条边界。'] } };
@@ -485,7 +546,7 @@ test('role-specific speech survives the default output path, explicit bans and o
     assert.match(request, /始终称呼对方为「先生」/);
     assert.match(request, /偏热情/);
     assert.match(request, /只补充角色 Skill.*报喜/);
-    assert.doesNotMatch(request, /小事说清就好/, 'explicit tone supplies the rhythm');
+    assert.doesNotMatch(request, /一条短消息/, 'explicit tone supplies the rhythm');
     const oral = await h.plugin('oral');
     assert.equal(oral.desktopEnabled, false);
     const filter = await h.plugin('filter-chain', { 'redline-patterns': ['另设禁词'] });

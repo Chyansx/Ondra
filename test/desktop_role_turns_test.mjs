@@ -65,7 +65,8 @@ test('default first turn respects an existing relationship and pauses old onboar
     let runtime = host(directory);
     const first = runtime.begin('local', 1, 'new', '我们结婚已经十年啦。');
     assert.match(first, /本地互动记录尚少/);
-    assert.match(first, /只补充角色 Skill.*倾诉时.*想找办法.*直接回答/);
+    assert.match(first, /只补充角色 Skill.*倾诉时.*想找办法/);
+    assert.doesNotMatch(first, /我们结婚已经十年啦/);
     assert.doesNotMatch(first, /不许先要名字|刚认识|不急于交底|还在了解|私人话题|朋友/);
     runtime.finish('local', 1);
     assert.equal(runtime.get('ondra-first-meet').snapshot().position, 0);
@@ -154,16 +155,16 @@ test('desktop rhythm uses only this role’s completed samples and keeps the Ski
     }));
     assert.equal(lexicon.observe(samples).accepted, 29);
     const before = runtime.begin('A', 1, 'before', '我到家啦');
-    assert.match(before, /小事说清就好/);
+    assert.match(before, /一条短消息/);
     assert.doesNotMatch(before, /用户近期的表达习惯/);
     runtime.finish('A', 1);
     const learned = runtime.begin('A', 2, 'after', '路上遇见一只猫');
     assert.match(learned, /用户近期的表达习惯.*措辞沿用角色设定/);
-    assert.match(learned, /倾诉时/);
-    assert.doesNotMatch(learned, /小事说清就好|第28趟车/);
+    assert.match(learned, /经历、习惯、安排以设定和记录为准/);
+    assert.doesNotMatch(learned, /一条短消息|第28趟车/);
     runtime.switchTo('other-role');
     const other = runtime.begin('B', 1, 'other', '路上遇见一只猫');
-    assert.match(other, /小事说清就好/);
+    assert.match(other, /一条短消息/);
     assert.doesNotMatch(other, /用户近期的表达习惯/);
 });
 
