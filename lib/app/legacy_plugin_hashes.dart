@@ -183,14 +183,23 @@ const legacyPluginHashes = <String, Set<String>>{
   'node_modules/@ondra/cordis-plugin-ondra-filter-chain/lib/settings.js': {
     '5e642c8be6c0ace290b80a7f093f84e2a388956661eb548d8aebdd992c23dcb3',
   },
+  'node_modules/@ondra/cordis-plugin-ondra-filter-chain/lib/text.js': {
+    '5294638836d634def10d0332c86520f0bf8395cf0fd3459ab0aab77d6e95e60b',
+  },
   'node_modules/@ondra/cordis-plugin-ondra-filter-chain/lib/types.js': {
     'd0d12ef2a266aea3857701cf7e7e519fac3166f045ab5b8254865bf51dfe548f',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-filter-chain/package.json': {
+    '52abad7fedb7cb2dde05251b54d88ee37eaea91498eaaf804faa6f0d852fc598',
   },
   'node_modules/@ondra/cordis-plugin-ondra-proactive-reason/lib/desktop.js': {
     '43240a9db9fc11d069d3b2036c4dc269fa3b965d953b857447ab1ea51cc6bba0',
   },
   'node_modules/@ondra/cordis-plugin-ondra-proactive-reason/lib/life-share.js': {
     '051b7a8abc450a602a5e44043c6bfb6e8914dc075823505ee0578fcb152d9abb',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-relationship/package.json': {
+    '81cec501c8f162180e8e0f427032e7c0efce3886fe432a76e98f89ea364afdac',
   },
   'node_modules/@ondra/cordis-plugin-ondra-relationship/lib/index.js': {
     'd58366a8d95eba714b4e01ba8c75234ec0b29471dc28d3c424b4236fbf9e2efc',

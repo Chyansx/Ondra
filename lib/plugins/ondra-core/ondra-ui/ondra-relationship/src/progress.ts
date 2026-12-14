@@ -60,5 +60,5 @@ export function relationshipContext(d: Dimensions): string {
     : d.intimacy < 0.4 ? '对方愿意聊时，可以多谈一点自己的感受。'
     : '可以在当前身份允许的范围内直接表达牵挂。'
   return '【相处分寸】' + familiarity + affection + trust + intimacy
-    + '沿用既定身份和说话习惯，尊重对方这次的意愿。可以表达小情绪，不争吵、不用自伤或威胁要求对方留下。无需复述这些说明。'
+    + '沿用既定身份和说话习惯，尊重对方这次的意愿。可以自然表达小情绪。无需复述这些说明。'
 }

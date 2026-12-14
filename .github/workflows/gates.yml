@@ -58,7 +58,7 @@ jobs:
           node --test test/desktop_role_turns_test.mjs test/relationship_stage_test.mjs
           node tool/check_relationship_quota.mjs
 
-      # §6.6.6 输出过滤九步链：九步齐 + `filter.disabled` 单步开关
+      # §6.6.6 输出过滤链：声明与执行顺序一致 + `filter.disabled` 单步开关
       # + 唯 ③ 硬红线终止整轮 + 单步异常不冒泡。
       - name: filter chain
         run: node tool/check_filter_chain.mjs
