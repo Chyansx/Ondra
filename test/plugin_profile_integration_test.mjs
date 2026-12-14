@@ -321,6 +321,9 @@ test('free-form Skill keeps author order, per-role identities, previews and hot 
     assert.equal(full.split('【关系】').length, 2);
     assert.doesNotMatch(full, /典型反应|称呼：|黏人|已结婚|女儿|朋友/);
     assert.equal(vars.stats().relationLabel, '长辈');
+    const original = assembled.assemble({ relation: 'skill' }).text;
+    assert.match(original, /关系未指定，沿用角色设定/);
+    assert.doesNotMatch(original, /长辈|朋友|\{\{relation\}\}|【关系】/);
     const preview = assembled.assemble({ relation: 'girlfriend' }).text;
     assert.match(preview, /你是用户的女友/);
     assert.doesNotMatch(preview, /长辈|黏|尾巴|典型反应/);
@@ -334,6 +337,10 @@ test('free-form Skill keeps author order, per-role identities, previews and hot 
     assert.match(await prompt(), /资料已经更新，仍是用户的青梅竹马/);
     id = 'short';
     assert.equal(await prompt(), short);
+    roles.short = '你是小岚。\n\n## 禁止公开真实姓名\n### 直播时\n- 只使用艺名。';
+    const scoped = await prompt();
+    for (const piece of ['禁止公开真实姓名', '直播时', '只使用艺名。'])
+        assert.equal(scoped.split(piece).length, 2);
 });
 
 test('legacy relation can be reset per role and excessive text does not erase the only Skill section', async () => {
