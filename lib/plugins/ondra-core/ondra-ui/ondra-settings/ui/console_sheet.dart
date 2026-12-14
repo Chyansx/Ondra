@@ -283,7 +283,9 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
               children: [
                 _Row(
                   title: '有配置待内核重载',
-                  desc: '重连后生效，已保存的记忆和互动进展会保留',
+                  desc: personaClient.pendingPackChange
+                      ? '重连后切换到所选角色的对话，切回时可继续原来的聊天'
+                      : '重连后生效，已保存的记忆和互动进展会保留',
                   action: ondraCapabilities.localSubprocess
                       ? _LinkText(label: '重连内核', onTap: _restartKernel)
                       : null,

@@ -1,8 +1,8 @@
 import '../chat_client.dart';
+import '../chat_history.dart';
 
 /// 浏览器里没有子进程，如实说明即可——不假装能连。
-class StdioDshTransport
-    implements DshTransport, ResumableDshTransport {
+class StdioDshTransport implements DshTransport, ResumableDshTransport {
   @override
   String? get modelConfigError => null;
 
@@ -36,6 +36,10 @@ class StdioDshTransport
 
   final String modelId;
   final String provider;
+
+  String? get chatPersonaId => null;
+  ChatHistoryStore? preparePersona(String fallbackId, {bool reload = false}) =>
+      null;
 
   Future<void> warmupModel() async => throw StateError(reason);
 

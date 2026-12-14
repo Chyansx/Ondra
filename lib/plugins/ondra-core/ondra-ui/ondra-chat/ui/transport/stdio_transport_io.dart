@@ -13,6 +13,7 @@ import '../../../../../../app/login_shell_environment.dart';
 import '../chat_client.dart';
 import '../../../ondra-settings/ui/profile_config.dart';
 import '../chat_history.dart';
+import '../chat_history_io.dart';
 import '../withdrawal_source_error.dart';
 import 'desktop_session_io.dart';
 import 'rpc_frames.dart';
@@ -226,7 +227,53 @@ class StdioDshTransport
   static int _nextSession = 1;
   String? _sessionId;
   final bool desktopProactive;
-  late final _desktop = DesktopSession(_dshHome);
+  late DesktopSession _desktop = DesktopSession(_dshHome);
+  String? _personaId;
+  String? get chatPersonaId => _personaId;
+  JsonlChatHistoryStore? _personaHistory;
+
+  /// 和内核一样优先使用手动固定的人设，其余跟随加载器。
+  String? _configuredPersona() {
+    for (final (plugin, key) in const [
+      ('ondra-persona-core', 'persona-id'),
+      ('ondra-persona-core', 'personaId'),
+      ('ondra-persona-loader', 'active-persona'),
+      ('ondra-persona-loader', 'activePersona'),
+    ]) {
+      final id = readPluginConfigField(
+        plugin,
+        key,
+        dshHome: _dshHome,
+      )?.trim().toLowerCase();
+      if (id != null && RegExp(r'^[a-z][a-z0-9_-]{1,63}$').hasMatch(id)) {
+        return id;
+      }
+    }
+    return null;
+  }
+
+  /// 仅在内核停机时绑定。单改关系身份不影响会话，重新连接复用原历史。
+  ChatHistoryStore? preparePersona(String fallbackId, {bool reload = false}) {
+    if (!desktopProactive) return null;
+    if (_connection != null) throw StateError('请在内核停止后切换人设。');
+    final id = _configuredPersona() ?? fallbackId;
+    if (id == _personaId && !reload && _desktop.pointer.parent.existsSync()) {
+      return _personaHistory;
+    }
+    final desktop = DesktopSession.forPersona(
+      home: _dshHome,
+      workspace: _workspace,
+      personaId: id,
+      dataRoot: '$_home/.ondra',
+    );
+    _desktop = desktop;
+    _personaId = id;
+    _sessionId = null;
+    _newDesktopSession = false;
+    _stepStart = null;
+    return _personaHistory = JsonlChatHistoryStore(path: desktop.historyPath);
+  }
+
   final _proactive = StreamController<ChatHistoryRecord>.broadcast();
   Future<void> _rebinding = Future.value();
   bool _newDesktopSession = false;
@@ -389,6 +436,11 @@ class StdioDshTransport
       await previousClosed;
       _checkConnection(connection);
       final seed = seedRuntimeProfile(dshHome: _dshHome);
+      // 自动断线重连不能拿上个角色的会话号启动已改过人设的内核。
+      if (_personaId != null &&
+          (_configuredPersona() ?? _personaId) != _personaId) {
+        throw StateError('人设已改变，请在设置中重连内核。');
+      }
       _loadBubbleTiming();
       if (seed.outcome != RuntimeSeedOutcome.alreadyPresent) {
         _log('profile seed: $seed');
@@ -610,8 +662,9 @@ class StdioDshTransport
         if (!RegExp(
           r'not found|does not exist|no persisted session',
           caseSensitive: false,
-        ).hasMatch(e.toString()))
+        ).hasMatch(e.toString())) {
           rethrow;
+        }
         await _call(connection, 'session/working-directory/get', {
           'sessionId': id,
         });
@@ -636,8 +689,9 @@ class StdioDshTransport
     final payload = frame.params;
     if (frame.method != 'session.event' ||
         payload == null ||
-        payload['sessionId'] != _sessionId)
+        payload['sessionId'] != _sessionId) {
       return false;
+    }
     final event = payload['event'];
     if (event is! Map || event['data'] is! Map) return false;
     final data = event['data'] as Map;
@@ -661,8 +715,9 @@ class StdioDshTransport
       connection.proactiveQueued = false;
     }
     if (connection.proactiveTurn == null) return false;
-    if (type == 'turn/end' && data['turn'] == connection.proactiveTurn)
+    if (type == 'turn/end' && data['turn'] == connection.proactiveTurn) {
       connection.proactiveTurn = null;
+    }
     return true;
   }
 
@@ -982,8 +1037,9 @@ class StdioDshTransport
   ) async {
     if (connection.closing ||
         connection.failure != null ||
-        connection.readingReminders)
+        connection.readingReminders) {
       return;
+    }
     connection.readingReminders = true;
     try {
       final response = await _call(connection, 'ondra/reminders/receipts', {

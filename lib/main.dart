@@ -93,29 +93,6 @@ Future<void> main() async {
   // 再重排，肉眼能看见一次抖。文件只有几百字节，同步读不会拖慢启动。
   settingsClient.load();
 
-  // 模型来源由 profile 里的 magpie 插件提供；Dart 侧不再持有模型配置，
-  // 数据维护（备份恢复/清空/迁移）需要先停内核再动用户数据——把聊天
-  // 客户端的停机协调接进 DataMaintenance。alpha.10 Windows 审查第 2 项：
-  // 未注册时这些入口全部被「未接入内核停机协调」拦下。
-  dataMaintenance
-    ..pause = chatClient.pauseKernel
-    ..closeTransport = chatClient.closeTransport
-    ..resume = () async {
-      final revision = personaClient.configurationRevision;
-      final configuration = settingsClient.captureKernelConfiguration();
-      await chatClient.resumeKernel();
-      if (chatClient.connected) {
-        personaClient.markKernelApplied(revision);
-        settingsClient.markKernelApplied(configuration);
-      }
-    }
-    ..reload = () async => pluginsClient.load();
-
-  runApp(const OndraApp());
-
-  // 首帧已经交出去了，下面这些才可以慢。`initAndroidRuntimeAssets` 在
-  // 安卓首启要解压内核闭包；`seedRuntimeProfile` 要铺插件树；内核连接
-  // 最长等 8 秒。任何一个都可能是数秒级，绝不能挡在首帧前面。
   final transport = StdioDshTransport(
     desktopProactive: true,
     onReady: (connected, connectionId) {
@@ -134,6 +111,45 @@ Future<void> main() async {
       );
     },
   );
+
+  var reloadHistory = false;
+  Future<void> restorePersonaChat() async {
+    final history = transport.preparePersona(
+      personaClient.active.id,
+      reload: reloadHistory,
+    );
+    await chatClient.usePersonaHistory(history);
+    personaClient.bindChat(transport.chatPersonaId);
+    reloadHistory = false;
+  }
+
+  // 模型来源由 profile 里的 magpie 插件提供；Dart 侧不再持有模型配置，
+  // 数据维护（备份恢复/清空/迁移）需要先停内核再动用户数据——把聊天
+  // 客户端的停机协调接进 DataMaintenance。alpha.10 Windows 审查第 2 项：
+  // 未注册时这些入口全部被「未接入内核停机协调」拦下。
+  dataMaintenance
+    ..pause = chatClient.pauseKernel
+    ..closeTransport = chatClient.closeTransport
+    ..resume = () async {
+      final revision = personaClient.configurationRevision;
+      final configuration = settingsClient.captureKernelConfiguration();
+      await restorePersonaChat();
+      await chatClient.resumeKernel();
+      if (chatClient.connected) {
+        personaClient.markKernelApplied(revision);
+        settingsClient.markKernelApplied(configuration);
+      }
+    }
+    ..reload = () async {
+      reloadHistory = true;
+      await pluginsClient.load();
+    };
+
+  runApp(const OndraApp());
+
+  // 首帧已经交出去了，下面这些才可以慢。`initAndroidRuntimeAssets` 在
+  // 安卓首启要解压内核闭包；`seedRuntimeProfile` 要铺插件树；内核连接
+  // 最长等 8 秒。任何一个都可能是数秒级，绝不能挡在首帧前面。
   final startup = BackgroundStartup(
     onError: (name, error, stack) => _logCrash('main/init:$name', error, stack),
     steps: [
@@ -144,11 +160,9 @@ Future<void> main() async {
       // 的插件不会被包里的旧快照盖掉（见 lib/app/runtime_seed.dart）。
       StartupStep('seedRuntimeProfile', () async => seedRuntimeProfile()),
       StartupStep('pluginsClient.load', pluginsClient.load),
-      // 历史比内核更早可用：它在本机磁盘上，不依赖连上内核。
-      // 放在 runtime.start 之前，用户打开右栏时看到的是上次的对话，
-      // 而不是一片空白——「重开就没」是上一版最容易被当成丢数据的地方。
-      StartupStep('chatClient.restoreHistory', chatClient.restoreHistory),
+      // 离线也能先展示当前角色的历史。归属无法确定时不启动共享会话。
       StartupStep('runtime.start', () async {
+        await restorePersonaChat();
         // P1 后模型来源由 profile 里的 magpie 插件决定，Dart 侧只负责接上传输层。
         // 与旧的启动绑定一样放在首帧之后，8 秒超时不挡界面。
         chatClient.useTransport(transport);

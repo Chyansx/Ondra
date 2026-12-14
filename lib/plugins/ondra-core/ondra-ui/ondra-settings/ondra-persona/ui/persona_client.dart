@@ -122,7 +122,16 @@ class PersonaClient extends ChangeNotifier {
     return _packs.isEmpty ? OndraPersona.unknown : _packs.first;
   }
 
-  String get displayName => active.name;
+  // 人设设置展示下一次启动的选择，聊天栏始终显示当前气泡的主人。
+  OndraPersona? _chatPersona;
+  String get displayName => (_chatPersona ?? active).name;
+
+  void bindChat(String? personaId) {
+    final owner = _packs.where((p) => p.id == personaId).firstOrNull;
+    if (identical(_chatPersona, owner)) return;
+    _chatPersona = owner;
+    notifyListeners();
+  }
 
   Future<void> load() =>
       _loadFuture ??= Future<void>.microtask(_load)

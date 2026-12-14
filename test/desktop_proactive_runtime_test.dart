@@ -145,9 +145,7 @@ void main() {
             mode,
           ]);
           expect(setup.exitCode, 0, reason: setup.stderr.toString());
-          final history = JsonlChatHistoryStore(
-            path: '${home.path}/.ondra/chat/history.jsonl',
-          );
+          late JsonlChatHistoryStore history;
           Future<void> open() async {
             transport = StdioDshTransport(
               desktopProactive: true,
@@ -182,6 +180,7 @@ void main() {
               inheritLoginShellEnvironment: false,
               turnTimeout: const Duration(seconds: 15),
             );
+            history = transport!.preparePersona('oh-jingjing')! as JsonlChatHistoryStore;
             client = ChatClient(transport: transport, history: history);
             await client!.restoreHistory();
             await client!.connect();
@@ -286,7 +285,7 @@ void main() {
           } else if (['empty', 'stranger', 'quiet', 'cooling'].contains(mode)) {
             await Future<void>.delayed(const Duration(seconds: 3));
             expect(
-              File('${home.path}/.ondra/dsh/desktop-session.inbox')
+              File('${home.path}/.ondra/sessions/desktop/role-oh-jingjing/current.txt.inbox')
                   .existsSync(),
               isTrue,
             );

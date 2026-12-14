@@ -676,10 +676,13 @@ if (!result.detail || result.detail.id !== 'hero' || result.detail.skillChars ==
       File('${store.kernelRoot}/hero.skill.zip').readAsBytesSync(),
       original,
     );
+    client.bindChat(client.active.id);
+    final oldChatName = client.displayName;
     final firstRevision = client.configurationRevision;
     expect((await client.switchTo('built-in')).ok, isTrue);
     expect(client.relation.id, 'sister');
     expect(client.pendingPackChange, isTrue);
+    expect(client.displayName, oldChatName);
     expect(
       (await client.setRelation('hero', const PersonaRelation('friend'))).ok,
       isFalse,
@@ -691,7 +694,10 @@ if (!result.detail || result.detail.id !== 'hero' || result.detail.skillChars ==
     expect(client.relation.id, 'skill');
     client.markKernelApplied(firstRevision);
     expect(client.pendingRestart, isTrue);
+    client.bindChat(client.active.id);
     client.markKernelApplied(client.configurationRevision);
+    expect(client.displayName, client.active.name);
+    expect(client.displayName, isNot(oldChatName));
     expect(client.pendingRestart, isFalse);
     expect(client.pendingPackChange, isFalse);
     final restarted = user();

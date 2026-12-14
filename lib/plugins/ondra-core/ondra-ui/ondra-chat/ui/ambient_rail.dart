@@ -280,7 +280,7 @@ class _RelationshipStripState extends State<_RelationshipStrip> {
       return Padding(
         padding: const EdgeInsets.only(left: 16, right: 54, bottom: 6),
         child: Text(
-          personaClient.pendingPackChange ? '重启后显示新角色的关系' : '还没记下关系',
+          personaClient.pendingPackChange ? '重连后切换角色和对话' : '还没记下关系',
           style: ondraText(11, color: s.ink40, height: 16 / 11),
         ),
       );

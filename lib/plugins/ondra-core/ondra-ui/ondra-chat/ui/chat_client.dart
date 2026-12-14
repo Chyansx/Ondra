@@ -105,7 +105,7 @@ class ChatClient extends ChangeNotifier {
 
   // ── 历史落盘（W01 的前置能力） ──────────────────────────────────────────
   /// 已经结束的对话落在这里。**只记结束了的**：正在生成的那一轮不算事实。
-  final ChatHistoryStore _history;
+  ChatHistoryStore _history;
 
   /// 这次读历史时丢掉了几行坏数据。界面可以据此说一句「有 N 行读不出来」。
   int _historyDropped = 0;
@@ -135,7 +135,8 @@ class ChatClient extends ChangeNotifier {
       }
       _hasCompletedTurn = true;
       notifyListeners();
-      await _history.append([record]);
+      lastPersist = _history.append([record]);
+      await lastPersist;
     });
   }
 
@@ -146,6 +147,24 @@ class ChatClient extends ChangeNotifier {
   /// 同一份提交在 CI 上偶发判红（852 通过 / 1 失败 / 21 跳过）就是这么来的。
   /// 把 future 露出来，测试就能确定性地等它，不用猜。
   Future<void>? lastPersist;
+
+  /// 在旧连接退出之后，同时切换气泡记录和主动消息去重范围。
+  /// 同一实例表示人设未变，改关系、称呼等均沿用当前对话。
+  Future<void> usePersonaHistory(ChatHistoryStore? history) async {
+    if (history == null || identical(history, _history)) {
+      return restoreHistory();
+    }
+    if (_busy) throw StateError('当前回复尚未完成。');
+    await _historyRestore;
+    await lastPersist;
+    _history = history;
+    _historyRestore = null;
+    _historyLoaded = false;
+    _historyDropped = 0;
+    _deliveries.clear();
+    _resetConversation();
+    await restoreHistory();
+  }
 
   /// 从磁盘读回历史并铺到界面上。**幂等**：读过就不再读。
   ///
@@ -720,6 +739,7 @@ class ChatClient extends ChangeNotifier {
   /// 后台收敛，数据库和会话文件可能仍被占用。这里调用可选的可等待关闭。
   Future<void> closeTransport() async {
     await _transport.close();
+    await lastPersist;
   }
 
   // 重连与首次连接使用同一套模型就绪检查，失败时保留待重载标记。
@@ -758,6 +778,17 @@ class ChatClient extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _resetConversation() {
+    _firstTurnHintTimer?.cancel();
+    _firstTurnHintTimer = null;
+    _hasCompletedTurn = false;
+    _queued.clear();
+    _lastFailedDraft = null;
+    _attachments.clear();
+    _messages.clear();
+    _usage = const ChatUsage();
+  }
+
   /// 新建一轮对话：清掉消息、把用量归零。
   ///
   /// 「新建对话」与 [clear] 的区别在**语义**而不是实现：
@@ -772,13 +803,7 @@ class ChatClient extends ChangeNotifier {
     // 正在生成时先停：留着一条永远不结束的 streaming 消息，
     // 界面会一直显示「正在输入」，而内核那边这一轮已经没人接了。
     if (_busy) stop();
-    _firstTurnHintTimer?.cancel();
-    _firstTurnHintTimer = null;
-    _hasCompletedTurn = false;
-    _queued.clear();
-    _attachments.clear();
-    _messages.clear();
-    _usage = const ChatUsage();
+    _resetConversation();
     notifyListeners();
     // 换掉内核会话：内核按 sessionId 建会话，「新建」就是换一个 id，
     // 上下文从这一句起真正归零。之前只调 connect——已连接时它直接返回，
