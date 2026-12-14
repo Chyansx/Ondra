@@ -437,8 +437,9 @@ test('crisis input is assessed once, isolated, required, suspends only roleplay,
     assert.match(body(result), /暂停人设/);
     const full = await h.ctx.systemPrompt.assemble(assembleContextFor(b));
     assert.ok(!body(full).includes('暂停人设'));
-    assert.doesNotMatch(renderPrompt(result), /相处分寸/);
+    assert.doesNotMatch(renderPrompt(result), /相处分寸|【接话参考】/);
     assert.match(renderPrompt(full), /相处分寸/);
+    assert.match(renderPrompt(full), /【接话参考】/);
     assert.ok(renderPrompt(full).length > renderPrompt(result).length);
     assert.ok(result.sections.find(s => s.name === 'ondra:persona').text.length > 0, 'boundaries retained');
     h.ctx.systemPrompt.refreshContext(result, assembleContextFor(a));
@@ -459,6 +460,7 @@ test('crisis input is assessed once, isolated, required, suspends only roleplay,
 
 test('role-specific speech survives the default output path, explicit bans and optional edits still work', async () => {
     const h = await harness();
+    await h.core('dsh-system-prompt', { includeHarnessIdentity: false });
     const rules = ['始终称呼对方为「先生」', '禁止使用「越界称呼」'];
     const skill = '你是 AI 管家。\n\n## 硬规则\n- ' + rules.join('\n- ') + '\n\n## 自定内容\n允许旁白。';
     h.ctx.provide('ondra-persona-loader', {
@@ -473,6 +475,17 @@ test('role-specific speech survives the default output path, explicit bans and o
     const persona = await h.plugin('persona-assemble');
     assert.match(persona.assemble().text, /偏热情/);
     assert.match(persona.assemble().text, /原人设未指定称呼时/);
+    await h.plugin('dialogue');
+    const agent = fakeAgent(h.ctx, 'butler');
+    const assembled = async () => renderPrompt(await h.ctx.systemPrompt.assemble(assembleContextFor(agent)));
+    assert.doesNotMatch(await assembled(), /【接话参考】/, 'no owner input yet');
+    start(h.ctx, agent, 1);
+    claim(h.ctx, agent, 1, user('刚办完一件大事'));
+    const request = await assembled();
+    assert.match(request, /始终称呼对方为「先生」/);
+    assert.match(request, /偏热情/);
+    assert.match(request, /只补充角色 Skill.*报喜/);
+    assert.doesNotMatch(request, /小事说清就好/, 'explicit tone supplies the rhythm');
     const oral = await h.plugin('oral');
     assert.equal(oral.desktopEnabled, false);
     const filter = await h.plugin('filter-chain', { 'redline-patterns': ['另设禁词'] });
@@ -755,6 +768,10 @@ test('real agent loop claims input, assembles persona/recall and commits only fi
     assert.match(header(requests[1]), /愿意分享顾虑和不同看法/);
     assert.doesNotMatch(header(requests[1]), /本地互动记录尚少/);
     assert.equal(JSON.stringify(requests[1].messages).match(/【相处分寸】/g)?.length, 1);
+    for (const request of requests) {
+        assert.equal(header(request).match(/【接话参考】/g)?.length, 1);
+        assert.doesNotMatch(JSON.stringify(request.messages.filter(m => m.role !== 'system')), /【接话参考】/);
+    }
     // Reload an already-present prompt, then admit another turn: exactly one
     // contribution survives each dependency reload, with no stale input retained.
     await h.loader.resolve('prompt-inject').fiber.restart();

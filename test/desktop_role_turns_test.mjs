@@ -65,13 +65,16 @@ test('default first turn respects an existing relationship and pauses old onboar
     let runtime = host(directory);
     const first = runtime.begin('local', 1, 'new', '我们结婚已经十年啦。');
     assert.match(first, /本地互动记录尚少/);
+    assert.match(first, /只补充角色 Skill.*倾诉时.*想找办法.*直接回答/);
     assert.doesNotMatch(first, /不许先要名字|刚认识|不急于交底|还在了解|私人话题|朋友/);
     runtime.finish('local', 1);
     assert.equal(runtime.get('ondra-first-meet').snapshot().position, 0);
     assert.equal(runtime.get('ondra-relationship').read().interactions, 1);
     runtime.close();
     runtime = host(directory, { autoStart: true });
-    assert.match(runtime.begin('local', 2, 'second', '你好'), /不许先要名字/);
+    const onboarding = runtime.begin('local', 2, 'second', '你好');
+    assert.match(onboarding, /不许先要名字/);
+    assert.doesNotMatch(onboarding, /【接话参考】/);
     runtime.finish('local', 2);
     runtime.close();
     runtime = host(directory);
@@ -109,7 +112,8 @@ test('desktop completion belongs to the role at admission and stays idempotent a
     assert.equal(runtime.get('ondra-lexicon').forPersona('first-role').stats().samples, 1);
     const imageTurn = runtime.begin(second, 2, 'image', [{ type: 'image', data: 'fixture' }]);
     assert.match(imageTurn, /相处分寸/);
-    assert.doesNotMatch(imageTurn, /不许先要名字/);
+    assert.match(imageTurn, /图里看得清/);
+    assert.doesNotMatch(imageTurn, /不许先要名字|倾诉时|用户近期的表达习惯/);
     runtime.finish(second, 2);
     assert.equal(relationship.read().interactions, 1);
     assert.equal(runtime.get('ondra-lexicon').stats().samples, 0);
@@ -137,6 +141,30 @@ test('desktop completion belongs to the role at admission and stays idempotent a
     assert.equal(runtime.get('ondra-first-meet').snapshot().position, 1);
     assert.equal(runtime.get('ondra-lexicon').stats().samples, 2, 'both texts retained for a single exchange');
     runtime.close();
+});
+
+test('desktop rhythm uses only this role’s completed samples and keeps the Skill’s voice', t => {
+    const directory = mkdtempSync(join(tmpdir(), 'ondra-role-'));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const runtime = host(directory);
+    t.after(() => runtime.close());
+    const lexicon = runtime.get('ondra-lexicon');
+    const samples = Array.from({ length: 29 }, (_, i) => ({
+        from: 'user', owner: true, text: `第${i}趟车到啦`, messageId: String(i), at: Date.now(),
+    }));
+    assert.equal(lexicon.observe(samples).accepted, 29);
+    const before = runtime.begin('A', 1, 'before', '我到家啦');
+    assert.match(before, /小事说清就好/);
+    assert.doesNotMatch(before, /用户近期的表达习惯/);
+    runtime.finish('A', 1);
+    const learned = runtime.begin('A', 2, 'after', '路上遇见一只猫');
+    assert.match(learned, /用户近期的表达习惯.*措辞沿用角色设定/);
+    assert.match(learned, /倾诉时/);
+    assert.doesNotMatch(learned, /小事说清就好|第28趟车/);
+    runtime.switchTo('other-role');
+    const other = runtime.begin('B', 1, 'other', '路上遇见一只猫');
+    assert.match(other, /小事说清就好/);
+    assert.doesNotMatch(other, /用户近期的表达习惯/);
 });
 
 test('an exhausted packing budget retains every persona boundary', () => {
