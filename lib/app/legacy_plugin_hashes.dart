@@ -261,4 +261,7 @@ const legacyPluginHashes = <String, Set<String>>{
   'node_modules/@ondra/cordis-plugin-ondra-persona-vars/lib/settings.js': {
     'b401d700245e6540fd393a2f9b7f941de0e76685ea41af525ee6c68974dceedb',
   },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-core/lib/persona_text_tool.js': {
+    'a3d5d4cabc70f4fb3db77942a4dc3f311e2268776f35c90e89823a6e60b0fb20',
+  },
 };
