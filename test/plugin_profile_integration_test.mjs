@@ -612,19 +612,18 @@ test('output waterfall filters once, preserves nontext/errors, excludes auxiliar
     assert.equal(assembled(mixed).blocks()[0].type, 'reasoning');
 });
 
-test('filter accepts profile kebab keys without schema and keeps one-char replies', async () => {
+test('shipped filter keeps one-char answers and callbacks to past turns, still deduplicates inside a reply', async () => {
     const h = await harness();
-    // 出厂 profile 用 kebab 段键，而插件实例配置只认 camelCase。真实内核有
-    // O-005 配置段做双向映射；这里没有 schema，就必须按真实装配边界转换，
-    // 不能在测试里偷偷改 node_modules 的插件源码。
+    // 按出厂 profile 的原始段键走 Cordis 校验和插件启动。
     const profileRow = patch.match(/id: ondra-filter-chain[\s\S]*?config:\n((?:\s+.+\n)+)/)?.[1] ?? '';
     const rawConfig = Object.fromEntries(
         [...profileRow.matchAll(/^\s+([a-z-]+):\s*(\S+)\s*$/gm)]
-            .map(([, key, value]) => [key.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()), value === 'true' ? true : value === 'false' ? false : Number(value)]),
+            .map(([, key, value]) => [key, value === 'true' ? true : value === 'false' ? false : Number(value)]),
     );
     const filter = await h.plugin('filter-chain', rawConfig);
     assert.equal(filter.settings.reviewEnabled, false);
     assert.equal(filter.settings.minChars, 1);
+    assert.equal(filter.settings.repeatRecentCount, 0);
     const agent = fakeAgent(h.ctx, 'one-char');
     const signal = new AbortController().signal;
     const message = user('1+1等于几？只回答数字。');
@@ -641,6 +640,18 @@ test('filter accepts profile kebab keys without schema and keeps one-char replie
         ),
     );
     assert.equal(assembled(output).blocks()[0].text, '2');
+    const prior = { role: 'assistant', content: [{ type: 'text', text: '你说的是「回来了啊」那句话。' }] };
+    const callback = '回来了啊。……满意了？';
+    const reply = await collect(h.ctx.waterfall('llm/stream',
+        markAgentLoopRequest({ sessionId: agent.session.id, signal, messages: [prior, user('我回来了。')] }),
+        () => textStream(callback)));
+    assert.equal(assembled(reply).blocks().map(block => block.text).join(''), callback);
+    const place = '南门书店。';
+    assert.equal(filter.run({ text: place + place, recent: [place] }).text, place);
+    const custom = await harness();
+    const lastOnly = await custom.plugin('filter-chain', { 'repeat-recent-count': 1 });
+    assert.equal(lastOnly.run({ text: place, recent: [place, '明天见。'] }).text, place);
+    assert.equal(lastOnly.run({ text: place, recent: ['明天见。', place] }).needsRegenerate, true);
 });
 
 test('filtered-empty output fails closed instead of leaking the original reply', async () => {
