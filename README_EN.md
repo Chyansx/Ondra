@@ -301,6 +301,8 @@ In **Settings → Persona**, import a Markdown file or a `.skill`, `.zip` or `.o
 
 A successful import selects the new persona. To switch, click **Select** beside another persona. Open **Relationship**. Keep **Follow the Skill**, pick a relationship or enter a custom one. Click **Reconnect** to apply. The prompt asks the model to use the selected relationship only when the Skill leaves it open. Changing the relationship alone preserves the conversation and its progress.
 
+The Skill defines the persona's character and voice. Ondra uses the current conversation, relationship progress and reason for reaching out to suggest how to respond, show care or share an experience. For example, if you select **Elder** and the Skill leaves that role open, Ondra suggests offering experience when wanted and leaving the decision to you. Existing Skills need no changes. The model decides which suggestions fit as it writes the reply, with no extra model call to check the Skill.
+
 Switching back to a persona resumes its last chat. On the first upgrade, the active persona inherits the unlabelled desktop conversation. The old files stay in place. Mixed histories cannot be split automatically. Long-term memory continues to use the existing store. For packs without `meta.json`, the content determines the persona ID, so editing and reimporting creates a new persona. To keep the same conversation, export the pack first and preserve its `meta.json` and original `slug` when editing.
 
 ---
