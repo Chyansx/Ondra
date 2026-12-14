@@ -37,7 +37,7 @@ lib/plugins/
 │  │  ├─ ondra-channel/                 通道接口：QQ / 飞书 / 邮件适配 + 投递策略
 │  │  ├─ ondra-voice/                   语音：朗读计划 / 音色 / 识别
 │  │  ├─ ondra-emotion/                 情绪：状态 / 表现 / 在场 / 呼吸
-│  │  ├─ ondra-relationship/            关系与主动：阶段 / 信任 / 主动额度
+│  │  ├─ ondra-relationship/            关系与主动：四维 / 五阶段 / 主动额度
 │  │  ├─ ondra-onboarding/              初始引导（OnboardingGate，首次启动一屏说明）
 │  │  ├─ ondra-font/                    字体声明（实现在 design/tokens.dart）
 │  │  ├─ ondra-locale/                  语言声明（实现在 app/i18n.dart + assets/locales）
@@ -74,7 +74,7 @@ channel / emotion / model / relationship / runtime / store / voice 七个目录
 | ondra-memory | `ondra-ui/ondra-memory` | 去重 / 关联 / 衰减 / 淘汰，一份记忆点 |
 | ondra-emotion | `ondra-ui/ondra-emotion` | 情绪 / 表现 / 在场，一份状态 |
 | ondra-persona | `ondra-ui/ondra-settings/ondra-persona` | 切包即换提示词段 |
-| ondra-relationship | `ondra-ui/ondra-relationship` | 信任曲线 + 主动三道闸 |
+| ondra-relationship | `ondra-ui/ondra-relationship` | 按角色存储四维与五阶段，管理主动额度 |
 | ondra-channel | `ondra-ui/ondra-channel` | 适配器 + 一条投递队列 |
 | ondra-voice | `ondra-ui/ondra-voice` | 朗读计划（只念前两段） |
 | ondra-beichen-api | `ondra-ui/ondra-beichen-api` | 合作 API 预设（地址 / 密钥变量名 / 模型目录），整包可换 |

@@ -2,7 +2,7 @@
   "name": "@ondra/cordis-plugin-ondra-relationship",
   "version": "0.1.0",
   "private": true,
-  "description": "关系与主动：阶段、信任、主动额度，合成一个插件。",
+  "description": "按角色记录四维关系、五个长期阶段和主动联系额度。",
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",

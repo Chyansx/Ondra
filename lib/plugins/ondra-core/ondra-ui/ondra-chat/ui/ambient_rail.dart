@@ -286,6 +286,9 @@ class _RelationshipStripState extends State<_RelationshipStrip> {
       );
     }
 
+    String metric(String name, double value) =>
+        '${OndraI18nScope.translate(context, name)} ${(value * 100).round()}%';
+    final trust = metric('信任', reading.ratio);
     return Padding(
       padding: const EdgeInsets.only(left: 16, right: 54, bottom: 8),
       child: Column(
@@ -302,7 +305,11 @@ class _RelationshipStripState extends State<_RelationshipStrip> {
                 child: Text(
                   reading.knownDays <= 0
                       ? '刚认识'
-                      : '认识 ${reading.knownDays} 天',
+                      : OndraI18nScope.translate(
+                              context,
+                              '认识 {n} 天',
+                              {'n': reading.knownDays},
+                            ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: ondraText(11, color: s.ink40, height: 16 / 11),
@@ -310,13 +317,13 @@ class _RelationshipStripState extends State<_RelationshipStrip> {
               ),
               Tooltip(
                 message: [
-                  if (reading.familiarity case final v?) '熟悉 ${(v * 100).round()}%',
-                  if (reading.affection case final v?) '好感 ${(v * 100).round()}%',
-                  '信任 ${(reading.ratio * 100).round()}%',
-                  if (reading.intimacy case final v?) '亲密 ${(v * 100).round()}%',
+                  if (reading.familiarity case final v?) metric('熟悉', v),
+                  if (reading.affection case final v?) metric('好感', v),
+                  trust,
+                  if (reading.intimacy case final v?) metric('亲密', v),
                 ].join(' · '),
                 child: Text(
-                  '信任 ${(reading.ratio * 100).round()}%',
+                  trust,
                   style: ondraText(11, color: s.ink60, height: 16 / 11),
                 ),
               ),
