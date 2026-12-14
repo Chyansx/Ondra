@@ -22,7 +22,7 @@ void main() {
         markTestSkipped('没有 runtime/ 产物（先跑 tool/assemble_runtime.sh）');
         return;
       }
-      final r = runtime!;
+      final r = runtime;
 
       expect(
         File(r.nodePath).existsSync(),
@@ -46,7 +46,7 @@ void main() {
         markTestSkipped('没有 runtime/ 产物');
         return;
       }
-      final r = runtime!;
+      final r = runtime;
 
       expect(
         r.rootDir,
@@ -66,7 +66,7 @@ void main() {
         markTestSkipped('没有 runtime/ 产物');
         return;
       }
-      final r = runtime!;
+      final r = runtime;
 
       expect(r.hasProfile, isTrue, reason: '包里应带 profile 种子');
       // 内核读的就是 cordis.yml（+ patch）；只有目录不算。
@@ -272,7 +272,7 @@ void main() {
       final installed = File(
         '${tempHome.path}/profiles/$ondraRuntimeProfileName/desktop-model.patch.yml',
       );
-      final generated = File('${runtime!.profileDir}/desktop-model.patch.yml');
+      final generated = File('${runtime.profileDir}/desktop-model.patch.yml');
       // 模拟旧发行包留下的、用户没改过的同名文件。
       installed.writeAsStringSync('{"old":true}\n');
       final target = '${tempHome.path}/profiles/$ondraRuntimeProfileName';
@@ -445,7 +445,7 @@ void main() {
         markTestSkipped('没有 runtime/ 产物');
         return;
       }
-      final bundledRuntime = runtime!;
+      final bundledRuntime = runtime;
       expect(
         seedRuntimeProfile(dshHome: tempHome.path).outcome,
         RuntimeSeedOutcome.seeded,

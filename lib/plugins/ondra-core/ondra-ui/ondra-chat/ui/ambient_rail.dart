@@ -209,18 +209,7 @@ class _RailBody extends StatelessWidget {
   }
 }
 
-/// 表头下面那一条：关系到第几阶、信任多少。
-///
-/// ## 为什么只放这两个数
-///
-/// 手册 §6.5.6 说得很清楚：关系只有一个 `trust` 与一个 `stage`，
-/// `familiarity` / `weightOwner` 都是现算的派生量。面板上多画一个
-/// 「亲密度」就是在给派生量发身份证，用户会开始问「为什么亲密度涨了信任没涨」。
-///
-/// ## 为什么读不到就什么都不画
-///
-/// 「敌意 0%」是一个**真实读数**，会让人以为她真的在生气。读不到（插件没装、
-/// 表还没建、库被锁）与「刚认识所以是敌意」是两件事，界面必须分开说。
+/// 阶段概括长期关系，横条只代表信任。悬停或长按可看四维。
 class _RelationshipStrip extends StatefulWidget {
   const _RelationshipStrip();
 
@@ -231,25 +220,54 @@ class _RelationshipStrip extends StatefulWidget {
 class _RelationshipStripState extends State<_RelationshipStrip> {
   RelationshipReading? _reading;
   bool _loaded = false;
+  bool _busy = chatClient.busy;
+  bool _connected = chatClient.connected;
+  int _request = 0;
 
   @override
   void initState() {
     super.initState();
+    personaClient.addListener(_onPersonaChanged);
+    chatClient.addListener(_onChatChanged);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    personaClient.removeListener(_onPersonaChanged);
+    chatClient.removeListener(_onChatChanged);
+    super.dispose();
+  }
+
+  void _onChatChanged() {
+    final completed = _busy && !chatClient.busy;
+    final connected = !_connected && chatClient.connected;
+    _busy = chatClient.busy;
+    _connected = chatClient.connected;
+    if (completed || connected) _load();
+  }
+
+  void _onPersonaChanged() {
+    setState(() {
+      _reading = null;
+      _loaded = false;
+    });
     _load();
   }
 
   Future<void> _load() async {
+    final request = ++_request;
+    RelationshipReading? reading;
     try {
-      final reading = await relationshipLoader();
-      if (!mounted) return;
-      setState(() {
-        _reading = reading;
-        _loaded = true;
-      });
+      reading = await relationshipLoader();
     } catch (_) {
-      if (!mounted) return;
-      setState(() => _loaded = true);
+      // 读数不可用时保持聊天可用。
     }
+    if (!mounted || request != _request) return;
+    setState(() {
+      _reading = reading;
+      _loaded = true;
+    });
   }
 
   @override
@@ -262,7 +280,7 @@ class _RelationshipStripState extends State<_RelationshipStrip> {
       return Padding(
         padding: const EdgeInsets.only(left: 16, right: 54, bottom: 6),
         child: Text(
-          '还没记下关系',
+          personaClient.pendingRestart ? '重启后显示新角色的关系' : '还没记下关系',
           style: ondraText(11, color: s.ink40, height: 16 / 11),
         ),
       );
@@ -290,11 +308,17 @@ class _RelationshipStripState extends State<_RelationshipStrip> {
                   style: ondraText(11, color: s.ink40, height: 16 / 11),
                 ),
               ),
-              Text(
-                // 信任是 0…1 的数，界面按百分比显示；保留整数，0.07 显示成 7%
-                // 而不是 0.07——「信任 0.07」读起来像个分数，不像程度。
-                '${(reading.ratio * 100).round()}%',
-                style: ondraText(11, color: s.ink60, height: 16 / 11),
+              Tooltip(
+                message: [
+                  if (reading.familiarity case final v?) '熟悉 ${(v * 100).round()}%',
+                  if (reading.affection case final v?) '好感 ${(v * 100).round()}%',
+                  '信任 ${(reading.ratio * 100).round()}%',
+                  if (reading.intimacy case final v?) '亲密 ${(v * 100).round()}%',
+                ].join(' · '),
+                child: Text(
+                  '信任 ${(reading.ratio * 100).round()}%',
+                  style: ondraText(11, color: s.ink60, height: 16 / 11),
+                ),
               ),
             ],
           ),
@@ -1105,7 +1129,7 @@ class _WithdrawalRecoveryState extends State<_WithdrawalRecovery> {
         OndraToast.show(
           context,
           error is StateError
-              ? '${error.message}'
+              ? error.message
               : '独立聊天启动失败，请检查空谷的安装和资料目录。',
           ok: false,
         );
