@@ -23,9 +23,9 @@ const { createUserMessage, BlockAssembler, LlmAdapter, markAgentLoopRequest } = 
 const { renderPrompt, renderContextSections, joinContextSections } = require('@deepseek-ai/dsh-system-prompt');
 const profile = path.join(home, 'profile');
 fs.cpSync(path.join(repo, 'plugin-profile'), profile, { recursive: true });
-fs.symlinkSync(path.join(sdk, 'node_modules', '@deepseek-ai'), path.join(profile, 'node_modules', '@deepseek-ai'), 'dir');
+fs.symlinkSync(path.join(sdk, 'node_modules', '@deepseek-ai'), path.join(profile, 'node_modules', '@deepseek-ai'), process.platform === 'win32' ? 'junction' : 'dir');
 const pluginPath = name => path.join(profile, 'node_modules', '@ondra', `cordis-plugin-ondra-${name}`, 'lib', 'index.js');
-const patch = fs.readFileSync(path.join(profile, 'cordis.patch.yml'), 'utf8');
+const patch = fs.readFileSync(path.join(profile, 'cordis.patch.yml'), 'utf8').replaceAll('\r\n', '\n');
 const libUrl = (pkg, name) => pathToFileURL(path.join(profile, 'node_modules', '@ondra', pkg, 'lib', name)).href;
 const ttsLib = name => libUrl('cordis-plugin-ondra-tts', name);
 const contexts = [];
@@ -42,11 +42,11 @@ async function harness() {
     contexts.push(ctx);
     const loader = new Loader(ctx, { baseUrl: pathToFileURL(`${profile}/`).href });
     async function core(name, config = {}) {
-        await loader.create({ id: name, name: require.resolve(`@deepseek-ai/${name}`), config });
+        await loader.create({ id: name, name: pathToFileURL(require.resolve(`@deepseek-ai/${name}`)).href, config });
         await loader.await();
     }
     async function plugin(name, config = {}, inject) {
-        await loader.create({ id: name, name: pluginPath(name), config, ...(inject ? { inject } : {}) });
+        await loader.create({ id: name, name: pathToFileURL(pluginPath(name)).href, config, ...(inject ? { inject } : {}) });
         await loader.await();
         return ctx.get(`ondra-${name}`);
     }
@@ -211,7 +211,7 @@ async function* textStream(text) {
 // The actual Loader, not a fake ctx.get, must wait for late sqlite and bind once.
 test('late sqlite releases required dependencies without boot-settle; state survives reload', async () => {
     const h = await harness();
-    for (const name of ['emotion-core', 'emotion-stage', 'data-migrate']) {
+    for (const name of ['emotion-core', 'relationship', 'data-migrate']) {
         const row = patch.match(new RegExp(`- id: ondra-${name}\\n[\\s\\S]*?(?=    - id:|$)`))[0];
         assert.match(row, /inject:\s*\n\s*- ondra-store-sqlite/);
         await h.plugin(name, {}, ['ondra-store-sqlite']);
@@ -221,22 +221,23 @@ test('late sqlite releases required dependencies without boot-settle; state surv
     await h.plugin('store-sqlite', { path: db });
     await h.loader.await();
     const emotion = h.ctx.get('ondra-emotion-core');
-    const stage = h.ctx.get('ondra-emotion-stage');
+    const relationship = h.ctx.get('ondra-relationship');
     const migration = h.ctx.get('ondra-data-migrate');
     assert.equal(emotion.stats().reason, undefined);
-    assert.equal(stage.stats().reason, undefined);
+    assert.equal(relationship.availableNow, true);
     assert.equal(migration.available, true);
     emotion.setAxis('mood', 0.8);
     assert.equal(emotion.save(), true);
-    stage.touch();
-    assert.equal(stage.relation().interactions, 1);
+    relationship.touch();
+    assert.equal(relationship.read().interactions, 1);
     await h.loader.resolve('store-sqlite').fiber.restart();
     await h.loader.await();
     const restored = h.ctx.get('ondra-emotion-core');
     assert.notEqual(restored, emotion);
     assert.ok(restored.state().axes.mood > 0.79);
     assert.equal(restored.save(), true);
-    assert.equal(h.ctx.get('ondra-emotion-stage').relation().interactions, 1);
+    assert.notEqual(h.ctx.get('ondra-relationship'), relationship);
+    assert.equal(h.ctx.get('ondra-relationship').read().interactions, 1);
     assert.equal(h.ctx.get('ondra-data-migrate').available, true);
 });
 
@@ -306,6 +307,9 @@ test('crisis input is assessed once, isolated, required, suspends only roleplay,
     await h.core('dsh-system-prompt');
     const guard = await h.plugin('crisis');
     await h.plugin('persona-loader'); await h.plugin('persona-core'); await h.plugin('persona-vars'); await h.plugin('persona-assemble');
+    await h.plugin('store-sqlite', { path: path.join(home, 'crisis.sqlite') });
+    await h.plugin('relationship');
+    await h.plugin('dialogue');
     const a = fakeAgent(h.ctx, 'crisis'), b = fakeAgent(h.ctx, 'ordinary');
     start(h.ctx, a, 1); start(h.ctx, b, 1);
     claim(h.ctx, a, 1, user('我已经写好了遗书，今晚就动手。'));
@@ -316,6 +320,8 @@ test('crisis input is assessed once, isolated, required, suspends only roleplay,
     assert.match(body(result), /暂停人设/);
     const full = await h.ctx.systemPrompt.assemble(assembleContextFor(b));
     assert.ok(!body(full).includes('暂停人设'));
+    assert.doesNotMatch(renderPrompt(result), /相处分寸/);
+    assert.match(renderPrompt(full), /相处分寸/);
     assert.ok(renderPrompt(full).length > renderPrompt(result).length);
     assert.ok(result.sections.find(s => s.name === 'ondra:persona').text.length > 0, 'boundaries retained');
     h.ctx.systemPrompt.refreshContext(result, assembleContextFor(a));
@@ -538,13 +544,19 @@ test('real agent loop claims input, assembles persona/recall and commits only fi
     const h = await harness();
     for (const name of ['dsh-agent', 'dsh-session', 'dsh-session-projection', 'dsh-system-prompt', 'dsh-tools', 'dsh-tool-executor-native', 'dsh-llm', 'dsh-agent-loop']) await h.core(name);
     const queries = [], requests = [], errors = [], frames = [];
+    const store = await h.plugin('store-sqlite', { path: path.join(home, 'conversation.sqlite') });
+    const relationship = await h.plugin('relationship');
+    await h.plugin('dialogue');
     h.ctx.provide('ondra-memory-recall', { available: true, search({ text }) { queries.push(text); return { ok: true, hits: [] }; } });
-    h.ctx.provide('ondra-memory-core', { available: true, listFacts: () => [], getFact: () => undefined });
+    await h.plugin('memory-core');
     await h.plugin('prompt-inject'); await h.plugin('crisis');
     await h.plugin('persona-loader'); await h.plugin('persona-core'); await h.plugin('persona-vars'); await h.plugin('persona-assemble');
     const filter = await h.plugin('filter-chain', { reviewEnabled: false });
     class Fixture extends LlmAdapter {
-        stream(request) { requests.push(request); return textStream('好的，以下是我的回答。我记住这件事了，明天再聊。'); }
+        stream(request) {
+            requests.push(request);
+            return textStream(requests.length === 1 ? '好的，以下是我的回答。我记住这件事了，明天再聊。' : '你是我的好朋友。');
+        }
     }
     h.ctx.llm.registerAdapter(['fixture'], new Fixture());
     h.ctx.on('agent/error', ({ error }) => errors.push(error));
@@ -564,6 +576,22 @@ test('real agent loop claims input, assembles persona/recall and commits only fi
     assert.ok(frames.length > 0);
     assert.ok(!JSON.stringify(frames).includes('好的，以下是'), 'unfiltered draft never reaches live UI');
     assert.equal(h.ctx.get('ondra-crisis').stats().assessments, 1);
+    // The prefix is stable. A change in one dimension alone must reach the next request.
+    assert.equal(relationship.read().interactions, 1);
+    const header = request => request.messages.filter(m => m.role === 'system')
+        .flatMap(m => m.content).map(b => b.text).join('\n');
+    assert.equal(header(requests[0]).match(/【相处分寸】/g)?.length, 1);
+    assert.match(header(requests[0]), /不急于交底/);
+    store.runSql('UPDATE relationship SET trust = ? WHERE peer_id = ?', [0.8, relationship.peerId]);
+    agent.send(user('我们接着聊。'), 'next-turn', true);
+    await agent.whenIdle();
+    assert.deepEqual(errors, []);
+    assert.equal(requests.length, 2);
+    assert.equal(relationship.read().interactions, 2);
+    assert.equal(relationship.stage(), 1);
+    assert.match(header(requests[1]), /愿意说出自己的顾虑/);
+    assert.doesNotMatch(header(requests[1]), /不急于交底/);
+    assert.equal(JSON.stringify(requests[1].messages).match(/【相处分寸】/g)?.length, 1);
     // Reload an already-present prompt, then admit another turn: exactly one
     // contribution survives each dependency reload, with no stale input retained.
     await h.loader.resolve('prompt-inject').fiber.restart();

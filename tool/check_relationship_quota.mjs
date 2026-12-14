@@ -114,9 +114,11 @@ const store3 = makeStore();
 const dupService = makeService(store3);
 dupService.touch(undefined, 's1:7');
 const afterOne = dupService.read().trust;
+const updatedAt = dupService.read().updatedAt;
+clock += 1;
 dupService.touch(undefined, 's1:7');
 eq('同一条回复重复投递只算一次', dupService.read().trust, afterOne);
-eq('重复投递不刷新 updatedAt', dupService.read().updatedAt, afterOne === 0 ? 0 : dupService.read().updatedAt);
+eq('重复投递不刷新 updatedAt', dupService.read().updatedAt, updatedAt);
 dupService.touch(undefined, 's1:8');
 check('换一条回复照常计入', dupService.read().trust > afterOne, `${dupService.read().trust} vs ${afterOne}`);
 
@@ -124,7 +126,7 @@ check('换一条回复照常计入', dupService.read().trust > afterOne, `${dupS
 clock = day1;
 const store4 = makeStore();
 const quotaService = makeService(store4, { proactiveDailyCap: 2, cooldownMinutes: 0 });
-// 阶段闸要求 stage ≥ 2；先手动把信任与阶段推上去（直接写库，模拟聊熟了）。
+// 模拟旧五阶存档，缺失的熟悉度由其里程碑补足。
 store4.ensureTable({ name: 'relationship', columns: [] });
 store4.upsert('relationship', { peer_id: 'owner', trust: 0.9, stage: 3, known_days: 30, stage_since: day1 - 30 * 86_400_000, first_seen_at: day1 - 30 * 86_400_000, updated_at: day1 });
 

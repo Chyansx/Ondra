@@ -145,12 +145,11 @@
         express-level: subtle
         breath: true
         away-after-ms: 90000
-    # 关系：阶段 1–5 只升不降，信任 0…1 落 `relationship` 表。
-    # 主动开口要过三道闸（阶段 / 冷却 / 单日额度），所以它与 proactive-* 那几个
-    # 旧包并存时只负责「能不能」，说什么仍由表达层决定。
+    # 关系：按角色保存四维和五个长期里程碑。主动开口看熟悉度、冷却与单日额度。
     - id: ondra-relationship
       name: '@ondra/cordis-plugin-ondra-relationship'
       inject:
+        - ondra-store-sqlite
         - ondra-config-schema
       config:
         enable: true

@@ -1,253 +1,248 @@
-/**
- * 关系服务：一条信任曲线 + 一个主动额度，落一张表。
- *
- * ## 为什么落库而不是留在内存
- *
- * 信任是「慢变量」，但它慢不等于可以丢。留在内存的话，每次重启都回到
- * `stranger`：用户看到的是「昨天还熟，今天又陌生」，而日志里一切正常——
- * 这种倒退比数字不动更伤人。所以第一版就必须有表。
- *
- * ## 为什么额度不落库
- *
- * 「今天主动过几次」是日内状态，跨重启本来就该重置（手册：每天重置）。
- * 落盘反而要处理「跨天清零」的边界，而那时钟一乱（用户改了系统时间）
- * 就会多给或少给额度。内存 + 日期比对，简单且不会错得离谱。
- */
 import {
-  DAILY_CAP,
-  RELATIONSHIP_SERVICE_KEY,
-  RELATIONSHIP_TABLE,
-  TABLE_RELATIONSHIP,
-  STAGE_GATES,
-  viewOf,
+  DAILY_CAP, DAY_MS, DEFAULT_PEER, RELATIONSHIP_SERVICE_KEY, RELATIONSHIP_TABLE, RELATIONSHIP_DAILY_TABLE,
+  STAGE_ZH, TABLE_RELATIONSHIP, TABLE_RELATIONSHIP_DAILY, dailyKeyOf, utcDayOf,
+  type DailyRow, type RelationRow,
 } from './types.js'
+import { advance, relationshipContext, STAGE_GATES } from './progress.js'
+import {
+  count, decode, encode, importLegacy, RELATIONSHIP_VIEW, selectRow, type StorePort,
+} from './storage.js'
+import type { ConfigShape } from './settings.js'
 
-/** 单个对端的关系行。 */
-export interface RelationRow {
-  peerId: string
-  trust: number
-  stage: number
-  knownDays: number
-  firstSeenAt: number
-  updatedAt: number
-}
-
-interface StorePort {
-  // `any` 而不是 `unknown`：表的形状是「宿主认的结构」，本插件不重复声明一遍；
-  // 写成 unknown 会让 `ensureTable(RELATIONSHIP_TABLE)` 在类型层被拒，
-  // 而运行时它完全正确。
-  ensureTable(spec: any): { issues?: Array<{ code: string; detail: string }> }
-  select(table: any, query: unknown): Array<Record<string, unknown>>
-  upsert(table: any, row: Record<string, unknown>): unknown
-}
-
-interface LogPort {
-  info(...args: unknown[]): void
-  warn(...args: unknown[]): void
-}
+export { DEFAULT_PEER, type RelationRow } from './types.js'
 
 export interface ServiceDeps {
-  store: StorePort
-  log: LogPort
-  settings: {
-    enable: boolean
-    proactiveDailyCap: number
-    cooldownMinutes: number
-    trustPerTurn: number
-  }
+  store?: StorePort
+  log: { info(...args: unknown[]): void; warn(...args: unknown[]): void }
+  settings: ConfigShape
   now?: () => number
+  activePersona?: () => string | undefined
 }
 
-/** 单用户场景：所有对话都归到这一个对端。 */
-export const DEFAULT_PEER = 'owner'
-
-const DAY_MS = 86_400_000
-
-/** 关系服务。 */
 export class RelationshipService {
-  private available = false
-  private memory: RelationRow | undefined
-  private proactiveUsed = 0
-  private proactiveDay = ''
-  /** 今天已经加过多少信任（单日上限用）。日内状态，不落库。 */
-  private dayGain = 0
-  private dayKey = ''
-  private lastSpokeAt = 0
+  private db?: StorePort
+  private readonly rows = new Map<string, RelationRow>()
+  private readonly days = new Map<string, DailyRow>()
+  private ownerPersona?: string
 
   constructor(private readonly deps: ServiceDeps) {}
 
-  /** 建表。失败不抛：关系是可降级的，插件的存在比落盘重要。 */
+  private now(): number {
+    return this.deps.now?.() ?? Date.now()
+  }
+
   ensure(): boolean {
+    const store = this.deps.store
+    if (!store || !this.deps.settings.enable) return false
     try {
-      const result = this.deps.store.ensureTable(RELATIONSHIP_TABLE)
-      for (const issue of result.issues ?? []) {
-        this.deps.log.warn('关系表有问题（%s）：%s', issue.code, issue.detail)
+      const prepare = () => {
+        for (const spec of [RELATIONSHIP_TABLE, RELATIONSHIP_DAILY_TABLE]) {
+          for (const issue of store.ensureTable(spec).issues ?? []) {
+            this.deps.log.warn('关系表 %s：%s', issue.code, issue.detail)
+          }
+        }
+        importLegacy(store, this.now())
+        const owner = selectRow(store, TABLE_RELATIONSHIP, 'peer_id', DEFAULT_PEER)
+        this.ownerPersona = owner ? String(owner.persona_id ?? '') : undefined
+        store.runSql('DROP VIEW IF EXISTS v_relationship', [])
+        store.runSql(RELATIONSHIP_VIEW, [])
       }
-      this.available = true
+      if (store.transaction) store.transaction(prepare)
+      else prepare()
+      this.db = store
       return true
     } catch (error) {
-      this.available = false
-      this.deps.log.warn(
-        '建关系表失败，本次运行只在内存里记：%s',
-        error instanceof Error ? error.message : String(error),
-      )
+      this.deps.log.warn('关系存档未就绪，本次只用内存：%s', String(error))
       return false
     }
   }
 
-  private now(): number {
-    return this.deps.now ? this.deps.now() : Date.now()
+  /** 旧存档没有角色标识。首次激活的角色认领 owner 原行及其日额，其余角色单独记。 */
+  private peerFor(id?: string): string {
+    if (!id) return DEFAULT_PEER
+    if (this.ownerPersona === '' && this.db && this.deps.settings.enable) {
+      // 只认领未绑定的旧行。多个内核同时启动时，以事务中重新读到的值为准。
+      const store = this.db
+      const bind = () => {
+        const owner = selectRow(store, TABLE_RELATIONSHIP, 'peer_id', DEFAULT_PEER)
+        if (!owner) return undefined
+        if (owner.persona_id) return String(owner.persona_id)
+        store.upsert(TABLE_RELATIONSHIP, { peer_id: DEFAULT_PEER, persona_id: id })
+        return id
+      }
+      this.ownerPersona = store.transaction ? store.transaction(bind) : bind()
+    }
+    return this.ownerPersona === id ? DEFAULT_PEER : 'owner:' + id
   }
 
-  /** 读一条关系；内存态或没有行时给初值。 */
-  read(peer = DEFAULT_PEER): RelationRow {
-    if (!this.available) return this.memory ?? this.fresh(peer)
+  get peerId() { return this.peerFor(this.deps.activePersona?.()) }
+
+  private fetch(peer: string, at: number): RelationRow {
+    if (!this.db) return this.rows.get(peer) ?? decode(peer, {}, at)
+    return decode(peer, selectRow(this.db, TABLE_RELATIONSHIP, 'peer_id', peer) ?? {}, at)
+  }
+
+  read(peer = this.peerId): RelationRow {
     try {
-      const rows = this.deps.store.select(TABLE_RELATIONSHIP, {
-        where: [{ column: 'peer_id', op: 'eq', value: peer }],
-        limit: 1,
-      })
-      const row = rows[0]
-      if (row === undefined) return this.fresh(peer)
-      return {
-        peerId: String(row['peer_id'] ?? peer),
-        trust: Number(row['trust'] ?? 0.05),
-        stage: Math.trunc(Number(row['stage'] ?? 1)),
-        knownDays: Math.trunc(Number(row['known_days'] ?? 0)),
-        firstSeenAt: Number(row['first_seen_at'] ?? 0),
-        updatedAt: Number(row['updated_at'] ?? 0),
-      }
+      return this.fetch(peer, this.now())
     } catch (error) {
-      this.deps.log.warn('读关系失败，按初值处理：%s', String(error))
-      return this.fresh(peer)
+      this.deps.log.warn('本次未读到关系：%s', String(error))
+      return decode(peer, {}, this.now())
     }
   }
 
-  private fresh(peer: string): RelationRow {
-    const at = this.now()
-    return { peerId: peer, trust: 0.05, stage: 1, knownDays: 0, firstSeenAt: at, updatedAt: at }
+  readDaily(peer: string, day: string): DailyRow {
+    const key = dailyKeyOf(peer, day)
+    const cached = this.days.get(key)
+    if (!this.db && cached) return cached
+    const row = this.db ? selectRow(this.db, TABLE_RELATIONSHIP_DAILY, 'key', key) : undefined
+    return {
+      key, peerId: peer, day,
+      trustGain: Math.min(DAILY_CAP.up, Math.max(0, Number(row?.trust_gain ?? 0))),
+      proactiveUsed: count(row?.proactive_used),
+      lastProactiveAt: count(row?.last_proactive_at),
+      lastSpokeAt: count(row?.last_spoke_at),
+      lastReplyKey: String(row?.last_reply_key ?? ''),
+      updatedAt: count(row?.updated_at),
+    }
   }
 
-  private write(row: RelationRow): void {
-    if (!this.available) {
-      this.memory = row
+  private writeDaily(row: DailyRow): void {
+    if (!this.db) {
+      this.days.set(row.key, row)
       return
     }
-    try {
-      this.deps.store.upsert(TABLE_RELATIONSHIP, {
-        peer_id: row.peerId,
-        trust: row.trust,
-        stage: row.stage,
-        known_days: row.knownDays,
-        first_seen_at: row.firstSeenAt,
-        updated_at: row.updatedAt,
-      })
-    } catch (error) {
-      this.deps.log.warn('写关系失败，本次改动只在内存里：%s', String(error))
-      this.memory = row
-    }
-  }
-
-  /** 一轮有效对话：加信任、按双闸抬阶、刷新在场时间。 */
-  touch(peer = DEFAULT_PEER): RelationRow {
-    const at = this.now()
-    const row = this.read(peer)
-    const firstSeen = row.firstSeenAt > 0 ? row.firstSeenAt : at
-    // `Math.max(0, …)` 不能省：`firstSeen` 是**读的时候**取的 `now()`，可能比
-    // 这里的 `at` 晚几毫秒，`floor(-0.0001)` 会给出 −1 天——一个刚认识的人
-    // 显示「认识 −1 天」。
-    const knownDays = Math.max(0, Math.floor((at - firstSeen) / DAY_MS))
-    // 单日上限 +0.06。
-    //
-    // 判据必须是「今天已经加了多少」，不是「本行上次更新是不是同一天」：
-    // 后者只回答「是不是今天动过」，而每轮 +0.01 的增量本身远小于 0.06，
-    // 于是上限永远不生效——一天聊一百轮，信任照样刷满。
-    //
-    // 累计量放内存（`dayGain`），不落库：它是日内状态，跨重启重来一次
-    // 最多多给 0.06，比为此加一列并处理跨天清零的边界要便宜得多。
-    const today = new Date(at).toISOString().slice(0, 10)
-    if (today !== this.dayKey) {
-      this.dayKey = today
-      this.dayGain = 0
-    }
-    const room = DAILY_CAP.up - this.dayGain
-    const gain = Math.max(0, Math.min(this.deps.settings.trustPerTurn, room))
-    this.dayGain += gain
-    const trust = Math.min(1, Math.max(0, row.trust + gain))
-
-    let stage = row.stage
-    for (const gate of STAGE_GATES) {
-      if (stage >= gate.stage) continue
-      if (trust >= gate.trust && knownDays >= gate.days) stage = gate.stage
-    }
-
-    const next: RelationRow = {
-      peerId: peer,
-      trust,
-      stage,
-      knownDays,
-      firstSeenAt: firstSeen,
-      updatedAt: at,
-    }
-    this.write(next)
-    this.lastSpokeAt = at
-    return next
-  }
-
-  /** 当前阶段（数字 1–5）。 */
-  stage(peer = DEFAULT_PEER): number {
-    return this.read(peer).stage
-  }
-
-  /** 面板视图：阶段、信任、认识几天。 */
-  snapshot(peer = DEFAULT_PEER) {
-    const row = this.read(peer)
-    return viewOf({
+    this.db.upsert(TABLE_RELATIONSHIP_DAILY, {
+      key: row.key,
       peer_id: row.peerId,
-      trust: row.trust,
-      stage: row.stage,
-      known_days: row.knownDays,
+      day: row.day,
+      trust_gain: row.trustGain,
+      proactive_used: row.proactiveUsed,
+      last_proactive_at: row.lastProactiveAt,
+      last_spoke_at: row.lastSpokeAt,
+      last_reply_key: row.lastReplyKey,
       updated_at: row.updatedAt,
     })
   }
 
-  /**
-   * 能不能主动开口：阶段、冷却、单日额度三道闸，全过才允许。
-   * 只回答「能不能」，说什么由表达那一层决定。
-   */
-  mayProactive(now = this.now()): { ok: boolean; reason: string } {
-    if (!this.deps.settings.enable) return { ok: false, reason: '已关闭' }
-    // 阶段闸用「还没到试探期」而不是具体数字：阶段是慢变量，这里只想知道
-    // 「熟到能主动了吗」。
-    if (this.stage() < 2) return { ok: false, reason: '还不熟' }
-    if (this.lastSpokeAt > 0 && now - this.lastSpokeAt < this.deps.settings.cooldownMinutes * 60_000) {
-      return { ok: false, reason: '冷却中' }
+  /** 日额、去重号、关系在同一事务提交。读取失败时绝不用默认数值覆盖存档。 */
+  touch(peer = this.peerId, replyKey?: string, repliedToShare = false): RelationRow {
+    if (!this.deps.settings.enable) return this.read(peer)
+    const at = this.now()
+    const write = () => {
+      const row = this.fetch(peer, at)
+      const daily = this.readDaily(peer, utcDayOf(at))
+      if (replyKey && daily.lastReplyKey === replyKey) return row
+      const { next, gain } = advance(row, daily, at, this.deps.settings.trustPerTurn, repliedToShare)
+      if (peer.startsWith('owner:')) next.personaId = peer.slice('owner:'.length)
+      if (this.db) this.db.upsert(TABLE_RELATIONSHIP, encode(next))
+      else this.rows.set(peer, next)
+      this.writeDaily({
+        ...daily,
+        trustGain: daily.trustGain + gain,
+        lastSpokeAt: at,
+        lastReplyKey: replyKey || daily.lastReplyKey,
+        updatedAt: at,
+      })
+      return next
     }
-    const today = new Date(now).toISOString().slice(0, 10)
-    if (today !== this.proactiveDay) {
-      this.proactiveDay = today
-      this.proactiveUsed = 0
+    try {
+      return this.db?.transaction ? this.db.transaction(write) : write()
+    } catch (error) {
+      this.deps.log.warn('本轮关系未提交：%s', String(error))
+      return this.read(peer)
     }
-    if (this.proactiveUsed >= this.deps.settings.proactiveDailyCap) {
-      return { ok: false, reason: '今日额度用完' }
-    }
-    this.proactiveUsed += 1
-    this.lastSpokeAt = now
-    return { ok: true, reason: 'ok' }
   }
 
-  /** 隔了多久没说话（毫秒）；从没说过是 `Infinity`。 */
-  silence(now = this.now()): number {
-    return this.lastSpokeAt === 0 ? Infinity : now - this.lastSpokeAt
+  recordExchange(personaId: string, replyKey: string, repliedToShare = false) {
+    if (!this.deps.settings.enable || !personaId || !replyKey) return
+    return this.touch(this.peerFor(personaId), replyKey, repliedToShare)
   }
 
-  /** 是不是落库可用（面板/日志用）。 */
-  get availableNow(): boolean {
-    return this.available
+  stage(peer = this.peerId) {
+    return this.read(peer).stage
   }
 
-  /** 服务键，供日志与诊断核对。 */
-  get serviceKey(): string {
-    return RELATIONSHIP_SERVICE_KEY
+  snapshot(peer = this.peerId) {
+    const row = this.read(peer)
+    return Object.freeze({ ...row, stageLabel: STAGE_ZH[row.stage] })
   }
+
+  /** 普通对话和主动开场传入本轮角色。临时提示不进入人格前缀或会话历史。 */
+  context(personaId: string) {
+    if (!this.deps.settings.enable || !personaId) return ''
+    try {
+      return relationshipContext(this.fetch(this.peerFor(personaId), this.now()))
+    } catch (error) {
+      this.deps.log.warn('本轮未能读取相处分寸：%s', String(error))
+      return ''
+    }
+  }
+
+  /** 发起与送达都复查。只看熟悉程度、冷却和额度，不把阶段当作权限。 */
+  checkProactive(now = this.now(), personaId = this.deps.activePersona?.()) {
+    const { enable, cooldownMinutes, proactiveDailyCap } = this.deps.settings
+    if (!enable) return { ok: false, reason: '已关闭' }
+    try {
+      const peer = this.peerFor(personaId)
+      if (this.fetch(peer, now).familiarity < STAGE_GATES[0].familiarity) {
+        return { ok: false, reason: '还不熟' }
+      }
+      const daily = this.readDaily(peer, utcDayOf(now))
+      // 额度在 UTC 换日时重置，冷却按实际间隔计算（配置上限为一天）。
+      const lastSpoke = daily.lastSpokeAt || this.readDaily(peer, utcDayOf(now - DAY_MS)).lastSpokeAt
+      if (lastSpoke > 0 && now - lastSpoke < cooldownMinutes * 60_000) {
+        return { ok: false, reason: '冷却中' }
+      }
+      if (daily.proactiveUsed >= proactiveDailyCap) return { ok: false, reason: '今日额度用完' }
+      return { ok: true, reason: 'ok' }
+    } catch (error) {
+      this.deps.log.warn('未能核实主动额度：%s', String(error))
+      return { ok: false, reason: '额度不可用' }
+    }
+  }
+
+  /** 兼容先预留再确认的调用方。桌面仅在送达后调用 recordProactive。 */
+  mayProactive(now = this.now()) {
+    const check = this.checkProactive(now)
+    if (!check.ok) return check
+    const daily = this.readDaily(this.peerId, utcDayOf(now))
+    this.writeDaily({ ...daily, proactiveUsed: daily.proactiveUsed + 1, lastSpokeAt: now, updatedAt: now })
+    return { ...check, reserved: true, used: daily.proactiveUsed + 1, cap: this.deps.settings.proactiveDailyCap }
+  }
+
+  recordProactive(now = this.now(), personaId = this.deps.activePersona?.()) {
+    if (!this.deps.settings.enable) return
+    const daily = this.readDaily(this.peerFor(personaId), utcDayOf(now))
+    if (daily.lastProactiveAt >= now) return
+    this.writeDaily({
+      ...daily,
+      proactiveUsed: daily.proactiveUsed + 1,
+      lastProactiveAt: now,
+      lastSpokeAt: Math.max(daily.lastSpokeAt, now),
+      updatedAt: Math.max(daily.updatedAt, now),
+    })
+  }
+
+  confirmProactive(_messageId: string, now = this.now()) {
+    const daily = this.readDaily(this.peerId, utcDayOf(now))
+    if (this.deps.settings.enable) this.writeDaily({ ...daily, lastProactiveAt: now, updatedAt: now })
+    return { ok: true, used: daily.proactiveUsed }
+  }
+
+  releaseProactive(reason: string, now = this.now()) {
+    const daily = this.readDaily(this.peerId, utcDayOf(now))
+    const used = Math.max(0, daily.proactiveUsed - 1)
+    if (this.deps.settings.enable) this.writeDaily({ ...daily, proactiveUsed: used, updatedAt: now })
+    this.deps.log.info('释放一次主动额度（%s）：今日已用 %d', reason, used)
+    return { ok: true, used }
+  }
+
+  silence(now = this.now()) {
+    const { lastSpokeAt } = this.readDaily(this.peerId, utcDayOf(now))
+    return lastSpokeAt === 0 ? Infinity : now - lastSpokeAt
+  }
+
+  get availableNow() { return this.db !== undefined }
+  get serviceKey() { return RELATIONSHIP_SERVICE_KEY }
 }

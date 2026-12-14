@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { apply as firstMeet } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-first-meet/lib/index.js';
 import { apply as lexicon } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-lexicon/lib/index.js';
 import { boundaryUnit, pack, relationUnit } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-persona-assemble/lib/sections.js';
+import { RelationshipService, DEFAULT_CONFIG } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-relationship/lib/index.js';
 import { watchDesktopTurns } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-dialogue/lib/desktop_turn.js';
 
 function host(directory) {
@@ -30,6 +31,7 @@ function host(directory) {
         effect: fn => { const dispose = fn(); if (typeof dispose === 'function') cleanups.push(dispose); },
         on: (type, callback) => { listeners.set(type, callback); },
     };
+    services.set('ondra-relationship', new RelationshipService({ log, settings: DEFAULT_CONFIG, activePersona: () => persona }));
     firstMeet(ctx, {});
     lexicon(ctx, {});
     watchDesktopTurns(ctx, log);
@@ -63,13 +65,20 @@ test('desktop completion belongs to the role at admission and stays idempotent a
     const first = 'A';
     const second = 'B';
     const text = '两个角色收到相同的样本文字。';
-    assert.match(runtime.begin(first, 1, 'same-id', text), /不许先要名字/);
+    const prompt = runtime.begin(first, 1, 'same-id', text);
+    assert.match(prompt, /不许先要名字/);
+    assert.match(prompt, /相处分寸/);
     runtime.switchTo('second-role');
     assert.match(runtime.begin(second, 1, 'same-id', text), /不许先要名字/);
     runtime.finish(second, 1, 'aborted');
     assert.equal(runtime.get('ondra-lexicon').stats().samples, 0);
     assert.equal(runtime.get('ondra-first-meet').snapshot().position, 0);
     runtime.finish(first, 1);
+    const relationship = runtime.get('ondra-relationship');
+    assert.equal(relationship.read().interactions, 0);
+    assert.equal(relationship.read('owner:first-role').interactions, 1);
+    runtime.finish(first, 1);
+    assert.equal(relationship.read('owner:first-role').interactions, 1);
     assert.equal(runtime.get('ondra-first-meet').snapshot().position, 0);
     assert.equal(runtime.get('ondra-lexicon').forPersona('first-role').stats().samples, 1);
     runtime.begin(second, 2, 'retry-id', text);
