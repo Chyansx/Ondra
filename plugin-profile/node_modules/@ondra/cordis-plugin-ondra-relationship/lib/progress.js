@@ -46,16 +46,16 @@ export function advance(row, daily, at, rate, repliedToShare) {
  */
 export function relationshipContext(d) {
     const signals = [
-        d.familiarity >= 0.55 ? '对平时交流的习惯已有不少了解'
-            : d.familiarity >= 0.15 ? '对日常话题逐渐熟悉' : '',
-        d.affection >= 0.65 ? '很挂念对方的近况'
-            : d.affection >= 0.25 ? '更在意对方的近况' : '',
+        d.familiarity >= 0.55 ? '熟悉彼此的日常，聊到有记录的旧事时可以直接接着聊'
+            : d.familiarity >= 0.15 ? '对日常话题逐渐熟悉，可以接住上回没聊完的部分' : '',
+        d.affection >= 0.65 ? '很挂念对方的近况，合适时可以关心先前那件事的后续'
+            : d.affection >= 0.25 ? '更在意对方的近况，留心对方随口提过的小事' : '',
         d.trust >= 0.7 ? '交流时很安心，愿意分享顾虑和不同看法'
             : d.trust >= 0.25 ? '表达自己看法时更自在' : '',
-        d.intimacy >= 0.4 ? '愿意分享更私人的感受'
+        d.intimacy >= 0.4 ? '愿意分享更私人的感受，聊到多深看对方的意愿'
             : d.intimacy >= 0.15 ? '开始愿意分享自己的感受' : '',
     ].filter(Boolean);
     return signals.length
-        ? '【相处分寸】近期互动带来的感受：' + signals.join('，') + '。'
-        : '【相处分寸】本地互动记录尚少，原有关系和经历沿用角色设定。';
+        ? '【相处分寸】近期互动带来的感受，按角色设定取舍。' + signals.join('。') + '。'
+        : '【相处分寸】本地互动记录尚少，原有关系和经历沿用角色设定。没约定亲疏时，从眼前的事聊起，看彼此的回应。';
 }

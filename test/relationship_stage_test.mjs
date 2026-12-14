@@ -167,6 +167,8 @@ test('有效来回有基础进展，刷屏和久别都不能跳阶，各阶段�
 test('每个维度只补充自身的感受，不决定身份或要求特定的说话方式', async () => {
   const { relationshipContext } = await import('../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-relationship/lib/progress.js')
   const absent = { familiarity: 0, affection: 0, trust: 0, intimacy: 0 }
+  const fresh = relationshipContext(absent)
+  assert.match(fresh, /沿用角色设定.*没约定亲疏时/)
   const contexts = new Set()
   for (const key of Object.keys(absent)) {
     for (const score of [0.31, 0.95]) {
@@ -176,6 +178,12 @@ test('每个维度只补充自身的感受，不决定身份或要求特定的�
     }
   }
   assert.equal(contexts.size, 8)
+  const familiar = relationshipContext({ ...absent, familiarity: 0.9 })
+  const caring = relationshipContext({ ...absent, affection: 0.9 })
+  assert.match(familiar, /有记录的旧事/)
+  assert.doesNotMatch(familiar, /挂念|分享顾虑|私人的感受/)
+  assert.match(caring, /关心.*后续/)
+  assert.doesNotMatch(caring, /熟悉彼此|分享顾虑|私人的感受/)
 })
 
 test('同一阶段和同样的聊天次数也能有不同的相处分寸，单一高信任不能升阶', t => {
