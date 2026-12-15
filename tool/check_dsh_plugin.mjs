@@ -487,6 +487,46 @@ export function validatePlugin(rootDir, options = {}) {
     }
     assert(badTags.length === 0, `dsh 相关 tag 命名合规（只允许 ${allowedTag}）`, `不合规 dsh tag：${badTags.join(', ')}`);
 
+    // 11) 市场索引：格式 1，条目名/版本/来源/元数据与包一致。
+    const marketPath = join(pluginDir, 'market', 'index.json');
+    let market = null;
+    try {
+        market = JSON.parse(readText(marketPath) ?? '');
+    } catch (err) {
+        fails.push(`市场索引不可解析：${err?.message ?? err}`);
+    }
+    if (market) {
+        assert(market.format === 1, '市场索引 format=1', `市场索引 format=${JSON.stringify(market.format)}`);
+        assert(market.title && typeof market.title === 'object', '市场索引含 title', '市场索引缺 title');
+        assert(market.metadata && typeof market.metadata === 'object', '市场索引含 metadata', '市场索引缺 metadata');
+        const entries = Array.isArray(market.plugins) ? market.plugins : [];
+        assert(entries.length === 1 && entries[0].name === EXPECTED_NAME, '市场索引仅含 dsh-ondra 条目', `市场索引 plugins=${JSON.stringify(entries.map((item) => item?.name))}`);
+        const entry = entries.find((item) => item.name === EXPECTED_NAME);
+        if (entry) {
+            const versions = Array.isArray(entry.versions) ? entry.versions : [];
+            assert(versions.length > 0 && versions[0].version === version, `市场索引默认版本=${version}（与 pubspec 一致）`, `市场索引默认版本=${JSON.stringify(versions[0]?.version)}，应为 ${version}`);
+            const source = versions[0]?.source;
+            assert(
+                source && (source.type === 'git' || source.type === 'npm'),
+                '市场索引 source.type 为 git/npm',
+                `市场索引 source=${JSON.stringify(source)}`,
+            );
+            if (source?.type === 'git') {
+                assert(/^[0-9a-f]{40}$/.test(source.commit ?? ''), '市场索引 git source 含 40 位 commit SHA', `市场索引 commit=${JSON.stringify(source.commit)}`);
+                assert(source.url === 'https://github.com/ntars/Ondra' && source.path === 'dsh-plugin', '市场索引 git source 指向 Ondra/dsh-plugin', `市场索引 source=${JSON.stringify(source)}`);
+            }
+            assert(Number.isInteger(versions[0]?.publishTimestamp) && versions[0].publishTimestamp > 0, '市场索引含正整数 publishTimestamp', `市场索引 publishTimestamp=${JSON.stringify(versions[0]?.publishTimestamp)}`);
+            const meta = entry.metadata ?? {};
+            assert(meta.category && market.metadata?.categories?.[meta.category], '市场索引 category 已声明', `市场索引 category=${JSON.stringify(meta.category)}`);
+            for (const label of Array.isArray(meta.labels) ? meta.labels : []) {
+                assert(Boolean(market.metadata?.labels?.[label]), `市场索引 label ${label} 已声明`, `市场索引 label 未声明：${label}`);
+            }
+            for (const key of Object.keys(meta.sortKeys ?? {})) {
+                assert(Boolean(market.metadata?.sortKeys?.[key]), `市场索引 sortKey ${key} 已声明`, `市场索引 sortKey 未声明：${key}`);
+            }
+        }
+    }
+
     return {
         ok: fails.length === 0,
         oks,

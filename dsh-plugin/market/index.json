@@ -1,0 +1,95 @@
+{
+  "format": 1,
+  "title": {
+    "en": "Ondra Plugin Index",
+    "zh": "空谷插件索引"
+  },
+  "description": {
+    "en": "Core Ondra plugins for DeepSeek Harness.",
+    "zh": "空谷的 DeepSeek Harness 插件索引。"
+  },
+  "metadata": {
+    "categories": {
+      "core": {
+        "title": {
+          "en": "Core",
+          "zh": "核心对话"
+        }
+      }
+    },
+    "labels": {
+      "persona": {
+        "title": {
+          "en": "Persona",
+          "zh": "人格"
+        }
+      },
+      "memory": {
+        "title": {
+          "en": "Memory",
+          "zh": "记忆"
+        }
+      }
+    },
+    "sortKeys": {
+      "updated": {
+        "title": {
+          "en": "Updated",
+          "zh": "更新时间"
+        },
+        "order": "desc"
+      }
+    }
+  },
+  "plugins": [
+    {
+      "name": "dsh-ondra",
+      "title": {
+        "en": "Ondra Core (dsh-ondra)",
+        "zh": "空谷核心（dsh-ondra）"
+      },
+      "description": {
+        "en": "Ondra persona voice and minimal local memory for DeepSeek Harness native chat. Core dialogue only, official cordis dependency.",
+        "zh": "为空谷注入人格语气与最小本地记忆的 DeepSeek Harness 原生聊天插件；只做核心对话，仅依赖官方 cordis。"
+      },
+      "author": "ntars",
+      "homepage": "https://github.com/ntars/Ondra/tree/main/dsh-plugin",
+      "repository": {
+        "url": "https://github.com/ntars/Ondra",
+        "directory": "dsh-plugin"
+      },
+      "metadata": {
+        "category": "core",
+        "keywords": [
+          "deepseek-harness",
+          "dsh",
+          "ondra",
+          "persona",
+          "memory"
+        ],
+        "labels": [
+          "persona",
+          "memory"
+        ],
+        "sortKeys": {
+          "updated": 1797341677
+        }
+      },
+      "versions": [
+        {
+          "version": "1.0.6",
+          "publishTimestamp": 1797341677,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/ntars/Ondra",
+            "commit": "98d27e2a967ea0b574aa82d2f89499b797c08a91",
+            "path": "dsh-plugin"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.5 <0.3.0"
+          }
+        }
+      ]
+    }
+  ]
+}

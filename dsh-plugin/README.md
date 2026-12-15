@@ -13,6 +13,9 @@ dsh plugin --profile "${DSH_PROFILE:-desktop}" add ./dsh-plugin
 # 或使用安装脚本（等价，找不到 dsh 时会给出随包 node + app.asar CLI 提示）
 sh dsh-plugin/install.sh --profile desktop
 
+# 市场索引源（官方 dsh「插件 → 发现 → 添加索引源」）
+# https://raw.githubusercontent.com/ntars/Ondra/main/dsh-plugin/market/index.json
+
 # 门禁（结构 + 负向探针 + 运行时冒烟）
 node tool/check_dsh_plugin.mjs
 ```
@@ -45,8 +48,9 @@ node tool/check_dsh_plugin.mjs
   text: fn, interpolate: false })`，每次返回最多 `maxFacts` 条 `active` 记忆的文本块。
 - **卸载清理**：`systemPrompt` 的 section/context 注册与 `ctx.provide` 都包在 `ctx.effect`
   里，插件卸载时自动撤回。
-- **fail-closed**：宿主没有 `systemPrompt` 服务（或缺少 `section`/`context`）时不抛致命错，
-  只 `logger.warn` 并把状态标成 `disabled: true`。
+- **fail-closed**：导出 `inject = ['systemPrompt']`，Cordis 会等宿主服务就绪再执行 `apply`，
+  服务缺席时只保持 pending、不抛致命错；直接调用 `apply` 且服务缺少 `section`/`context` 时
+  记录 `logger.warn` 并把状态标成 `disabled: true`。
 
 ## 可编程服务
 
