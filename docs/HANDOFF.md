@@ -1,3 +1,20 @@
+## 收尾状态（2026-12-15 · 1.0.5）
+
+| 项 | 结果 |
+|---|---|
+| `flutter test` | **901 通过 / 20 跳过** |
+| `flutter analyze` | **0 error**（10 条既有 info/warning，CI 不按 info 判红） |
+| 全量门禁 | **146 道**（124 `.mjs` + 21 `.py` + 1 `.sh`），0 失败 |
+| 插件类型自检 | 通过（真实 cordis 类型定义） |
+| 随包内核真实 mount | 98 个插件，无 pending / 无 schema 缺席 / 无禁用行 |
+
+本轮补的是「装了却没生效」那类缺陷：
+- `lib/main.dart` 把 `chatClient.restoreHistory` 从 `runtime.start` 里拆出独立启动步，离线也能先还原历史。
+- 清掉 `runtime/macos-arm64/profile` 里快照与 patch 都不引用的 `ondra-emotion-stage` 残留，`check_seed_manifest.mjs` 增加运行时 ↔ 快照双向核对。
+- 给 23 个原本只有实体、没有专属门禁的插件逐包补最小探针，另有反证门禁证明探针能判红。
+- `organ-gate` / `organ-host` / `install-doctor` / `vision` / `asr` 五处裸 `schema.register()` 改为 `ctx.effect`，卸载时释放段键。
+
+明确边界：QQ/企微/飞书/钉钉/微信真实凭据、真 GGUF、真桌面控制、真反代/证书/hosts/GPL 子进程运行态仍需真机或用户提供凭据；本轮只验证协议与源码路径。
 
 ## 收尾状态（2026-12-08 复盘）
 

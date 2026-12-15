@@ -4,6 +4,24 @@
 
 每个版本的小节会被 `tool/release_notes.mjs` 抽出来，**原文**作为 GitHub Release 的正文（不再用 `--generate-notes` 的提交对比链接）。所以这里写的就是用户会读到的那段话。
 
+## 1.0.5（2026-12-15）
+
+- 启动还原：`chatClient.restoreHistory` 从 `runtime.start` 里拆成独立启动步，排在内核连接之前；
+  内核连不上时历史仍先从磁盘还原，`check_chat_history.mjs` 26 项全绿。
+- 装配一致性：清掉运行时目录里快照与 patch 都不引用的 `ondra-emotion-stage` 残留，装配从
+  99 包回到快照真值 98 包；`check_seed_manifest.mjs` 新增「运行时装配 ↔ 仓库快照」双向核对，
+  本机残留或漏装都会判红（CI 未装配时如实跳过）。
+- 插件盲区：给 23 个「有实体、无专属门禁」的插件逐包补最小探针，验包实体、可导入、导出名、
+  `apply`、注册动作、服务键与配置校验器；另有一道反证门禁，故意塞入不注册的假插件证明探针能判红。
+- 配置段生命周期：`organ-gate`、`organ-host`、`install-doctor`、`vision`、`asr` 五处裸
+  `schema.register()` 全改为 `ctx.effect` 包裹，卸载时释放段键，避免热重载撞「已登记」；
+  新门禁扫描 651 个 JS，保证不再出现裸注册。
+- 口径统一：README 的版本、下载链接、测试与门禁数字对齐当前真源——`flutter test`
+  901 通过 / 20 跳过，门禁 146 道（124 JS + 21 Python + 1 shell）全绿；1.0.4 小节保留当时的
+  实测数字作为历史记录。
+- 回归：146 道门禁、插件类型自检与 901 项 Flutter 测试全部通过；`flutter analyze` 0 error；
+  QQ 真机连接仍需填入 `APP_ID` / `APP_SECRET` / `TOKEN` 后复测。
+
 ## 1.0.4（2026-12-13）
 
 - 插件装配：只为 apply 期缺了就会静默坏掉的 `ondra-config-schema` 补硬依赖边，

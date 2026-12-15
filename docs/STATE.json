@@ -4,6 +4,8 @@
   "status": "IN_PROGRESS",
   "gate": "green",
   "evidence": [
+    "2026-12-15：146 道门禁（124 JS + 21 Python + 1 shell）全绿，flutter test 901 通过 / 20 跳过，flutter analyze 0 error",
+    "2026-12-15：chatClient.restoreHistory 独立成启动步；运行时装配与快照双向核对；23 个插件盲区探针 + 反证；五处 schema.register 改 effect 包裹",
     "tool/check_approval_hash.py 通过（8 项断言）",
     "tool/check_archive_state.py 通过（28 项断言）",
     "tool/check_atomic_writes.py 通过（17 文件全部走临时+rename）",

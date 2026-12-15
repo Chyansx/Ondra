@@ -160,9 +160,12 @@ Future<void> main() async {
       // 的插件不会被包里的旧快照盖掉（见 lib/app/runtime_seed.dart）。
       StartupStep('seedRuntimeProfile', () async => seedRuntimeProfile()),
       StartupStep('pluginsClient.load', pluginsClient.load),
-      // 离线也能先展示当前角色的历史。归属无法确定时不启动共享会话。
+      // 离线也能先展示当前角色的历史：这一步只读磁盘上的 JSONL，不依赖内核。
+      // 独立成步而不是塞进 runtime.start，是为了让「历史已还原」与「内核已连接」
+      // 两件事在启动台账里分开；内核连不上时历史照样在屏上。
+      StartupStep('chatClient.restoreHistory', restorePersonaChat),
+      // 归属无法确定时不启动共享会话。
       StartupStep('runtime.start', () async {
-        await restorePersonaChat();
         // P1 后模型来源由 profile 里的 magpie 插件决定，Dart 侧只负责接上传输层。
         // 与旧的启动绑定一样放在首帧之后，8 秒超时不挡界面。
         chatClient.useTransport(transport);

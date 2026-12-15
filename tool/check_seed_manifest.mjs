@@ -67,6 +67,38 @@ if (existsSync(patchPath)) {
     ok.push(`铺了但未在配置里引用（${unreferenced.length} 个，允许）：${unreferenced.join(' / ') || '无'}`);
 }
 
+// ── 运行时装配目录反向核对（本机存在随包 profile 时） ─────────────────────
+// CI 不装配随包运行时，目录不存在就如实 SKIP；本地有 runtime/ 时必须与仓库
+// 快照双向一致。实测抓到过 runtime 里残留 `cordis-plugin-ondra-emotion-stage`：
+// 快照与 patch 都不引用它，干净安装不会铺，留在本地只会让「装了 99 个」的
+// 读数骗人。
+const RUNTIME_PROFILE = join(ROOT, 'runtime', 'macos-arm64', 'profile');
+const RUNTIME_PKG_DIR = join(RUNTIME_PROFILE, 'node_modules', '@ondra');
+if (existsSync(RUNTIME_PKG_DIR)) {
+    const runtime = readdirSync(RUNTIME_PKG_DIR, { withFileTypes: true })
+        .filter(entry => entry.isDirectory())
+        .map(entry => entry.name)
+        .sort();
+    const extra = runtime.filter(name => !order.includes(name));
+    const absent = order.filter(name => !runtime.includes(name));
+    check(extra.length === 0, `运行时装配没有快照外的残留（${runtime.length} 包）`,
+        `运行时有、快照没有：${extra.join(' / ')}`);
+    check(absent.length === 0, '快照里的包都在运行时装配里',
+        `快照有、运行时没有：${absent.join(' / ')}`);
+
+    const runtimePatch = join(RUNTIME_PROFILE, 'cordis.patch.yml');
+    if (existsSync(runtimePatch)) {
+        const referenced = new Set([...readFileSync(runtimePatch, 'utf8')
+            .matchAll(/name:\s*'(@ondra\/[a-z0-9-]+)'/g)]
+            .map(m => m[1].split('/').pop()));
+        const unseeded = [...referenced].filter(name => !order.includes(name));
+        check(unseeded.length === 0, `运行时配置引用的 ${referenced.size} 个包都在仓库快照里`,
+            `运行时配置引用了但快照没有：${unseeded.join(' / ')}`);
+    }
+} else {
+    ok.push('运行时装配目录不存在（CI 未装配随包运行时），跳过双向核对');
+}
+
 if (fail.length > 0) {
     console.error(`FAIL 种子清单门禁：${fail.length} 项不合规 / ${ok.length} 项通过`);
     for (const line of fail)

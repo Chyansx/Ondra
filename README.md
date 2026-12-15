@@ -11,11 +11,11 @@
 这份价值对留守儿童、空巢老人等孤独人群尤为直接：一个随相处越来越懂自己的陪伴者，数据却始终留在家里。这正是空谷对孤独经济、陪伴经济与银发经济给出的答案。
 
 ![Status](https://img.shields.io/badge/status-stable-2ea44f?style=flat-square)
-[![Version](https://img.shields.io/badge/version-1.0.4-8957e5.svg?style=flat-square)](#)
+[![Version](https://img.shields.io/badge/version-1.0.5-8957e5.svg?style=flat-square)](#)
 [![GitHub license](https://img.shields.io/github/license/ntars/Ondra?style=flat-square)](./LICENSE)
 [![Flutter](https://img.shields.io/badge/Flutter-desktop-02569B.svg?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev/)
 [![Local](https://img.shields.io/badge/data-local--only-2ea44f.svg?style=flat-square)](#)
-[![Tests](https://img.shields.io/badge/tests-814%20pass%20%2F%204%20skip-2ea44f.svg?style=flat-square)](#)
+[![Tests](https://img.shields.io/badge/tests-901%20pass%20%2F%2020%20skip-2ea44f.svg?style=flat-square)](#)
 
 ---
 
@@ -31,7 +31,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 版本 | 1.0.4（tag `1.0.4`） |
+| 版本 | 1.0.5（tag `1.0.5`） |
 | 状态 | 已发布正式版；安装说明以本文「直接下载」与 Release 页面为准 |
 | 平台 | macOS（`.dmg` / `.zip`）· Windows（安装包 / `.zip`，自带运行时）· Android（`.apk`）· Web（可构建，受浏览器子进程限制） |
 | 仓库 | <https://github.com/ntars/Ondra> |
@@ -244,7 +244,7 @@ chat 链路上游 `deepseek-official` 与 `magpie` 两条路由由装配层声�
 | 插件源码 | TypeScript | 随 `~/.ondra/dsh/profiles/ondra` |
 | 本地存储 | SQLite（经 `/usr/bin/sqlite3 -json` 读取） | 不引入原生包 |
 | 模型网关 | magpie（OpenAI 兼容） | `127.0.0.1:3425` |
-| 测试 | `flutter test` | 814 通过 / 4 跳过 |
+| 测试 | `flutter test` | 901 通过 / 20 跳过 |
 
 完整第三方披露（含字体与图标）见 [THIRD-PARTY.md](THIRD-PARTY.md)。
 
@@ -271,7 +271,7 @@ flutter run -d macos
 
 ### 8.2.1 安卓端的现状（如实）
 
-安卓版随 `1.0.4` 正式版提供 APK。运行时走 jniLibs 路线：node 二进制
+安卓版随 `1.0.5` 正式版提供 APK。运行时走 jniLibs 路线：node 二进制
 （Termux 编译的 bionic ELF）以 `libnode.so` 放进 jniLibs；安卓 10+ 只禁
 数据目录的 exec，nativeLibraryDir 允许执行。node 的动态依赖同源同包，
 dsh 依赖闭包打进 assets，首次启动解压到应用私有目录，MANIFEST 按构建号幂等。
@@ -302,7 +302,7 @@ llama 本地模型、开机自启（安卓没有系统级 API）。
 
 ### 8.3 直接下载
 
-三端安装包在 [Releases](https://github.com/ntars/Ondra/releases/tag/1.0.4) 的 `1.0.4` 资产中，附 `SHA256SUMS.txt`：
+三端安装包在 [Releases](https://github.com/ntars/Ondra/releases/tag/1.0.5) 的 `1.0.5` 资产中，附 `SHA256SUMS.txt`：
 
 | 平台 | 资产 | 说明 |
 |---|---|---|
@@ -493,7 +493,7 @@ Ondra/
 ├── assets/                       品牌、人设、图标
 ├── docs/                         design-notes.md、platforms.md
 ├── tool/                         dev.sh、icons.sh、typecheck_plugins.sh
-└── test/                         814 pass / 4 skip（`flutter test`）
+└── test/                         901 pass / 20 skip（`flutter test`）
 ```
 
 ---
@@ -504,10 +504,10 @@ Ondra/
 
 | 项 | 结果 | 条件 |
 |---|---|---|
-| 门禁与回归 | 七道门禁 exit 0 | 见 `docs/HANDOFF.md` |
+| 门禁与回归 | 146 道门禁（124 JS + 21 Python + 1 shell）全绿 | 见 `docs/HANDOFF.md` |
 | 备份去重 | 第二份快照新增 0 字节 | 32 个文件 / 437 KB，内容全同 |
 | 记忆导入去重 | 原样导回两次均 0 新增、10 条跳过 | 10 条记忆 / 55 条原文 |
-| 测试 | 814 通过 / 4 跳过 | `flutter test --reporter expanded` |
+| 测试 | 901 通过 / 20 跳过 | `flutter test` |
 
 未实测项：帧率、内存占用、冷启动耗时。这些数字未做基准测试前不写入文档。
 
@@ -531,7 +531,7 @@ Ondra/
 | macOS | 正式版提供 `.dmg` / `.zip` | 关闭沙箱；无标题栏；960×600 |
 | Windows | 正式版提供安装包 / `.zip` | 自带运行时；原生窗口入口仍为生成的 Flutter 壳 |
 | Android | 正式版提供 `.apk` | 三栏在窄屏退化为抽屉，非主力形态 |
-| Linux / iOS / 鸿蒙 | 工程已生成 | 未随 `1.0.4` 发布安装包；窄屏端非目标形态 |
+| Linux / iOS / 鸿蒙 | 工程已生成 | 未随 `1.0.5` 发布安装包；窄屏端非目标形态 |
 | Web | 可构建 | 界面完整，受浏览器限制无法起子进程 |
 
 运行环境：Flutter 3.50.0 stable / Dart 3.14.0；内核需要 Node.js 18+。字体缺失时自动降级到苹方 / 冬青黑 / 微软雅黑 / 思源黑。
