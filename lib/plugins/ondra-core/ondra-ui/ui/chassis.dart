@@ -215,11 +215,11 @@ class _WideBody extends StatelessWidget {
         // 侧栏折叠键：**只这一颗**，浮在最上层随侧栏滑动。
         // 展开时贴在侧栏右缘内 8（200 - 8 - 32 = 160），收起时落到 96——
         // 两个位置都是参考应用的 `left-[160px]` / `left-[96px]`，top 也是它的 15。
-        // 200ms ease-out 与它的 `transition-[left] duration-200` 同一时长：
-        // 侧栏宽度瞬变、按钮滑过去，所以开合看起来是一次滑动。
+        // 与侧栏宽度共用 OndraMotion.panel：侧栏宽度和这颗按钮的位置
+        // 必须在同一条时间线上，否则开合会看成「两块东西各动各的」。
         AnimatedPositioned(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
+          duration: OndraMotion.durationOf(context, OndraMotion.panel),
+          curve: OndraMotion.curveOf(context, OndraMotion.expo),
           left: st.sidebarOpen ? OndraSideRail.width - 8 - 32 : 96,
           top: 15,
           child: OndraRailToggle(onTap: st.toggleSidebar, color: s.ink80),
@@ -303,6 +303,9 @@ class _RailTrackState extends State<_RailTrack>
   late double _to;
   late double _width;
 
+  /// 系统开了减少动态效果时，右栏开合直接落位。
+  bool _motionDisabled = false;
+
   double get _target => widget.focus
       ? widget.paperWidth
       : (widget.open ? OndraStatusRail.width : 0.0);
@@ -321,6 +324,17 @@ class _RailTrackState extends State<_RailTrack>
     )..addListener(_tick);
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _motionDisabled = OndraMotion.disabled(context);
+    _controller.duration = OndraMotion.durationOf(context, OndraMotion.panel);
+    if (_motionDisabled && _controller.isAnimating) {
+      _controller.stop();
+      _width = _to;
+    }
+  }
+
   void _tick() {
     final t = OndraMotion.decel.transform(_controller.value);
     final w = _from + (_to - _from) * t;
@@ -334,6 +348,14 @@ class _RailTrackState extends State<_RailTrack>
     final target = _target;
     final modeChanged =
         oldWidget.focus != widget.focus || oldWidget.open != widget.open;
+
+    if (_motionDisabled) {
+      _controller.stop();
+      _from = target;
+      _to = target;
+      _width = target;
+      return;
+    }
 
     if (!modeChanged) {
       // 状态没变，但上层重建了（切页、改设置、主题切换都会走到这里）。

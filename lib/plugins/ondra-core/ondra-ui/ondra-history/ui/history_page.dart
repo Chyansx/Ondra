@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart' hide Text;
 import '../../../../../design/text_i18n.dart';
 
 import '../../../../../design/glyph.dart';
+import '../../../../../design/motion.dart';
 import '../../../../../design/page_frame.dart';
 import '../../../../../design/primitives.dart';
 import '../../../../../design/skin.dart';
@@ -21,7 +22,7 @@ class HistoryPage extends StatelessWidget {
       PageRouteBuilder<void>(
         opaque: false,
         barrierColor: Colors.black.withValues(alpha: 0.32),
-        transitionDuration: const Duration(milliseconds: 160),
+        transitionDuration: OndraMotion.durationOf(context, OndraMotion.snap),
         pageBuilder: (_, _, _) => const _HistoryOverlay(),
         transitionsBuilder: (_, animation, _, child) =>
             FadeTransition(opacity: animation, child: child),
@@ -220,7 +221,7 @@ class _HistoryListState extends State<_HistoryList> {
       PageRouteBuilder<void>(
         opaque: false,
         barrierColor: Colors.black.withValues(alpha: 0.32),
-        transitionDuration: const Duration(milliseconds: 160),
+        transitionDuration: OndraMotion.durationOf(context, OndraMotion.snap),
         pageBuilder: (_, _, _) =>
             _SessionDetailOverlay(title: item.title, entries: entries),
         transitionsBuilder: (_, animation, _, child) =>

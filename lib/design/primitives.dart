@@ -86,8 +86,8 @@ class OndraSwitch extends StatelessWidget {
             child: Opacity(
               opacity: enabled ? 1 : 0.45,
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                curve: Curves.easeOut,
+                duration: OndraMotion.durationOf(context, OndraMotion.snap),
+                curve: OndraMotion.curveOf(context, OndraMotion.expo),
                 width: 36,
                 height: 16,
                 decoration: BoxDecoration(
@@ -97,8 +97,8 @@ class OndraSwitch extends StatelessWidget {
                 child: Stack(
                   children: [
                     AnimatedPositioned(
-                      duration: const Duration(milliseconds: 160),
-                      curve: Curves.easeOut,
+                      duration: OndraMotion.durationOf(context, OndraMotion.snap),
+                      curve: OndraMotion.curveOf(context, OndraMotion.expo),
                       left: value ? 13.5 : 1.5,
                       top: 1.5,
                       child: Container(
@@ -337,8 +337,8 @@ class OndraSegmented extends StatelessWidget {
             alignment: n == 1
                 ? Alignment.center
                 : Alignment(-1 + 2 * index / (n - 1), 0),
-            duration: OndraMotion.snap,
-            curve: OndraMotion.expo,
+            duration: OndraMotion.durationOf(context, OndraMotion.snap),
+            curve: OndraMotion.curveOf(context, OndraMotion.expo),
             child: Container(
               width: cellWidth,
               height: height - 4,
@@ -386,8 +386,8 @@ class OndraSegmented extends StatelessWidget {
                     height: height - 4,
                     child: Center(
                       child: AnimatedDefaultTextStyle(
-                        duration: OndraMotion.snap,
-                        curve: OndraMotion.expo,
+                        duration: OndraMotion.durationOf(context, OndraMotion.snap),
+                        curve: OndraMotion.curveOf(context, OndraMotion.expo),
                         style: ondraText(
                           13,
                           weight: i == index
@@ -438,8 +438,8 @@ class OndraPillButton extends StatelessWidget {
       onTap: onTap,
       radius: height / 2,
       child: AnimatedContainer(
-        duration: OndraMotion.snap,
-        curve: OndraMotion.expo,
+        duration: OndraMotion.durationOf(context, OndraMotion.snap),
+        curve: OndraMotion.curveOf(context, OndraMotion.expo),
         width: width,
         height: height,
         alignment: Alignment.center,
@@ -547,8 +547,8 @@ class OndraTag extends StatelessWidget {
       // 把自己撑到父级最大宽度，放进 Wrap / Row 就会被拉成整行宽（标签「全部」
       // 占满整行就是这个原因）。改用上下等距内距达成垂直居中，宽度自适应文字。
       child: AnimatedContainer(
-        duration: OndraMotion.snap,
-        curve: OndraMotion.expo,
+        duration: OndraMotion.durationOf(context, OndraMotion.snap),
+        curve: OndraMotion.curveOf(context, OndraMotion.expo),
         constraints: const BoxConstraints(minHeight: 44),
         padding: const EdgeInsets.symmetric(
           horizontal: OndraSpace.x3,

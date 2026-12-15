@@ -3,6 +3,7 @@ import '../../../../design/text_i18n.dart';
 
 import '../../../../app/version.dart';
 import '../../../../design/brand.dart';
+import '../../../../design/entrance.dart';
 import '../../../../design/native_glass.dart';
 import '../../../../design/skin.dart';
 import '../../../../design/tokens.dart';
@@ -41,9 +42,12 @@ class BootScreen extends StatelessWidget {
     return ColoredBox(
       color: background,
       child: Center(
-        child: failed
-            ? _BootFailure(message: message ?? '启动时遇到未知错误')
-            : const _BootMark(),
+        child: OndraEntrance(
+          rise: 6,
+          child: failed
+              ? _BootFailure(message: message ?? '启动时遇到未知错误')
+              : const _BootMark(),
+        ),
       ),
     );
   }

@@ -1783,8 +1783,8 @@ class _ThemePicker extends StatelessWidget {
           // 两个方块同时存在，读起来像闪了一下。参考实现用的是共享元素滑片
           // （`layoutId`），这里用 120ms 的位移复刻：一个白块从 A 滑到 B。
           AnimatedPositioned(
-            duration: OndraMotion.snap,
-            curve: OndraMotion.expo,
+            duration: OndraMotion.durationOf(context, OndraMotion.snap),
+            curve: OndraMotion.curveOf(context, OndraMotion.expo),
             left: offsets[index],
             top: 0,
             width: widths[index],
@@ -2387,7 +2387,7 @@ class _AvatarEditorState extends State<_AvatarEditor> {
                     // 常驻一个相机角标会让默认头像看起来「坏了一块」。
                     AnimatedOpacity(
                       opacity: _hover ? 1 : 0,
-                      duration: OndraMotion.hover,
+                      duration: OndraMotion.durationOf(context, OndraMotion.hover),
                       child: Container(
                         width: 54,
                         height: 54,

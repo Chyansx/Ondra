@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart' hide Text;
 
+import 'motion.dart';
+
 /// 把一块内容以「独立窗口」的形态浮在主窗之上。
 ///
 /// 骨架期没有多窗口能力（那要平台通道），因此用带遮罩的全屏路由模拟：
@@ -19,8 +21,8 @@ Future<void> showFloatingWindow(
       opaque: false,
       barrierDismissible: dismissible,
       barrierColor: Colors.black.withValues(alpha: 0.28),
-      transitionDuration: const Duration(milliseconds: 150),
-      reverseTransitionDuration: const Duration(milliseconds: 120),
+      transitionDuration: OndraMotion.durationOf(context, OndraMotion.hover),
+      reverseTransitionDuration: OndraMotion.durationOf(context, OndraMotion.snap),
       // 尺寸按视口夹取：桌面给足 960×640，手机上退化为「视口减 32」。
       pageBuilder: (context, animation, secondaryAnimation) => LayoutBuilder(
         builder: (context, constraints) {
@@ -42,12 +44,12 @@ Future<void> showFloatingWindow(
       transitionsBuilder: (context, animation, secondaryAnimation, child) {
         final curved = CurvedAnimation(
           parent: animation,
-          curve: Curves.easeOut,
+          curve: OndraMotion.curveOf(context, OndraMotion.expo),
         );
         return FadeTransition(
           opacity: curved,
           child: ScaleTransition(
-            scale: Tween<double>(begin: 0.98, end: 1).animate(curved),
+            scale: Tween<double>(begin: OndraMotion.pressedScale, end: 1).animate(curved),
             child: child,
           ),
         );

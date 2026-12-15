@@ -4,6 +4,7 @@ import '../../../../../design/text_i18n.dart';
 import '../../ondra-settings/ui/settings_client.dart';
 import 'log_source.dart';
 import 'log_types.dart';
+import '../../../../../design/motion.dart';
 import '../../../../../design/page_frame.dart';
 import '../../../../../design/primitives.dart';
 import '../../../../../design/skin.dart';
@@ -212,7 +213,7 @@ class _LogRowState extends State<_LogRow> {
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
+        duration: OndraMotion.durationOf(context, OndraMotion.snap),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
         decoration: BoxDecoration(
           color: _hover ? s.fillHover : Colors.transparent,

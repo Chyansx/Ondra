@@ -39,6 +39,24 @@ class OndraMotion {
   /// 抽屉面板滑入（`DECEL`，`cubic-bezier(.165,.84,.44,1)`）。
   static const Cubic decel = Cubic(0.165, 0.84, 0.44, 1);
 
+  /// 当前上下文是否要求减少动画。
+  ///
+  /// 直接读 `MediaQuery.disableAnimationsOf`，也就是系统「减少动态效果」开关；
+  /// 不另造一份应用内偏好，避免两套开关打架。所有 [durationOf] / [curveOf]
+  /// 的调用点因此自动跟随系统设置。
+  static bool disabled(BuildContext context) => MediaQuery.disableAnimationsOf(context);
+
+  /// 把设计令牌换算成当前上下文真正该用的时长。
+  ///
+  /// 开启减少动画时返回 [Duration.zero]：隐式动画直接落位，显式控制器由调用点
+  /// 自己决定是否跳过补间（见 `chassis.dart` / `memory_page.dart`）。
+  static Duration durationOf(BuildContext context, Duration base) =>
+      disabled(context) ? Duration.zero : base;
+
+  /// 减少动画时曲线没有意义，统一退回线性，避免调用点残留一条正在跑的曲线。
+  static Curve curveOf(BuildContext context, Curve base) =>
+      disabled(context) ? Curves.linear : base;
+
   /// 按压时按钮缩到原尺寸的 98%。
   ///
   /// 98% 是参考实现的观测值（`docs/v1/01` §1.5「按压态触发 scale(0.98)

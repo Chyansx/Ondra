@@ -8,6 +8,7 @@ import 'memory_layout.dart';
 import 'memory_model.dart';
 import 'memory_source.dart';
 import 'memory_types.dart';
+import '../../../../../design/motion.dart';
 import '../../../../../design/page_frame.dart';
 import '../../../../../design/skin.dart';
 import '../../../../../design/tokens.dart';
@@ -46,7 +47,14 @@ class _MemoryPageState extends State<MemoryPage>
   late final AnimationController _pulse = AnimationController(
     vsync: this,
     duration: const Duration(seconds: 12),
-  )..repeat();
+  );
+
+  /// 系统「减少动态效果」或页面进入后台时停掉无限脉冲。
+  ///
+  /// 这段连线动画只是氛围，不是活动指示；只要页面在树上就每帧重绘
+  /// CustomPainter 没有意义。开关与生命周期走同一个同步函数，避免暂停后
+  /// 恢复时忘了重启、或开了减少动画又被 resume 偷偷拉起来。
+  bool _motionDisabled = false;
 
   Timer? _refreshTimer;
 
@@ -70,8 +78,38 @@ class _MemoryPageState extends State<MemoryPage>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final disabled = OndraMotion.disabled(context);
+    if (disabled != _motionDisabled) {
+      _motionDisabled = disabled;
+      _syncPulse();
+      return;
+    }
+    if (!disabled && !_pulse.isAnimating) _syncPulse();
+  }
+
+  void _syncPulse() {
+    if (!mounted) return;
+    if (_motionDisabled) {
+      _pulse.stop();
+      return;
+    }
+    if (!_pulse.isAnimating) _pulse.repeat();
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _load();
+    if (state == AppLifecycleState.resumed) {
+      _load();
+      _syncPulse();
+      return;
+    }
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.inactive) {
+      _pulse.stop();
+    }
   }
 
   Future<void> _load() async {

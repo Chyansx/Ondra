@@ -108,8 +108,8 @@ class _ToastLayerState extends State<_ToastLayer> {
         child: Center(
           child: TweenAnimationBuilder<double>(
             tween: Tween(begin: 0, end: 1),
-            duration: OndraMotion.panel,
-            curve: OndraMotion.decel,
+            duration: OndraMotion.durationOf(context, OndraMotion.panel),
+            curve: OndraMotion.curveOf(context, OndraMotion.decel),
             builder: (context, t, child) => Opacity(
               opacity: t,
               child: Transform.translate(
@@ -443,8 +443,8 @@ class _OndraDialogButtonBodyState extends State<_OndraDialogButtonBody> {
         radius: OndraRadius.pill,
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: OndraMotion.snap,
-          curve: OndraMotion.expo,
+          duration: OndraMotion.durationOf(context, OndraMotion.snap),
+          curve: OndraMotion.curveOf(context, OndraMotion.expo),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
           decoration: BoxDecoration(
             color: bg,

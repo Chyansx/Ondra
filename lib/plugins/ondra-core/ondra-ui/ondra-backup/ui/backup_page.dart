@@ -4,6 +4,7 @@ import 'package:ondra/app/platform_capabilities.dart';
 
 import '../../../../../design/dialog.dart';
 import '../../../../../design/glyph.dart';
+import '../../../../../design/motion.dart';
 import '../../../../../design/page_frame.dart';
 import '../../../../../design/primitives.dart';
 import '../../../../../design/skin.dart';
@@ -390,8 +391,8 @@ class _TimelineEntryState extends State<_TimelineEntry> {
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          curve: Curves.easeOut,
+          duration: OndraMotion.durationOf(context, OndraMotion.snap),
+          curve: OndraMotion.curveOf(context, OndraMotion.expo),
           height: 140,
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
@@ -788,7 +789,7 @@ class _SnapshotRowState extends State<_SnapshotRow> {
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
+        duration: OndraMotion.durationOf(context, OndraMotion.snap),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
         decoration: BoxDecoration(
           color: _hover ? s.fillHover : Colors.transparent,

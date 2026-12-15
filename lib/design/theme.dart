@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart' hide Text;
 
+import 'entrance.dart';
 import 'skin.dart';
 import 'tokens.dart';
 
@@ -17,6 +18,13 @@ ThemeData ondraTheme(Brightness brightness) {
     // 随包 MiSans 覆盖常用字；CJK 扩展 B 及以后的生僻字落到这条回退链（覆盖问题，非加载问题）。
     fontFamily: ondraFontFamily,
     fontFamilyFallback: ondraFontFallback,
+    // 所有默认路由统一走 150ms 淡入；系统减少动画时这个类直接返回 child。
+    pageTransitionsTheme: PageTransitionsTheme(
+      builders: {
+        for (final platform in TargetPlatform.values)
+          platform: const OndraPageTransitionsBuilder(),
+      },
+    ),
     splashFactory: NoSplash.splashFactory,
     highlightColor: Colors.transparent,
     hoverColor: Colors.transparent,

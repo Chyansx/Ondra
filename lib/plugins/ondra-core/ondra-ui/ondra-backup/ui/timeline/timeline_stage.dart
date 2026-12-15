@@ -198,12 +198,12 @@ class _TimelineStageState extends State<TimelineStage> {
           autofocus: true,
           child: AnimatedOpacity(
             opacity: _entered ? 1 : 0,
-            duration: const Duration(milliseconds: 240),
-            curve: OndraMotion.decel,
+            duration: OndraMotion.durationOf(context, OndraMotion.panel),
+            curve: OndraMotion.curveOf(context, OndraMotion.decel),
             child: AnimatedScale(
               scale: _entered ? 1 : 0.985,
-              duration: const Duration(milliseconds: 320),
-              curve: OndraMotion.expo,
+              duration: OndraMotion.durationOf(context, OndraMotion.panel),
+              curve: OndraMotion.curveOf(context, OndraMotion.expo),
               child: _scene(context),
             ),
           ),
@@ -383,17 +383,17 @@ class _TimelineStageState extends State<TimelineStage> {
     return AnimatedPositioned(
       // 该层离底边的高度：0 是贴底（前台），越大越靠上。
       // 底下留 10 是给底栏一条缝，卡片贴着底栏会把两者的边线粘在一起。
-      duration: const Duration(milliseconds: 320),
-      curve: OndraMotion.decel,
+      duration: OndraMotion.durationOf(context, OndraMotion.panel),
+      curve: OndraMotion.curveOf(context, OndraMotion.decel),
       left: 0,
       right: 0,
       bottom: 10 + dy,
       child: AnimatedOpacity(
-        duration: const Duration(milliseconds: 320),
+        duration: OndraMotion.durationOf(context, OndraMotion.panel),
         opacity: opacity,
         child: AnimatedScale(
-          duration: const Duration(milliseconds: 320),
-          curve: OndraMotion.decel,
+          duration: OndraMotion.durationOf(context, OndraMotion.panel),
+          curve: OndraMotion.curveOf(context, OndraMotion.decel),
           scale: scale,
           // 缩放锚点在底边中点：卡片是「往上退」，不是整体缩小。
           alignment: Alignment.bottomCenter,
@@ -543,7 +543,7 @@ class _IconActionState extends State<_IconAction> {
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
           child: AnimatedContainer(
-            duration: OndraMotion.snap,
+            duration: OndraMotion.durationOf(context, OndraMotion.snap),
             width: 28,
             height: 28,
             alignment: Alignment.center,
@@ -589,7 +589,7 @@ class _TextActionState extends State<_TextAction> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: OndraMotion.snap,
+          duration: OndraMotion.durationOf(context, OndraMotion.snap),
           height: 30,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           alignment: Alignment.center,
@@ -641,8 +641,8 @@ class _PrimaryActionState extends State<_PrimaryAction> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: OndraMotion.snap,
-          curve: OndraMotion.expo,
+          duration: OndraMotion.durationOf(context, OndraMotion.snap),
+          curve: OndraMotion.curveOf(context, OndraMotion.expo),
           height: 30,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           alignment: Alignment.center,

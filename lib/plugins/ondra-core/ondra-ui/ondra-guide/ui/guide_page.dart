@@ -3,6 +3,7 @@ import '../../../../../design/text_i18n.dart';
 
 import '../../../../../design/form_factor.dart';
 import '../../../../../design/glyph.dart';
+import '../../../../../design/motion.dart';
 import '../../../../../design/page_frame.dart';
 import '../../../../../design/primitives.dart';
 import '../../../../../design/skin.dart';
@@ -86,7 +87,7 @@ class _TopicRowState extends State<_TopicRow> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
+          duration: OndraMotion.durationOf(context, OndraMotion.snap),
           padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
           decoration: BoxDecoration(
             color: widget.open
@@ -133,8 +134,8 @@ class _TopicRowState extends State<_TopicRow> {
               // 展开用 AnimatedSize：高度变化是这段交互唯一需要动的地方，
               // 不做淡入，文字在动的时候不该同时变虚。
               AnimatedSize(
-                duration: const Duration(milliseconds: 160),
-                curve: Curves.easeOut,
+                duration: OndraMotion.durationOf(context, OndraMotion.snap),
+                curve: OndraMotion.curveOf(context, OndraMotion.expo),
                 alignment: Alignment.topCenter,
                 child: widget.open
                     ? Padding(

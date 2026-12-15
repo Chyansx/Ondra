@@ -15,6 +15,7 @@ import '../../../../../app/platform_capabilities.dart';
 import '../../ui/shell_state.dart';
 import '../../../../../design/brand.dart';
 import '../../../../../design/dialog.dart';
+import '../../../../../design/entrance.dart';
 import '../../../../../design/glyph.dart';
 import '../../../../../design/motion.dart';
 import '../../../../../design/primitives.dart';
@@ -501,8 +502,8 @@ class _OndraRailActionButtonState extends State<OndraRailActionButton> {
           onTap: _toggle,
           radius: widget.filled ? OndraRadius.pill : 14,
           child: AnimatedContainer(
-            duration: OndraMotion.snap,
-            curve: OndraMotion.expo,
+            duration: OndraMotion.durationOf(context, OndraMotion.snap),
+            curve: OndraMotion.curveOf(context, OndraMotion.expo),
             width: 36,
             height: 36,
             alignment: Alignment.center,
@@ -587,8 +588,8 @@ class _RailMenuLayer extends StatelessWidget {
             // `initial {opacity:0, scale:.95, y:4}`，与 SPRING_SNAPPY 同族）。
             child: TweenAnimationBuilder<double>(
               tween: Tween(begin: 0, end: 1),
-              duration: OndraMotion.snap,
-              curve: OndraMotion.expo,
+              duration: OndraMotion.durationOf(context, OndraMotion.snap),
+              curve: OndraMotion.curveOf(context, OndraMotion.expo),
               builder: (context, t, child) => Opacity(
                 opacity: t,
                 child: Transform.scale(
@@ -678,8 +679,8 @@ class _RailMenuRowState extends State<_RailMenuRow> {
         },
         radius: OndraRadius.sm,
         child: AnimatedContainer(
-          duration: OndraMotion.snap,
-          curve: OndraMotion.expo,
+          duration: OndraMotion.durationOf(context, OndraMotion.snap),
+          curve: OndraMotion.curveOf(context, OndraMotion.expo),
           height: 30,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
@@ -799,9 +800,16 @@ class _ConversationState extends State<_Conversation> {
             // 每条之间 20（`.xu-flow-item{margin-top:20px}`）。
             padding: const EdgeInsets.fromLTRB(12, 22, 12, 12),
             itemCount: msgs.length,
-            itemBuilder: (context, i) => Padding(
-              padding: EdgeInsets.only(top: i == 0 ? 0 : 20),
-              child: _Bubble(message: msgs[i]),
+            itemBuilder: (context, i) => OndraEntrance(
+              // 按消息对象做 key：流式增量只改文本，同一条气泡不会重播入场；
+              // 新气泡才淡入上移一次。减少动画时这里直接返回 Padding。
+              key: ObjectKey(msgs[i]),
+              duration: OndraMotion.durationOf(context, OndraMotion.snap),
+              rise: 4,
+              child: Padding(
+                padding: EdgeInsets.only(top: i == 0 ? 0 : 20),
+                child: _Bubble(message: msgs[i]),
+              ),
             ),
           ),
         );
@@ -1635,8 +1643,8 @@ class _InputIconButtonState extends State<_InputIconButton> {
           onTap: widget.onTap,
           radius: 12,
           child: AnimatedContainer(
-            duration: OndraMotion.snap,
-            curve: OndraMotion.expo,
+            duration: OndraMotion.durationOf(context, OndraMotion.snap),
+            curve: OndraMotion.curveOf(context, OndraMotion.expo),
             width: 32,
             height: 32,
             alignment: Alignment.center,

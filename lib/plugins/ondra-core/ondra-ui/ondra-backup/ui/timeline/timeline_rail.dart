@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart' hide Text;
 import '../../../../../../design/text_i18n.dart';
 
+import '../../../../../../design/motion.dart';
 import '../../../../../../design/tokens.dart';
 import '../backup_model.dart';
 import 'timeline_palette.dart';
@@ -218,7 +219,7 @@ class _HoverTickState extends State<_HoverTick> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 AnimatedContainer(
-                  duration: const Duration(milliseconds: 140),
+                  duration: OndraMotion.durationOf(context, OndraMotion.snap),
                   width: dotSize,
                   height: dotSize,
                   decoration: BoxDecoration(
@@ -267,7 +268,7 @@ class _HoverTickState extends State<_HoverTick> {
                 width: 22,
                 child: Center(
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 140),
+                    duration: OndraMotion.durationOf(context, OndraMotion.snap),
                     width: dotSize,
                     height: dotSize,
                     decoration: BoxDecoration(

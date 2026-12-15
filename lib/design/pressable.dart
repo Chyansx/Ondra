@@ -72,8 +72,8 @@ class _OndraPressableState extends State<OndraPressable> {
           onTap: widget.onTap,
           child: AnimatedScale(
             scale: _down && widget.scale ? OndraMotion.pressedScale : 1,
-            duration: OndraMotion.press,
-            curve: OndraMotion.pressCurve,
+            duration: OndraMotion.durationOf(context, OndraMotion.press),
+            curve: OndraMotion.curveOf(context, OndraMotion.pressCurve),
             child: Container(
               foregroundDecoration: _down && widget.tint
                   ? BoxDecoration(

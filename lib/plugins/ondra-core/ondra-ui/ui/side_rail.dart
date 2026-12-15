@@ -8,6 +8,7 @@ import './shell_state.dart';
 import '../../../../app/i18n.dart';
 import '../../../../design/brand.dart';
 import '../../../../design/glyph.dart';
+import '../../../../design/motion.dart';
 import '../../../../design/native_glass.dart';
 import '../../../../design/primitives.dart';
 import '../../../../design/skin.dart';
@@ -40,8 +41,8 @@ class OndraSideRail extends StatelessWidget {
     final st = ShellScope.of(context);
     final open = st.sidebarOpen;
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeOut,
+      duration: OndraMotion.durationOf(context, OndraMotion.panel),
+      curve: OndraMotion.curveOf(context, OndraMotion.expo),
       width: open ? width : 0,
       child: ClipRect(
         child: OverflowBox(
@@ -289,7 +290,7 @@ class _MenuItemState extends State<_MenuItem> {
             }
           },
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
+            duration: OndraMotion.durationOf(context, OndraMotion.snap),
             height: 32,
             padding: const EdgeInsets.only(left: 8, right: 10),
             decoration: BoxDecoration(

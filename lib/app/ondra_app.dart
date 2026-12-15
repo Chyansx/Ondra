@@ -231,13 +231,20 @@ class _BootGate extends StatefulWidget {
 
 class _BootGateState extends State<_BootGate> {
   bool _ready = false;
+  bool _scheduled = false;
   Timer? _timer;
 
   @override
-  void initState() {
-    super.initState();
-    // 700ms 是产品时长（品牌动画的下限）；`?boot=hold` 时改成 10 分钟，
-    // 只为截图核对。这里不等待任何外部进程，见类注释。
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_scheduled) return;
+    _scheduled = true;
+    // 系统开了「减少动态效果」就没有品牌动画可播，直接落主壳；
+    // 不为了一个静态画面让用户干等 700ms。`?boot=hold` 仍留给截图核对。
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _ready = true;
+      return;
+    }
     final hold = _debugBootHold();
     _timer = Timer(Duration(milliseconds: hold ? 600000 : 700), () {
       if (mounted) setState(() => _ready = true);
@@ -253,7 +260,7 @@ class _BootGateState extends State<_BootGate> {
   @override
   Widget build(BuildContext context) {
     return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 220),
+      duration: OndraMotion.durationOf(context, OndraMotion.panel),
       child: _ready ? const OndraChassis() : const BootScreen(),
     );
   }

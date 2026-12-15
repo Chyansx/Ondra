@@ -1,3 +1,15 @@
+## 动效收敛（2026-12-15 · 尚未发版）
+
+| 项 | 结果 |
+|---|---|
+| 令牌统一 | 全站动画只走 `OndraMotion` 的 70/120/150/300ms 与四条 Cubic；7 处 `Curves.easeOut`、7 种离线时长清零 |
+| 系统「减少动态效果」 | `durationOf` / `curveOf` 读 `MediaQuery.disableAnimationsOf`；开关开启时时长归零、曲线退线性、启动等待直接跳过、右栏与记忆星图的常驻控制器停摆 |
+| 新增动效 | 启动标记与失败态淡入上移、聊天气泡按消息 id 入场、默认路由统一 150ms 淡入 |
+| 性能 | 记忆星图脉冲按生命周期暂停/恢复，不再后台每帧重绘；`TweenAnimationBuilder` 一律传 child |
+| 验证 | `flutter test` 906 通过 / 20 跳过；`flutter analyze` 0 error；动效回归与令牌锁全绿 |
+
+**未发版**：本轮只提交到 `main`，没有建 tag、没有改 `pubspec.yaml` / `version.dart`、没有发布 1.0.6。
+
 ## 收尾状态（2026-12-15 · 1.0.5）
 
 | 项 | 结果 |

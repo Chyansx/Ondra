@@ -15,7 +15,7 @@
 [![GitHub license](https://img.shields.io/github/license/ntars/Ondra?style=flat-square)](./LICENSE)
 [![Flutter](https://img.shields.io/badge/Flutter-desktop-02569B.svg?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev/)
 [![Local](https://img.shields.io/badge/data-local--only-2ea44f.svg?style=flat-square)](#)
-[![Tests](https://img.shields.io/badge/tests-901%20pass%20%2F%2020%20skip-2ea44f.svg?style=flat-square)](#)
+[![Tests](https://img.shields.io/badge/tests-906%20pass%20%2F%2020%20skip-2ea44f.svg?style=flat-square)](#)
 
 ---
 
@@ -244,7 +244,7 @@ chat 链路上游 `deepseek-official` 与 `magpie` 两条路由由装配层声�
 | 插件源码 | TypeScript | 随 `~/.ondra/dsh/profiles/ondra` |
 | 本地存储 | SQLite（经 `/usr/bin/sqlite3 -json` 读取） | 不引入原生包 |
 | 模型网关 | magpie（OpenAI 兼容） | `127.0.0.1:3425` |
-| 测试 | `flutter test` | 901 通过 / 20 跳过 |
+| 测试 | `flutter test` | 906 通过 / 20 跳过 |
 
 完整第三方披露（含字体与图标）见 [THIRD-PARTY.md](THIRD-PARTY.md)。
 
@@ -493,7 +493,7 @@ Ondra/
 ├── assets/                       品牌、人设、图标
 ├── docs/                         design-notes.md、platforms.md
 ├── tool/                         dev.sh、icons.sh、typecheck_plugins.sh
-└── test/                         901 pass / 20 skip（`flutter test`）
+└── test/                         906 pass / 20 skip（`flutter test`）
 ```
 
 ---
@@ -507,7 +507,7 @@ Ondra/
 | 门禁与回归 | 146 道门禁（124 JS + 21 Python + 1 shell）全绿 | 见 `docs/HANDOFF.md` |
 | 备份去重 | 第二份快照新增 0 字节 | 32 个文件 / 437 KB，内容全同 |
 | 记忆导入去重 | 原样导回两次均 0 新增、10 条跳过 | 10 条记忆 / 55 条原文 |
-| 测试 | 901 通过 / 20 跳过 | `flutter test` |
+| 测试 | 906 通过 / 20 跳过 | `flutter test` |
 
 未实测项：帧率、内存占用、冷启动耗时。这些数字未做基准测试前不写入文档。
 

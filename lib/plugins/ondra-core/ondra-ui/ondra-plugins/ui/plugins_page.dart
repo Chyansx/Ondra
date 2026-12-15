@@ -13,6 +13,7 @@ import './plugins_client.dart';
 import './profile_plugins.dart';
 import '../../../../../design/dialog.dart';
 import '../../../../../design/glyph.dart';
+import '../../../../../design/motion.dart';
 import '../../../../../design/page_frame.dart';
 import '../../../../../design/primitives.dart';
 import '../../../../../design/skin.dart';
@@ -61,7 +62,7 @@ class _PluginsPageState extends State<PluginsPage> {
     if (header != null) {
       Scrollable.ensureVisible(
         header,
-        duration: const Duration(milliseconds: 250),
+        duration: OndraMotion.durationOf(context, OndraMotion.hover),
       );
     }
   }
@@ -431,7 +432,7 @@ class _PluginRowState extends State<_PluginRow> {
       borderRadius: BorderRadius.circular(OndraRadius.md),
       hoverColor: Colors.transparent,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
+        duration: OndraMotion.durationOf(context, OndraMotion.snap),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
         decoration: BoxDecoration(
           color: _hover ? s.fillHover : Colors.transparent,
