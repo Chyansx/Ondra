@@ -1,4 +1,16 @@
-## 动效收敛（2026-12-15 · 尚未发版）
+## 插件与浏览器扩展收口（2026-12-15 · 1.0.6）
+
+| 项 | 结果 |
+|---|---|
+| dsh 插件 | `dsh-plugin/`（`dsh-ondra`）：官方 DSH 0.2.2-rc.5 核心对话，人格 + 本地记忆 + `inject: ['systemPrompt']`；隔离 profile 真启动无 pending / 无 `cannot get property`；`--dump-config` 含条目 |
+| Ondra-web | `web-extension/`：侧边栏 + 三栏新标签页 + 用户自填 API + SSE + 本地记忆；Chromium/Firefox/Safari manifest、中英 locale、隐私政策、listing、截图、Xcode 工程与打包脚本齐备 |
+| 门禁 | **148 道**（126 `.mjs` + 21 `.py` + 1 `.sh`）全绿；新增 `check_dsh_plugin.mjs`（127 项）与 `check_ondra_web.mjs`（176 项），含负向探针 |
+| 运行自测 | Web 扩展：记忆写入/召回、设置本地保存、本机 SSE 模拟回复 + system 注入 + Authorization 头全过；dsh：真启动隔离 profile 无报错，单元级注册/卸载/注入断言全过 |
+| 测试 | `flutter test` 906 通过 / 20 跳过 |
+
+仍属账号 / 真机环节：Chrome Web Store / Edge / AMO 上传与签名、Apple 开发者签名公证、商店正式页面、真机截图验收；不静默宣称已完成。
+
+## 动效收敛（2026-12-15 · 并入 1.0.6）
 
 | 项 | 结果 |
 |---|---|
@@ -8,7 +20,7 @@
 | 性能 | 记忆星图脉冲按生命周期暂停/恢复，不再后台每帧重绘；`TweenAnimationBuilder` 一律传 child |
 | 验证 | `flutter test` 906 通过 / 20 跳过；`flutter analyze` 0 error；动效回归与令牌锁全绿 |
 
-**未发版**：本轮只提交到 `main`，没有建 tag、没有改 `pubspec.yaml` / `version.dart`、没有发布 1.0.6。
+**随 1.0.6 发布**：本轮动效统一与后续插件 / 扩展一起进入 1.0.6 发版提交。
 
 ## 收尾状态（2026-12-15 · 1.0.5）
 

@@ -1,0 +1,51 @@
+{
+  "manifest_version": 2,
+  "name": "__MSG_extName__",
+  "short_name": "__MSG_extShortName__",
+  "version": "1.0.6",
+  "description": "__MSG_extDescription__",
+  "default_locale": "zh_CN",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "ondra-web@ntars.github.io",
+      "strict_min_version": "121.0"
+    }
+  },
+  "icons": {
+    "192": "icons/icon-192.png",
+    "512": "icons/icon-512.png"
+  },
+  "browser_action": {
+    "default_title": "__MSG_extName__",
+    "default_icon": {
+      "192": "icons/icon-192.png",
+      "512": "icons/icon-512.png"
+    },
+    "default_popup": "sidepanel/index.html"
+  },
+  "sidebar_action": {
+    "default_title": "__MSG_extName__",
+    "default_panel": "sidepanel/index.html",
+    "default_icon": {
+      "192": "icons/icon-192.png",
+      "512": "icons/icon-512.png"
+    }
+  },
+  "options_ui": {
+    "page": "options/index.html",
+    "open_in_tab": true
+  },
+  "chrome_url_overrides": {
+    "newtab": "newtab/index.html"
+  },
+  "background": {
+    "scripts": [
+      "background.js"
+    ],
+    "persistent": false
+  },
+  "permissions": [
+    "storage",
+    "<all_urls>"
+  ]
+}

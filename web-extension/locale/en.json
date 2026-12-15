@@ -1,0 +1,9 @@
+{
+  "extName": "Ondra-web",
+  "extShortName": "Ondra",
+  "extDescription": "A lightweight side-panel chat plus a full new-tab page. Bring your own API, with Ondra persona and local memory.",
+  "openOptions": "API settings",
+  "openFullPage": "Full page",
+  "send": "Send",
+  "stop": "Stop"
+}

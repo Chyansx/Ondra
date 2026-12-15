@@ -1,0 +1,18 @@
+# dsh-ondra bundle patch
+#
+# 通过 `dsh plugin --profile <name> add <本目录>` 安装后，dsh 启动时按
+# package.json 的 dsh.bundle.patch 自动加载此 patch。
+#
+# 不包含任何密钥。叠加顺序：dsh-base → 本 bundle patch → profile cordis.patch.yml → --patch
+#
+# config 字段：
+#   personaPath  留空使用默认：仓内 shared/persona/ondra-persona.json，打包后回退包内 shared/persona.json
+#   memoryPath   留空使用默认：~/.dsh/ondra-memory.json（可用 ONDRA_MEMORY_PATH 覆盖）
+#   maxFacts     注入 systemPrompt.context 的 active 记忆上限（1–64）
+- insert:
+    - id: dsh-ondra
+      name: dsh-ondra
+      config:
+        personaPath: ''
+        memoryPath: ''
+        maxFacts: 8

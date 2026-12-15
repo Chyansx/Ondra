@@ -1,0 +1,30 @@
+{
+  "extName": {
+    "message": "Ondra-web",
+    "description": "Extension name"
+  },
+  "extShortName": {
+    "message": "Ondra",
+    "description": "Extension short name"
+  },
+  "extDescription": {
+    "message": "A lightweight side-panel chat plus a full new-tab page. Bring your own API, with 空谷 Ondra persona and local memory.",
+    "description": "Extension description"
+  },
+  "openOptions": {
+    "message": "API settings",
+    "description": "Open settings"
+  },
+  "openFullPage": {
+    "message": "Full page",
+    "description": "Open full new tab"
+  },
+  "send": {
+    "message": "Send",
+    "description": "Send message"
+  },
+  "stop": {
+    "message": "Stop",
+    "description": "Stop generation"
+  }
+}

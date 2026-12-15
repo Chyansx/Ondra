@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>空谷 Ondra Web</title>
+    <link rel="stylesheet" href="../lib/chat.css" />
+    <link rel="stylesheet" href="./newtab.css" />
+  </head>
+  <body>
+    <div class="ow-newtab">
+      <aside class="ow-rail" aria-label="导航">
+        <div class="ow-rail-brand">
+          <img src="../icons/icon-192.png" alt="" />
+          <div>
+            <strong>空谷 Ondra Web</strong>
+            <span>记得住，也帮得上</span>
+          </div>
+        </div>
+        <button id="tab-chat" class="ow-nav is-active" type="button">聊天</button>
+        <button id="tab-options" class="ow-nav" type="button">API 设置</button>
+        <button id="tab-flutter" class="ow-nav" type="button">完整空谷界面</button>
+        <div class="ow-rail-foot">
+          <span id="api-pill" class="ow-pill">未配置 API</span>
+          <span class="ow-foot-note">API Key 只存本机浏览器</span>
+        </div>
+      </aside>
+      <section class="ow-stage">
+        <main id="app" class="ow-chat-host"></main>
+        <div id="flutter-frame-wrap" class="ow-flutter" hidden>
+          <div class="ow-flutter-bar">
+            <span>空谷 Web 构建产物（本地打包，不经远程）</span>
+            <button id="close-flutter" class="ow-ghost" type="button">返回聊天</button>
+          </div>
+          <iframe id="flutter-frame" src="flutter/index.html" title="空谷 Ondra Web"></iframe>
+        </div>
+      </section>
+      <aside class="ow-status-panel">
+        <h2>空谷现在怎么样</h2>
+        <dl>
+          <dt>人格</dt><dd id="persona-name">空谷</dd>
+          <dt>模式</dt><dd>纯 API（不依赖桌面端）</dd>
+          <dt>记忆</dt><dd id="memory-count">读取中…</dd>
+          <dt>本页</dt><dd>新标签页完整形态</dd>
+        </dl>
+        <p class="ow-status-note">侧边栏适合随手问；新标签页保留三栏外壳，可切换完整空谷 Web 界面。</p>
+      </aside>
+    </div>
+    <script type="module" src="./newtab.js"></script>
+  </body>
+</html>

@@ -11,7 +11,7 @@
 这份价值对留守儿童、空巢老人等孤独人群尤为直接：一个随相处越来越懂自己的陪伴者，数据却始终留在家里。这正是空谷对孤独经济、陪伴经济与银发经济给出的答案。
 
 ![Status](https://img.shields.io/badge/status-stable-2ea44f?style=flat-square)
-[![Version](https://img.shields.io/badge/version-1.0.5-8957e5.svg?style=flat-square)](#)
+[![Version](https://img.shields.io/badge/version-1.0.6-8957e5.svg?style=flat-square)](#)
 [![GitHub license](https://img.shields.io/github/license/ntars/Ondra?style=flat-square)](./LICENSE)
 [![Flutter](https://img.shields.io/badge/Flutter-desktop-02569B.svg?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev/)
 [![Local](https://img.shields.io/badge/data-local--only-2ea44f.svg?style=flat-square)](#)
@@ -31,9 +31,9 @@
 
 | 项 | 内容 |
 |---|---|
-| 版本 | 1.0.5（tag `1.0.5`） |
+| 版本 | 1.0.6（tag `1.0.6`） |
 | 状态 | 已发布正式版；安装说明以本文「直接下载」与 Release 页面为准 |
-| 平台 | macOS（`.dmg` / `.zip`）· Windows（安装包 / `.zip`，自带运行时）· Android（`.apk`）· Web（可构建，受浏览器子进程限制） |
+| 平台 | macOS（`.dmg` / `.zip`）· Windows（安装包 / `.zip`，自带运行时）· Android（`.apk`）· dsh 插件（`dsh-ondra`）· 浏览器扩展（`Ondra-web`）· Web（可构建，受浏览器子进程限制） |
 | 仓库 | <https://github.com/ntars/Ondra> |
 | 许可 | MIT |
 
@@ -271,7 +271,7 @@ flutter run -d macos
 
 ### 8.2.1 安卓端的现状（如实）
 
-安卓版随 `1.0.5` 正式版提供 APK。运行时走 jniLibs 路线：node 二进制
+安卓版随 `1.0.6` 正式版提供 APK。运行时走 jniLibs 路线：node 二进制
 （Termux 编译的 bionic ELF）以 `libnode.so` 放进 jniLibs；安卓 10+ 只禁
 数据目录的 exec，nativeLibraryDir 允许执行。node 的动态依赖同源同包，
 dsh 依赖闭包打进 assets，首次启动解压到应用私有目录，MANIFEST 按构建号幂等。
@@ -302,7 +302,7 @@ llama 本地模型、开机自启（安卓没有系统级 API）。
 
 ### 8.3 直接下载
 
-三端安装包在 [Releases](https://github.com/ntars/Ondra/releases/tag/1.0.5) 的 `1.0.5` 资产中，附 `SHA256SUMS.txt`：
+三端安装包在 [Releases](https://github.com/ntars/Ondra/releases/tag/1.0.6) 的 `1.0.6` 资产中，附 `SHA256SUMS.txt`：
 
 | 平台 | 资产 | 说明 |
 |---|---|---|
@@ -399,6 +399,12 @@ Windows 的运行时装配已接进 `release.yml`：发布 job 先跑
 
 四条硬约束：关闭 App Sandbox（要拉起本机子进程）、不引入原生插件、GUI 应用自行探测 `dsh` 路径、数据目录独立（`DSH_HOME=~/.ondra/dsh`）。
 
+### 8.4.1 dsh-ondra 与 Ondra-web
+
+- **dsh 插件**：`dsh-plugin/` 是官方 DeepSeek Harness 0.2.2-rc.5 的 `dsh-ondra` 核心对话插件，注入空谷人格语气与最小本地记忆，只依赖官方 cordis。安装：`sh dsh-plugin/install.sh`；或从本版 Release 下载 `dsh-ondra-1.0.6.tgz` 后 `dsh plugin --profile <name> add dsh-ondra-1.0.6.tgz`。市场索引：<https://raw.githubusercontent.com/ntars/Ondra/main/dsh-plugin/market/index.json>。
+- **浏览器扩展**：`web-extension/` 提供 `Ondra-web` 侧边栏 + 新标签页双形态，用户自填 OpenAI 兼容 API，不依赖本地内核；`node web-extension/scripts/build.mjs --flutter --package` 产出 Chromium `.zip` / `.crx`、Firefox `.xpi` 与 Safari 工程 / zip，随本版 Release 以侧载包提供。商店 listing、截图、隐私政策在 `web-extension/store/`。
+- 两个产物共用 `shared/persona/ondra-persona.json`，版本随空谷同号同 release，不创建插件或扩展专用 tag。商店上架、AMO 签名、Apple 签名公证与真机验收属于账号 / 人工环节。
+
 ### 8.5 升级与卸载
 
 升级：替换 `.app`，数据目录不动。卸载：删除应用与 `~/.ondra/`（含会话、记忆、备份、日志），删除后不可恢复，操作前建议先用备份页导出一份。
@@ -489,6 +495,9 @@ Ondra/
 │       ├── ondra-core/           随包默认、不可关闭（UI 全在 ondra-ui/ 下）
 │       ├── ondra-extensions/     随包默认、可关闭
 │       └── ondra-custom/         用户自装
+├── dsh-plugin/                   DeepSeek Harness 插件 dsh-ondra（人格 + 最小记忆）
+├── web-extension/                Ondra-web 侧边栏 + 新标签页扩展
+├── shared/persona/               人格与记忆契约单源
 ├── macos/                        原生窗口入口（无标题栏、960×600）
 ├── assets/                       品牌、人设、图标
 ├── docs/                         design-notes.md、platforms.md
@@ -504,7 +513,7 @@ Ondra/
 
 | 项 | 结果 | 条件 |
 |---|---|---|
-| 门禁与回归 | 146 道门禁（124 JS + 21 Python + 1 shell）全绿 | 见 `docs/HANDOFF.md` |
+| 门禁与回归 | 148 道门禁（126 JS + 21 Python + 1 shell）全绿 | 见 `docs/HANDOFF.md` |
 | 备份去重 | 第二份快照新增 0 字节 | 32 个文件 / 437 KB，内容全同 |
 | 记忆导入去重 | 原样导回两次均 0 新增、10 条跳过 | 10 条记忆 / 55 条原文 |
 | 测试 | 906 通过 / 20 跳过 | `flutter test` |
@@ -531,7 +540,7 @@ Ondra/
 | macOS | 正式版提供 `.dmg` / `.zip` | 关闭沙箱；无标题栏；960×600 |
 | Windows | 正式版提供安装包 / `.zip` | 自带运行时；原生窗口入口仍为生成的 Flutter 壳 |
 | Android | 正式版提供 `.apk` | 三栏在窄屏退化为抽屉，非主力形态 |
-| Linux / iOS / 鸿蒙 | 工程已生成 | 未随 `1.0.5` 发布安装包；窄屏端非目标形态 |
+| Linux / iOS / 鸿蒙 | 工程已生成 | 未随 `1.0.6` 发布安装包；窄屏端非目标形态 |
 | Web | 可构建 | 界面完整，受浏览器限制无法起子进程 |
 
 运行环境：Flutter 3.50.0 stable / Dart 3.14.0；内核需要 Node.js 18+。字体缺失时自动降级到苹方 / 冬青黑 / 微软雅黑 / 思源黑。

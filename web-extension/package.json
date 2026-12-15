@@ -1,0 +1,18 @@
+{
+  "name": "ondra-web",
+  "version": "1.0.6",
+  "private": true,
+  "description": "空谷 Ondra Web 浏览器扩展：侧边栏轻聊 + 完整新标签页，用户自填 API。",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node ../tool/check_ondra_web.mjs",
+    "package": "node scripts/build.mjs --package"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ntars/Ondra.git",
+    "directory": "web-extension"
+  }
+}

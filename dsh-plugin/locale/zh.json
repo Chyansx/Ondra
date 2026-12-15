@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "title": "空谷核心（dsh-ondra）",
+    "description": "为空谷注入人格语气与最小本地记忆的 DeepSeek Harness 核心对话插件。"
+  },
+  "memory": {
+    "header": "以下是与你长期相关的记忆（最多 8 条，仅在相关时自然引用，不要逐条复述，也不要编造未列出的事实）：",
+    "saved": "已记下。",
+    "forgotten": "已忘记。",
+    "notFound": "没有找到对应记忆。"
+  },
+  "command": {
+    "help": "/ondra recall <关键词> | /ondra remember <内容> | /ondra status"
+  },
+  "status": {
+    "ready": "dsh-ondra 已就绪：人格与最小记忆已接入 systemPrompt。",
+    "disabled": "dsh-ondra 已禁用（fail-closed）：宿主未提供 systemPrompt 服务。"
+  }
+}

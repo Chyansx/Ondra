@@ -1,0 +1,9 @@
+{
+  "extName": "空谷 Web",
+  "extShortName": "空谷",
+  "extDescription": "侧边栏轻量聊天 + 完整新标签页；用户自填 API，带空谷人格与本地记忆。",
+  "openOptions": "设置 API",
+  "openFullPage": "完整界面",
+  "send": "发送",
+  "stop": "停止"
+}

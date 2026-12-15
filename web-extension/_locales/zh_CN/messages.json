@@ -1,0 +1,30 @@
+{
+  "extName": {
+    "message": "空谷 Ondra Web",
+    "description": "扩展名称"
+  },
+  "extShortName": {
+    "message": "空谷 Ondra",
+    "description": "扩展短名"
+  },
+  "extDescription": {
+    "message": "侧边栏轻量聊天 + 完整新标签页；用户自填 API，带空谷人格与本地记忆。",
+    "description": "扩展描述"
+  },
+  "openOptions": {
+    "message": "设置 API",
+    "description": "打开设置页"
+  },
+  "openFullPage": {
+    "message": "完整界面",
+    "description": "打开完整新标签页"
+  },
+  "send": {
+    "message": "发送",
+    "description": "发送消息"
+  },
+  "stop": {
+    "message": "停止",
+    "description": "停止生成"
+  }
+}

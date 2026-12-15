@@ -1,0 +1,70 @@
+{
+  "name": "dsh-ondra",
+  "version": "1.0.6",
+  "description": "空谷（Ondra）核心 DeepSeek Harness 插件：人格语气注入 + 最小本地记忆，仅依赖官方 cordis。",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": {
+      "import": "./lib/index.js",
+      "default": "./lib/index.js"
+    },
+    "./memory": {
+      "import": "./lib/memory.js",
+      "default": "./lib/memory.js"
+    },
+    "./client": {
+      "default": "./lib/client.js"
+    },
+    "./locale/*.json": "./locale/*.json",
+    "./shared/persona.json": "./shared/persona.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/",
+    "locale/",
+    "shared/",
+    "cordis.patch.yml",
+    "install.sh",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "test": "node ../tool/check_dsh_plugin.mjs"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "ondra",
+    "persona",
+    "memory",
+    "cordis"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.3.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    },
+    "compatibility": {
+      "dshReleases": {
+        "0.2.2-rc.5": "compatible"
+      },
+      "note": "只做核心对话：systemPrompt.section 注入人格、systemPrompt.context 注入最小本地记忆；无界面面板。宿主未提供 systemPrompt 服务时 fail-closed（logger.warn + disabled），不抛致命错。"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": ">=4.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": {
+      "optional": false
+    }
+  }
+}

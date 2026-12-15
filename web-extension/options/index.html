@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>空谷 Ondra Web · 设置</title>
+    <link rel="stylesheet" href="../lib/chat.css" />
+    <link rel="stylesheet" href="./options.css" />
+  </head>
+  <body>
+    <main class="ow-options">
+      <header>
+        <img src="../icons/icon-192.png" alt="" />
+        <div>
+          <h1>空谷 Ondra Web 设置</h1>
+          <p>API Key 只保存在本浏览器 <code>storage.local</code>，不上传、不写日志。</p>
+        </div>
+      </header>
+      <form id="settings-form">
+        <label>
+          <span>API 地址（OpenAI 兼容）</span>
+          <input id="endpoint" name="endpoint" type="url" autocomplete="off" placeholder="https://api.deepseek.com/chat/completions" required />
+          <small>支持自建/第三方 OpenAI 兼容接口；请求由浏览器直接发往你填的地址。</small>
+        </label>
+        <label>
+          <span>API Key</span>
+          <div class="ow-key-row">
+            <input id="apiKey" name="apiKey" type="password" autocomplete="off" placeholder="sk-…" required />
+            <button id="toggle-key" class="ow-ghost" type="button">显示</button>
+          </div>
+        </label>
+        <label>
+          <span>模型名</span>
+          <input id="model" name="model" type="text" autocomplete="off" placeholder="deepseek-chat" required />
+        </label>
+        <label class="ow-check">
+          <input id="autoRemember" name="autoRemember" type="checkbox" />
+          <span>自动把用户短句记入本机记忆（只在浏览器本地）</span>
+        </label>
+        <div class="ow-actions">
+          <button class="ow-primary" type="submit">保存设置</button>
+          <button id="clear-memory" class="ow-ghost" type="button">清空本机记忆</button>
+          <span id="save-status" class="ow-save-status" role="status"></span>
+        </div>
+      </form>
+      <footer>
+        <span id="version"></span>
+        <span>人格与记忆契约来自仓内 shared/persona/ondra-persona.json</span>
+      </footer>
+    </main>
+    <script type="module" src="./options.js"></script>
+  </body>
+</html>

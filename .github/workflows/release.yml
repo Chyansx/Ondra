@@ -325,6 +325,39 @@ jobs:
             Ondra-*-macos-arm64.zip
             Ondra-*-macos-arm64.dmg
 
+  plugins:
+    if: github.event_name != 'workflow_dispatch' || inputs.notes_tag == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_tag != '' && inputs.target_tag || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - name: 插件与扩展门禁
+        run: |
+          node tool/check_dsh_plugin.mjs
+          node tool/check_ondra_web.mjs
+      - name: 打 dsh 插件包与 Web 扩展包
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          (cd dsh-plugin && npm pack --pack-destination ../dist)
+          cp dsh-plugin/market/index.json dist/dsh-ondra-market-index.json
+          (cd web-extension && node scripts/build.mjs --flutter --package)
+          cp web-extension/dist/Ondra-web-*.zip web-extension/dist/Ondra-web-*.xpi web-extension/dist/Ondra-web-*.crx dist/
+          ls -lh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugins
+          path: dist/*
+
   # 只重写某个已发布 tag 的正文，不重建任何产物。
   #
   # 为什么要它：正文来源从 `--generate-notes` 换成 CHANGELOG 明文之后，
@@ -376,7 +409,7 @@ jobs:
   # 只有 tag 触发、或显式指定 target_tag 时才发布；
   # 其余 workflow_dispatch（例如只跑一遍看看）停在 Artifacts，免得误发。
   release:
-    needs: [windows, android, macos]
+    needs: [windows, android, macos, plugins]
     if: github.ref_type == 'tag' || inputs.target_tag != ''
     runs-on: ubuntu-latest
     steps:

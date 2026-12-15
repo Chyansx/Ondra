@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "title": "Ondra Core (dsh-ondra)",
+    "description": "DeepSeek Harness core dialogue plugin that injects the Ondra persona voice and minimal local memory."
+  },
+  "memory": {
+    "header": "Relevant long-term memories (up to 8; use only when relevant, do not recite them one by one, and do not invent facts not listed here):",
+    "saved": "Saved.",
+    "forgotten": "Forgotten.",
+    "notFound": "No matching memory found."
+  },
+  "command": {
+    "help": "/ondra recall <keyword> | /ondra remember <text> | /ondra status"
+  },
+  "status": {
+    "ready": "dsh-ondra is ready: persona and minimal memory are wired into systemPrompt.",
+    "disabled": "dsh-ondra is disabled (fail-closed): the host does not provide the systemPrompt service."
+  }
+}

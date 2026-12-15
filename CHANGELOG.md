@@ -4,6 +4,29 @@
 
 每个版本的小节会被 `tool/release_notes.mjs` 抽出来，**原文**作为 GitHub Release 的正文（不再用 `--generate-notes` 的提交对比链接）。所以这里写的就是用户会读到的那段话。
 
+## 1.0.6（2026-12-15）
+
+- **dsh-ondra 核心对话插件**：新增仓内 `dsh-plugin/`，可装进官方 DeepSeek Harness
+  0.2.2-rc.5 原生聊天界面。`lib/index.js` 从共享人格源注入人格语气，用最小本地
+  JSON 记忆保存 / 检索 / 注入事实，全部注册包在 `ctx.effect` 中可卸载；宿主
+  `systemPrompt` 缺席时按 `inject` 等待而不抛致命错。发布包 `dsh-ondra-1.0.6.tgz`
+  与市场索引随空谷同号 release 发布，不另立插件 tag。
+- **Ondra-web 浏览器扩展**：新增 `web-extension/`，提供侧边栏轻量聊天与三栏完整
+  新标签页，对话由用户自填 OpenAI 兼容 API（地址 / Key / 模型），不依赖本地内核。
+  Key 只存浏览器 `storage.local`，记忆本地持久化可清空；中英 locale、图标、隐私
+  政策、商店 listing、截图与构建脚本齐备，产出 Chromium `.zip` / `.crx`、Firefox
+  `.xpi` 与 Safari 工程 / zip；版本跟空谷同号，不建扩展专用 tag。
+- **跨产物一致性**：新增 `shared/persona/ondra-persona.json` 作为人格与记忆契约的
+  单源，`dsh-ondra` 与 `Ondra-web` 各自同步副本并纳入门禁；新增
+  `tool/check_dsh_plugin.mjs` 与 `tool/check_ondra_web.mjs`，覆盖版本、结构、
+  无硬编码密钥、负向探针与专用 tag 检查。
+- **动效统一与减少动态效果**：补全 70 / 120 / 150 / 300ms 时长与曲线令牌，新增
+  `OndraEntrance` 与默认路由转场；在系统开启「减少动态效果」时缩短或零化动效，
+  启动、侧栏折叠与记忆星图按同一规则响应。
+- **回归**：`flutter test` 906 通过 / 20 跳过；门禁 148 道（126 JS + 21 Python +
+  1 shell）全绿；dsh 插件与 Web 扩展结构 / 运行自测通过。商店上架、AMO 签名、
+  Apple 签名公证与真机演示仍按环境项记录。
+
 ## 1.0.5（2026-12-15）
 
 - 启动还原：`chatClient.restoreHistory` 从 `runtime.start` 里拆成独立启动步，排在内核连接之前；

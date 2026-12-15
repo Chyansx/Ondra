@@ -1,0 +1,22 @@
+{
+  "nameZh": "空谷 Web",
+  "nameEn": "Ondra-web",
+  "version": "1.0.6",
+  "summary": "侧边栏轻量聊天 + 完整新标签页；用户自填 API，带空谷人格与本地记忆。",
+  "screenshots": [
+    "assets/sidepanel.png",
+    "assets/newtab.png"
+  ],
+  "privacyPolicy": "https://github.com/ntars/Ondra/blob/main/web-extension/store/privacy-policy.md",
+  "channels": {
+    "chromium": "Chrome Web Store / Microsoft Edge Add-ons（同一 MV3 包）",
+    "firefox": "Firefox AMO（需官方签名）",
+    "safari": "Safari Extensions / Mac App Store（需 Apple 开发者签名）",
+    "sideload": "GitHub Releases 同号 release 资产"
+  },
+  "permissions": {
+    "storage": "保存用户自填 API 设置与本机记忆",
+    "sidePanel": "Chromium 侧边栏入口",
+    "<all_urls>": "允许用户自填任意 OpenAI 兼容 API 地址；扩展不内置地址、不代理请求"
+  }
+}
