@@ -64,13 +64,15 @@ else:
     else:
         ok('assets/fonts 恰好四件、无 .gitkeep')
 
-# 无第二份 ttf（排除 build/runtime/.git）
+# 无第二份 ttf（排除 build/runtime/.git 与扩展本地构建产物）
 second = []
 for p in ROOT.rglob('*.ttf'):
     rel = p.relative_to(ROOT).as_posix()
     if rel.startswith('assets/fonts/'):
         continue
-    if rel.startswith(('build/', 'runtime/')) or '/.git/' in rel or rel.startswith('.git/'):
+    if rel.startswith(('build/', 'runtime/', 'web-extension/newtab/flutter/', 'web-extension/dist/')):
+        continue
+    if '/.git/' in rel or rel.startswith('.git/'):
         continue
     second.append(rel)
 if second:

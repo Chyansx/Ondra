@@ -88,9 +88,9 @@ check(
   /notes_tag:/.test(wf) && /inputs\.notes_tag != ''/.test(wf),
 );
 check(
-  '只改正文时三个构建 job 不跑',
-  (wf.match(/inputs\.notes_tag == ''/g) || []).length === 3,
-  `守卫 ${(wf.match(/inputs\.notes_tag == ''/g) || []).length} 处，应为 3`,
+  '只改正文时四个构建 job 不跑',
+  (wf.match(/inputs\.notes_tag == ''/g) || []).length === 4,
+  `守卫 ${(wf.match(/inputs\.notes_tag == ''/g) || []).length} 处，应为 4`,
 );
 const notesJob = /\n  notes:\n([\s\S]*?)(?=\n  [a-z#])/.exec(wf);
 check('notes job 存在', notesJob !== null);
