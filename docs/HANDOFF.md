@@ -4,11 +4,18 @@
 |---|---|
 | dsh 插件 | `dsh-plugin/`（`dsh-ondra`）：官方 DSH 0.2.2-rc.5 核心对话，人格 + 本地记忆 + `inject: ['systemPrompt']`；隔离 profile 真启动无 pending / 无 `cannot get property`；`--dump-config` 含条目 |
 | Ondra-web | `web-extension/`：侧边栏 + 三栏新标签页 + 用户自填 API + SSE + 本地记忆；Chromium/Firefox/Safari manifest、中英 locale、隐私政策、listing、截图、Xcode 工程与打包脚本齐备 |
-| 门禁 | **148 道**（126 `.mjs` + 21 `.py` + 1 `.sh`）全绿；新增 `check_dsh_plugin.mjs`（127 项）与 `check_ondra_web.mjs`（176 项），含负向探针 |
+| 门禁 | **148 道**（126 `.mjs` + 21 `.py` + 1 `.sh`）全绿；新增 `check_dsh_plugin.mjs`（141 项）与 `check_ondra_web.mjs`（176 项），含负向探针 |
 | 运行自测 | Web 扩展：记忆写入/召回、设置本地保存、本机 SSE 模拟回复 + system 注入 + Authorization 头全过；dsh：真启动隔离 profile 无报错，单元级注册/卸载/注入断言全过 |
 | 测试 | `flutter test` 906 通过 / 20 跳过 |
 
 仍属账号 / 真机环节：Chrome Web Store / Edge / AMO 上传与签名、Apple 开发者签名公证、商店正式页面、真机截图验收；不静默宣称已完成。
+
+### 1.0.6 发布结果（2026-12-15）
+
+- tag `1.0.6` → `9eac8ca`；Release <https://github.com/ntars/Ondra/releases/tag/1.0.6> 已发布并设为 Latest，正文与 `node tool/release_notes.mjs 1.0.6` 输出逐字一致。
+- 13 个资产：6 个三端安装包、4 个 `Ondra-web-1.0.6` 侧载包、`dsh-ondra-1.0.6.tgz`、`dsh-ondra-market-index.json`、`SHA256SUMS.txt`。
+- CI：`gates`、`Desktop plugin features`、发布任务里的 `plugins` / `android` / `windows` 成功；`macos` hosted runner 排队后被取消，macOS arm64 产物由本机同版本 Flutter 构建并 ad-hoc 签名补发，Release 由 `gh release create` 发布（未另改 tag）。
+- npm 公开渠道未发布：本机与 CI 均无 npm 登录凭据；当前可用渠道为 GitHub Releases + 市场索引 <https://raw.githubusercontent.com/ntars/Ondra/main/dsh-plugin/market/index.json>（git `source`）+ Release 的 `dsh-ondra-1.0.6.tgz`。
 
 ## 动效收敛（2026-12-15 · 并入 1.0.6）
 
