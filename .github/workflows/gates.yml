@@ -175,6 +175,16 @@ jobs:
       - name: runtime boot (agent-only)
         run: node tool/check_runtime_boot.mjs
 
+      # 2026-12-15 新增：聊天历史启动还原、装配一致性、23 个插件盲区探针、
+      # 配置段 effect 生命周期。本地全量门禁靠 tool/check_* 自动发现；CI 这里
+      # 显式跑一遍，避免新增门禁只在本地绿、云端无人执行。
+      - name: historical and plugin probe gates
+        run: |
+          node tool/check_chat_history.mjs
+          node tool/check_seed_manifest.mjs
+          node tool/check_schema_register_effect.mjs
+          for f in tool/check_plugin_probe_*.mjs; do node "$f"; done
+
       - name: flutter tests
         run: |
           set -o pipefail
