@@ -133,7 +133,7 @@
         - ondra-store-sqlite
         - ondra-config-schema
     # 合并版情绪：四项可调（总开关 / 表达门槛 / 呼吸 / 离席判定）。
-    # 与上面三个拆分件并存是有意的——拆分件各管一摊、没有「表达门槛」与
+    # 与其他情绪拆分件并存是有意的——拆分件各管一摊、没有「表达门槛」与
     # 「离席判定」，接管它们属 P3-03。
     - id: ondra-emotion
       name: '@ondra/cordis-plugin-ondra-emotion'
@@ -145,12 +145,11 @@
         express-level: subtle
         breath: true
         away-after-ms: 90000
-    # 关系：阶段 1–5 只升不降，信任 0…1 落 `relationship` 表。
-    # 主动开口要过三道闸（阶段 / 冷却 / 单日额度），所以它与 proactive-* 那几个
-    # 旧包并存时只负责「能不能」，说什么仍由表达层决定。
+    # 关系：按角色保存四维和五个长期里程碑。主动开口看熟悉度、冷却与单日额度。
     - id: ondra-relationship
       name: '@ondra/cordis-plugin-ondra-relationship'
       inject:
+        - ondra-store-sqlite
         - ondra-config-schema
       config:
         enable: true
@@ -199,12 +198,6 @@
       inject:
         - ondra-config-schema
       disabled: false
-    - id: ondra-emotion-stage
-      name: '@ondra/cordis-plugin-ondra-emotion-stage'
-      disabled: false
-      inject:
-        - ondra-store-sqlite
-        - ondra-config-schema
     - id: ondra-evidence-gate
       name: '@ondra/cordis-plugin-ondra-evidence-gate'
       inject:
@@ -220,7 +213,7 @@
       name: '@ondra/cordis-plugin-ondra-filter-chain'
       config:
         # 基础聊天不能被模型评审卡死：评审说「重新生成」时当前内核没有
-        # 回环能力，最终只会给用户吐一条系统错误。九步过滤本身照常生效。
+        # 回环能力，最终只会给用户吐一条系统错误。过滤链照常生效。
         review-enabled: false
         # “1+1 等于几？”这类正确答案可能只有一个字；默认 minChars=2
         # 会把合法短答整段拒收，最终 turn/end 报过滤失败。
@@ -232,7 +225,6 @@
       inject:
         - ondra-persona-core
         - ondra-emotion-express
-        - ondra-emotion-stage
         - ondra-config-schema
     - id: ondra-first-meet
       name: '@ondra/cordis-plugin-ondra-first-meet'
@@ -447,6 +439,14 @@
       name: '@ondra/cordis-plugin-ondra-organ-host'
       inject:
         - ondra-config-schema
+    # sdk-minimal 的缺省身份是软件工程助手。空谷由 Skill 提供身份，
+    # 只继承部署方显式填写的前缀，保留宿主工具和权限约束。
+    - id: system-prompt
+      name: '@deepseek-ai/dsh-system-prompt'
+      config:
+        includeHarnessIdentity: false
+        includeRuntimeContext: false
+        personaPrefix: !!js "process.env.DSH_SYSTEM_PROMPT ?? ''"
     - id: ondra-persona-assemble
       name: '@ondra/cordis-plugin-ondra-persona-assemble'
       inject:

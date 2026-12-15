@@ -37,6 +37,11 @@ PLACEHOLDER = re.compile(
 LUNAR_SOURCE = ROOT / "plugin-profile/node_modules/@ondra/cordis-plugin-ondra-live/lib/vendor/lunar-javascript-1.7.7/lunar.cjs"
 LUNAR_SHA256 = "9750324bfe1aa63c146f8c72b1143df924466c11c8a5277d7d9225c541a18aaa"
 
+# A legacy plugin digest can contain eleven consecutive phone-like digits.
+# Match the whole entry so comments and other values are still scanned.
+LEGACY_PLUGIN_HASHES = ROOT / 'lib/app/legacy_plugin_hashes.dart'
+PLUGIN_HASH_ENTRY = re.compile(r"\s*'[0-9a-f]{64}',\s*")
+
 
 def main() -> int:
     hits: list[str] = []
@@ -60,7 +65,10 @@ def main() -> int:
                 if PLACEHOLDER.search(line):
                     continue
                 for label, pattern in PATTERNS:
-                    if label == 'cn-mobile' and known_calendar:
+                    if label == 'cn-mobile' and (
+                        known_calendar
+                        or (p == LEGACY_PLUGIN_HASHES and PLUGIN_HASH_ENTRY.fullmatch(line))
+                    ):
                         continue
                     if pattern.search(line):
                         hits.append(f'{p.relative_to(ROOT)}:{n}: {label}')

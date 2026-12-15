@@ -1,59 +1,37 @@
 #!/usr/bin/env node
-/**
- * §6.6.6 输出过滤九步链门禁。
- *
- * 守着手册里四条不能改的约束：
- *   1. 九步都在、id 固定（顺序由 `STEP_IDS` 决定，代码书写位置不算）
- *   2. `filter.disabled: readonly StepName[]` 单步开关真的能关掉那一步
- *   3. **唯 ③ 硬红线终止整轮**——命中后不再跑后面的步，且硬红线自己要被记进报告
- *   4. 单步异常不许冒泡（过滤是减法，少减一刀不影响能不能发）
- *
- * 另外如实报两个与手册不一致的地方（不擅自改，只报）：
- *   - ⑦ 情绪一致性没有独立步骤
- *   - `repeat-4gram`（手册 ⑨ 兜底）排在 `service-tone`（⑧ 口语化）之前
- *
- * 用法：node tool/check_filter_chain.mjs
- */
-const ONDRA = new URL('../plugin-profile/node_modules/@ondra', import.meta.url).pathname.replace(/\/$/, '');
-const LIB = `${ONDRA}/cordis-plugin-ondra-filter-chain/lib`;
+// 关系进度已从输出过滤中移除。验证其余步骤的实际顺序、单步开关、硬红线与情绪表达。
+const LIB = new URL('../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-filter-chain/lib/', import.meta.url);
 
 const fail = [];
 const ok = [];
-const warn = [];
-
-/** 手册 §6.6.6 九步的名字（顺序即手册顺序）。 */
-const HANDBOOK = [
-    '草稿腔', 'AI 自我暴露', '硬红线', '关系越线', '阶段适配',
-    '长度与分条', '情绪一致性', '口语化', '最终兜底',
+const expected = [
+    'strip-draft', 'ai-self-expose', 'hard-redline', 'relation-redline',
+    'narration-trim', 'emotion-consistency', 'service-tone', 'length-fallback',
 ];
 
-const { Filter } = await import(`${LIB}/service.js`);
-const { STEP_IDS } = await import(`${LIB}/types.js`);
-const { PASSES } = await import(`${LIB}/passes.js`);
-const settings = await import(`${LIB}/settings.js`);
+const { Filter } = await import(new URL('service.js', LIB));
+const { STEP_IDS, STEP_SPECS } = await import(new URL('types.js', LIB));
+const { PASSES } = await import(new URL('passes.js', LIB));
+const settings = await import(new URL('settings.js', LIB));
 
 const log = { info() {}, warn() {}, debug() {}, error() {} };
-/** 造一个实例；四个上游一律给 undefined，让依赖步静默跳过（它们本来就该能缺席）。 */
+/** 造一个实例；三个上游一律给 undefined，让依赖步静默跳过（它们本来就该能缺席）。 */
 const make = (cfg) => new Filter({
     settings: settings.completeConfig(cfg),
     log,
     now: () => Date.now(),
     persona: () => undefined,
-    stage: () => undefined,
     express: () => undefined,
     gateway: () => undefined,
 });
 
-// ── 1. 九步都在，且顺序稳定 ────────────────────────────────────────────────
-if (STEP_IDS.length === 9)
-    ok.push(`九步齐（${STEP_IDS.length} 步）`);
+// 1. 对外声明、实现、执行顺序必须一致。重复句检测属于最终兜底。
+if (STEP_IDS.join('>') === expected.join('>') &&
+    STEP_SPECS.every(({ id, order }, i) => expected[i] === id && order === i && typeof PASSES[id] === 'function'))
+    ok.push('输出过滤步骤与声明一致');
 else
-    fail.push(`STEP_IDS 只有 ${STEP_IDS.length} 步，手册要求九步`);
+    fail.push('检查过滤步骤的声明、顺序及实现');
 
-for (const id of STEP_IDS) {
-    if (typeof id !== 'string' || id === '')
-        fail.push(`步骤 id 非法：${JSON.stringify(id)}`);
-}
 // 顺序由 STEP_IDS 决定，抽一次 run 的报告看它是否照 STEP_IDS 走。
 const probe = make({}).run({ text: '一句话。' });
 const order = probe.steps.map(s => s.step);
@@ -76,8 +54,9 @@ else
     fail.push(`disabled 未过滤脏值：${JSON.stringify(dirty)}`);
 
 const DRAFT = '首先，让我来分析一下这个问题。其次，这是第二句。';
-const full = make({}).run({ text: DRAFT });
-const offStep = make({ disabled: ['strip-draft'] }).run({ text: DRAFT });
+const full = make({ styleCleanup: true }).run({ text: DRAFT });
+const offStep = make({ styleCleanup: true, disabled: ['strip-draft'] }).run({ text: DRAFT });
+if (full.text.includes('首先')) fail.push('主动开启套话过滤后没有去掉草稿句');
 if (full.steps.length - offStep.steps.length === 1)
     ok.push(`关掉一步后步数减一（${full.steps.length} → ${offStep.steps.length}）`);
 else
@@ -94,10 +73,10 @@ if (hard.hardCut === true)
     ok.push('硬红线命中后 hardCut=true');
 else
     fail.push('硬红线命中后 hardCut 仍为 false——手册要求 terminate');
-if (hard.steps.length < 9)
+if (hard.steps.length === expected.indexOf('hard-redline') + 1)
     ok.push(`硬红线命中后提前终止（跑 ${hard.steps.length} 步 / 共 ${STEP_IDS.length}）`);
 else
-    fail.push('硬红线命中后仍跑完九步——该整轮作废的回复还在被精修');
+    fail.push('硬红线命中时未在正确步骤终止');
 // 终止的那一步本身必须被记录：先 break 再记账会让报告里只剩前两步。
 if (hard.steps.some(s => s.step === 'hard-redline'))
     ok.push('硬红线自己出现在报告里');
@@ -105,8 +84,8 @@ else
     fail.push('硬红线没被记进 steps——报告里看不到它，读者会以为它没跑');
 // 不命中时不许提前终止。
 const clean = make({}).run({ text: DRAFT });
-if (clean.hardCut === false && clean.steps.length === 9)
-    ok.push('未命中硬红线时九步全跑');
+if (clean.hardCut === false && clean.steps.length === expected.length)
+    ok.push('未命中硬红线时过滤链完整执行');
 else
     fail.push(`未命中硬红线却提前终止：hardCut=${clean.hardCut}，步数=${clean.steps.length}`);
 
@@ -118,7 +97,6 @@ const boom = new Filter({
     log,
     now: () => Date.now(),
     persona: () => { throw new Error('模拟上游炸了'); },
-    stage: () => undefined,
     express: () => undefined,
     gateway: () => undefined,
 });
@@ -130,13 +108,10 @@ catch (error) {
     fail.push(`上游抛错把 run() 打穿了：${error?.message ?? error}`);
 }
 
-// ── 4.5 第 ⑦ 步：情绪一致性真的能拦下「报数值」 ──────────────────────────
-//
-// 手册 §6.5 第 5 条：「不许在正文里报数值、说「我的情绪是 X」」。这一条在
-// 实现里长期是空的（⑦ 位置被 repeat-4gram 占着），所以单独验行为，不只是验存在。
+// 5. 情绪过滤必须保留自然表达，去除内部数值与标签。
 const emotionPass = PASSES['emotion-consistency'];
 if (typeof emotionPass !== 'function') {
-    fail.push('第 ⑦ 步 emotion-consistency 没有执行体');
+    fail.push('情绪过滤 emotion-consistency 没有执行体');
 }
 else {
     const mustStrip = [
@@ -152,11 +127,11 @@ else {
         if (out.text.includes('0.62') || out.text.includes('0.4') || out.text.includes('0.7')
             || out.text.includes('难过') || out.text.includes('轻松')) {
             bad += 1;
-            fail.push(`⑦ 没拦下「${why}」：${JSON.stringify(text)} → ${JSON.stringify(out.text)}`);
+            fail.push(`情绪过滤没拦下「${why}」：${JSON.stringify(text)} → ${JSON.stringify(out.text)}`);
         }
     }
     if (bad === 0)
-        ok.push(`⑦ 拦下 ${mustStrip.length} 类「报数值 / 报情绪」句式`);
+        ok.push(`情绪过滤拦下 ${mustStrip.length} 类「报数值 / 报情绪」句式`);
 
     /*
      * 反向：正常表达情绪不能被删。这一步的全部意义是区分「她在表达」与
@@ -168,62 +143,21 @@ else {
         const out = emotionPass(text, { settings: {} });
         if (out.text !== text) {
             keptBad += 1;
-            fail.push(`⑦ 误删正常表达：${JSON.stringify(text)} → ${JSON.stringify(out.text)}`);
+            fail.push(`情绪过滤误删正常表达：${JSON.stringify(text)} → ${JSON.stringify(out.text)}`);
         }
     }
     if (keptBad === 0)
-        ok.push(`⑦ 不误删 ${mustKeep.length} 条正常情绪表达`);
-}
-
-// ── 5. 与手册不一致处：只报不改 ──────────────────────────────────────────
-const EMOTION_STEP = STEP_IDS.some(id => /emotion|mood|tone-consistency/.test(id));
-if (!EMOTION_STEP) {
-    warn.push('第 ⑦ 项「情绪一致性（与 emotion 投影对齐）」没有独立步骤：'
-        + '`emotionShrink` 只影响第 6 步的长度上限，不检查语气与情绪投影是否一致');
-}
-const iRepeat = STEP_IDS.indexOf('repeat-4gram');
-const iTone = STEP_IDS.indexOf('service-tone');
-if (iRepeat !== -1 && iTone !== -1 && iRepeat < iTone) {
-    warn.push(`顺序与手册第 ⑧⑨ 项相反：repeat-4gram（手册 ⑨ 兜底）排在第 ${iRepeat + 1} 位，`
-        + `service-tone（手册 ⑧ 口语化）在第 ${iTone + 1} 位。`
-        + '手册的理由是「⑧ 前置会把未被红线拦下的危险句改得更像人话」，'
-        + '这条反过来也要考虑：兜底先跑会让口语化在「已判重复」的文本上继续加工');
-}
-/*
- * 九步名对拍。原来是「不是一一对应，第 6/9 两项都由两步实现」，那说的是
- * ⑦ 位置被 repeat-4gram 占着、而 ⑨ 只有 length-fallback 一段的旧状态。
- * 现在七位是 emotion-consistency、重复句并进了 length-fallback，九步一一对齐。
- */
-const MAPPING = {
-    'strip-draft': '草稿腔',
-    'ai-self-expose': 'AI 自我暴露',
-    'hard-redline': '硬红线',
-    'relation-redline': '关系越线',
-    'stage-redline': '阶段适配',
-    'narration-trim': '长度与分条',
-    'emotion-consistency': '情绪一致性',
-    'service-tone': '口语化',
-    'length-fallback': '最终兜底',
-};
-const unmapped = STEP_IDS.filter(id => MAPPING[id] === undefined);
-if (unmapped.length === 0 && STEP_IDS.length === HANDBOOK.length) {
-    ok.push(`九步与手册一一对应：${STEP_IDS.map(id => MAPPING[id]).join(' → ')}`);
-}
-else {
-    fail.push(`九步与手册对不上：未映射 ${unmapped.join(',') || '无'}；`
-        + `步数 ${STEP_IDS.length} vs 手册 ${HANDBOOK.length}`);
+        ok.push(`情绪过滤不误删 ${mustKeep.length} 条正常情绪表达`);
 }
 
 // ── 汇总 ─────────────────────────────────────────────────────────────────
 for (const line of ok)
     console.log(`OK  ${line}`);
-for (const line of warn)
-    console.log(`WARN ${line}`);
 if (fail.length > 0) {
-    console.error(`FAIL 过滤九步链：${fail.length} 项不合规 / ${ok.length} 项通过`);
+    console.error(`FAIL 输出过滤链：${fail.length} 项不合规 / ${ok.length} 项通过`);
     for (const line of fail)
         console.error(`  - ${line}`);
     process.exit(1);
 }
-console.log(`OK 过滤九步链门禁通过（${ok.length} 项断言 / ${warn.length} 项警告）`);
+console.log(`OK 输出过滤链门禁通过（${ok.length} 项断言）`);
 process.exit(0);

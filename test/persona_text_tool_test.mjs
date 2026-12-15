@@ -74,6 +74,25 @@ test('persona reference tools list only whitelisted files and read their text', 
   assert.match(large.error, /超过/);
 });
 
+test('only the effective persona can list and read references, even with a stale explicit id', () => {
+  const path = 'references/flower.md';
+  const h = harness({
+    activeId: 'first',
+    files: [{ path }],
+    texts: { ['first:' + path]: '栀子', ['second:' + path]: '木棉' },
+  });
+  const read = h.registered.get(PERSONA_TEXT_TOOLS.read);
+  const list = h.registered.get(PERSONA_TEXT_TOOLS.list);
+  assert.equal(read.execute({ path, personaId: 'first' }).text, '栀子');
+  h.core.resolveId = () => 'second';
+  assert.equal(read.execute({ path }).text, '木棉');
+  assert.equal(list.execute({}).personaId, 'second');
+  assert.match(read.execute({ path, personaId: 'first' }).error, /当前角色/);
+  const denied = list.execute({ personaId: 'first' });
+  assert.match(denied.error, /当前角色/);
+  assert.deepEqual(denied.references, []);
+});
+
 test('persona reference tools report missing active persona without throwing', () => {
   const h = harness({ activeId: null });
   const result = h.registered.get(PERSONA_TEXT_TOOLS.read).execute({ path: 'references/x.md' });

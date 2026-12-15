@@ -16,6 +16,8 @@ const third = '我差点看成了鹅';
 const continuation = '后来我把那张蓝色车票夹回扉页了。';
 const openingCue = '点开对方的私聊框';
 const replyCue = '如果对方接着问你刚才主动说的事';
+const shareCue = '角色 Skill 没写分享方式时';
+const chatCue = '【接话参考】';
 
 String systemText(List<dynamic> messages) => messages
     .lastWhere((m) => m['role'] == 'system')['content']
@@ -145,9 +147,7 @@ void main() {
             mode,
           ]);
           expect(setup.exitCode, 0, reason: setup.stderr.toString());
-          final history = JsonlChatHistoryStore(
-            path: '${home.path}/.ondra/chat/history.jsonl',
-          );
+          late JsonlChatHistoryStore history;
           Future<void> open() async {
             transport = StdioDshTransport(
               desktopProactive: true,
@@ -182,6 +182,7 @@ void main() {
               inheritLoginShellEnvironment: false,
               turnTimeout: const Duration(seconds: 15),
             );
+            history = transport!.preparePersona('oh-jingjing')! as JsonlChatHistoryStore;
             client = ChatClient(transport: transport, history: history);
             await client!.restoreHistory();
             await client!.connect();
@@ -215,6 +216,8 @@ void main() {
             await until(() => client!.messages.isNotEmpty);
             expect(requests, hasLength(1));
             expect(client!.messages.single.text, '我下午走到图书馆门口，一摸包，书没带。');
+            expect(systemText(requests.single), contains(shareCue));
+            expect(systemText(requests.single), isNot(contains(chatCue)));
             final diary = await client!.dailyLife({'action': 'view'});
             final events = diary['experiences'] as List;
             expect(events[0]['disclosures'], isNull);
@@ -274,6 +277,10 @@ void main() {
               await until(() => client!.messages.isNotEmpty);
               expect(client!.messages.single.text, '面试材料记得带。');
               expect(requests, hasLength(1));
+              final reminder = systemText(requests.single);
+              expect(reminder, contains('提醒时说清惦记的具体事项'));
+              expect(reminder, isNot(contains(shareCue)));
+              expect(reminder, isNot(contains(chatCue)));
               final current = await client!.dailyLife({'action': 'view'});
               expect(current['experiences'], isEmpty);
               evidence = true;
@@ -286,7 +293,7 @@ void main() {
           } else if (['empty', 'stranger', 'quiet', 'cooling'].contains(mode)) {
             await Future<void>.delayed(const Duration(seconds: 3));
             expect(
-              File('${home.path}/.ondra/dsh/desktop-session.inbox')
+              File('${home.path}/.ondra/sessions/desktop/role-oh-jingjing/current.txt.inbox')
                   .existsSync(),
               isTrue,
             );
@@ -299,6 +306,8 @@ void main() {
             expect(client!.messages, isEmpty);
             expect((await history.load()).records, isEmpty);
             if (mode == 'skip') {
+              expect(systemText(requests.single), contains(shareCue));
+              expect(systemText(requests.single), contains('{"action":"skip"}'));
               await transport!.close();
               client!.dispose();
               await open();
@@ -329,6 +338,8 @@ void main() {
             expect(requests, hasLength(2));
             expect(systemText(requests.last), isNot(contains(openingCue)));
             expect(systemText(requests.last), isNot(contains(replyCue)));
+            expect(systemText(requests.last), contains(chatCue));
+            expect(jsonEncode(requests.last), isNot(contains(shareCue)));
             expect(offeredTools.first, isEmpty);
             expect(offeredTools.last, isNotEmpty);
             expect(
@@ -344,6 +355,8 @@ void main() {
             );
             expect(client!.messages.map((m) => m.text), [first, second, third]);
             expect(systemText(requests.first), contains(openingCue));
+            expect(systemText(requests.first), contains(shareCue));
+            expect(systemText(requests.first), isNot(contains(chatCue)));
             final input = jsonEncode(requests.first);
             expect(input, contains('local-ticket'));
             expect(input, contains('local-hardware'));
@@ -356,6 +369,8 @@ void main() {
               expect(requests, hasLength(2));
               expect(systemText(requests.last), contains(replyCue));
               expect(systemText(requests.last), contains('对方换了话题'));
+              expect(jsonEncode(requests.last), isNot(contains(shareCue)));
+              expect(systemText(requests.last), isNot(contains(chatCue)));
               expect(systemText(requests.last), isNot(contains(openingCue)));
               evidence = true;
               return;
@@ -367,7 +382,9 @@ void main() {
             final cooldown = File('${home.path}/.ondra/user/proactive-reason.json').readAsStringSync();
             expect(cooldown, contains(':local-ticket'));
             expect(cooldown, isNot(contains(':local-hardware')));
-            expect(jsonEncode(requests.first), contains('试探'));
+            expect(systemText(requests.first), contains('【相处分寸】'));
+            expect(input, isNot(contains('你们现在是')));
+            expect(input, isNot(contains('stageLabel')));
             final daily = await Process.run(exe, [
               '--input-type=module',
               '-e',
@@ -389,6 +406,14 @@ void main() {
             expect(client!.messages.map((m) => m.text).last, continuation);
             expect(requests, hasLength(2));
             expect(systemText(requests.last), contains(replyCue));
+            expect(jsonEncode(requests.last), isNot(contains(shareCue)));
+            expect(systemText(requests.last), isNot(contains(chatCue)));
+            for (final request in requests) {
+              final system = systemText(request);
+              expect(system, contains('【角色 Skill】'));
+              expect(system, isNot(contains('helpful software engineer assistant')));
+              expect(system, isNot(contains('powered by DeepSeek Harness')));
+            }
             expect(jsonEncode(requests.last), isNot(contains('local-hardware')));
             expect(systemText(requests.last), isNot(contains(openingCue)));
             expect(offeredTools.last, isNotEmpty);
@@ -406,8 +431,29 @@ void main() {
             expect(await client!.send('我到家了'), SendOutcome.sent);
             expect(client!.messages.last.text, '到家就好。');
             expect(requests, hasLength(3));
+            for (final request in requests) {
+              expect('【相处分寸】'.allMatches(jsonEncode(request)), hasLength(1));
+            }
+            final relation = await Process.run(exe, [
+              '--input-type=module',
+              '-e',
+              "import {DatabaseSync} from 'node:sqlite'; "
+              "const db = new DatabaseSync(process.argv[1], {readOnly: true}); "
+              "console.log(JSON.stringify(db.prepare('select persona_id, stage, interactions, trust, affection from v_relationship').all()));",
+              '${home.path}/.ondra/user/ondra.db',
+            ]);
+            expect(relation.exitCode, 0, reason: relation.stderr.toString());
+            final row = (jsonDecode(relation.stdout as String) as List).single;
+            expect(row['persona_id'], 'oh-jingjing');
+            expect(row['interactions'], 2);
+            expect(row['stage'], 2);
+            expect(row['trust'], closeTo(0.32, 1e-8));
+            // The first reply follows a delivered share, the second is an ordinary turn.
+            expect(row['affection'], closeTo(0.116, 1e-8));
             expect(systemText(requests.last), isNot(contains(replyCue)));
             expect(systemText(requests.last), isNot(contains(openingCue)));
+            expect(chatCue.allMatches(jsonEncode(requests.last)), hasLength(1));
+            expect(jsonEncode(requests.last), isNot(contains(shareCue)));
             // Simulate the UI closing before its append; the durable kernel receipt fills the gap.
             await transport!.close();
             client!.dispose();

@@ -6,7 +6,7 @@
   "closable": false,
   "owner": "ondra-core",
   "kind": "implementation",
-  "summary": "阶段 / 信任 / 主动额度",
+  "summary": "四维关系 / 五阶段 / 主动额度",
   "provides": [
     "关系与主动服务（内核侧，键 relationship）"
   ],

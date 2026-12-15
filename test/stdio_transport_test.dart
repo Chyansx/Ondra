@@ -61,6 +61,80 @@ void main() {
     client.dispose();
   });
 
+  test('按人设接续内核和界面，仅第一个角色继承旧聊天；只改身份不换会话', () async {
+    final transport = fixture.transport(desktopProactive: true);
+    final client = ChatClient(transport: transport, history: MemoryChatHistoryStore());
+    addTearDown(client.dispose);
+    final data = '${fixture.home.path}/.ondra';
+    final profile = File('$data/dsh/profiles/ondra/cordis.patch.yml');
+    final legacy = File('$data/chat/history.jsonl')..parent.createSync(recursive: true);
+    final oldPointer = File('$data/dsh/desktop-session');
+    Directory('$data/dsh/sessions').createSync(recursive: true);
+    const oldId = 'ondra-101-1';
+    oldPointer.writeAsStringSync(oldId);
+    File('${fixture.home.path}/sessions.json').writeAsStringSync(jsonEncode({oldId: ['旧约定']}));
+    const oldText = '{"role":"user","text":"旧约定","at":1}\n';
+    legacy.writeAsStringSync(oldText);
+    Future<void> open(String id, {String relation = 'skill'}) async {
+      await client.pauseKernel();
+      await client.closeTransport();
+      profile.writeAsStringSync('''
+- insert:
+    - id: ondra-persona-loader
+      name: '@ondra/cordis-plugin-ondra-persona-loader'
+      config:
+        activePersona: sample
+        active-persona: $id
+    - id: ondra-persona-core
+      name: '@ondra/cordis-plugin-ondra-persona-core'
+      config:
+        relation-overrides: '{"$id":{"id":"$relation"}}'
+''');
+      await client.usePersonaHistory(transport.preparePersona('sample'));
+      await client.resumeKernel();
+      expect(client.connected, isTrue, reason: client.offlineReason);
+    }
+    Future<void> say(String text) async {
+      expect(await client.send(text), SendOutcome.sent, reason: client.offlineReason);
+    }
+
+    await open('role-a');
+    expect(client.messages.single.text, '旧约定');
+    expect(transport.sessionId, oldId);
+    await say('history');
+    expect(client.messages.last.text, '旧约定');
+    await say('白猫');
+    await open('role-b');
+    final b = transport.sessionId;
+    expect(b, isNot(oldId));
+    expect(client.messages, isEmpty);
+    await say('渡船');
+    await open('role-b', relation: 'elder');
+    expect(transport.sessionId, b);
+    expect(client.messages.map((m) => m.text), ['渡船', 'reply:渡船']);
+    await say('history');
+    expect(client.messages.last.text, '渡船');
+    await open('role-a');
+    expect(transport.sessionId, oldId);
+    expect(client.messages.last.text, 'reply:白猫');
+    expect(client.messages.any((m) => m.text.contains('渡船')), isFalse);
+    await say('history');
+    expect(client.messages.last.text, '旧约定|history|白猫');
+    await client.newConversation();
+    final freshA = transport.sessionId;
+    expect(freshA, isNot(oldId));
+    await say('新话题');
+    await open('role-b');
+    expect(transport.sessionId, b);
+    expect(client.messages.last.text, '渡船');
+    await open('role-a');
+    expect(transport.sessionId, freshA);
+    expect(client.messages.map((m) => m.text), ['新话题', 'reply:新话题']);
+    expect(legacy.readAsStringSync(), oldText);
+    expect(oldPointer.readAsStringSync(), oldId);
+    await client.closeTransport();
+  });
+
   test('initialize 拒绝后清理进程，重连重新握手且清除旧错误', () async {
     final transport = fixture.transport(scenario: 'reject-initialize-once');
     await expectLater(
@@ -652,6 +726,7 @@ class _Fixture {
 
   StdioDshTransport transport({
     String scenario = '',
+    bool desktopProactive = false,
     int exitDelayMs = 0,
     String? dshHome,
     List<String>? binaryArgs,
@@ -667,6 +742,7 @@ class _Fixture {
     // 预建隔离 profile，fixture 不加载真实内核或触发种子复制的权限操作。
     Directory('$kernelHome/profiles/ondra').createSync(recursive: true);
     return _transport = StdioDshTransport(
+      desktopProactive: desktopProactive,
       inheritLoginShellEnvironment: false,
       binary: node,
       binaryArgs: [

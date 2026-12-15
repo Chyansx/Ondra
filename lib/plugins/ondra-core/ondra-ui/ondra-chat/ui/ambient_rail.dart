@@ -1,6 +1,9 @@
 import '../../../../../app/i18n.dart';
+
 import 'package:material_ui/material_ui.dart' hide Text;
+
 import '../../../../../design/text_i18n.dart';
+
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
 import '../../../../../app/demo_flag.dart';
@@ -18,6 +21,7 @@ import '../../../../../design/primitives.dart';
 import '../../../../../design/skin.dart';
 import '../../../../../design/tokens.dart';
 import './chat_client.dart';
+import './relationship_builder.dart';
 import './relationship_reading.dart';
 import './neuron_backdrop.dart';
 import './withdrawal_source_error.dart';
@@ -209,65 +213,33 @@ class _RailBody extends StatelessWidget {
   }
 }
 
-/// 表头下面那一条：关系到第几阶、信任多少。
-///
-/// ## 为什么只放这两个数
-///
-/// 手册 §6.5.6 说得很清楚：关系只有一个 `trust` 与一个 `stage`，
-/// `familiarity` / `weightOwner` 都是现算的派生量。面板上多画一个
-/// 「亲密度」就是在给派生量发身份证，用户会开始问「为什么亲密度涨了信任没涨」。
-///
-/// ## 为什么读不到就什么都不画
-///
-/// 「敌意 0%」是一个**真实读数**，会让人以为她真的在生气。读不到（插件没装、
-/// 表还没建、库被锁）与「刚认识所以是敌意」是两件事，界面必须分开说。
-class _RelationshipStrip extends StatefulWidget {
+/// 阶段概括长期关系，横条只代表信任。悬停或长按可看四维。
+class _RelationshipStrip extends StatelessWidget {
   const _RelationshipStrip();
 
   @override
-  State<_RelationshipStrip> createState() => _RelationshipStripState();
-}
+  Widget build(BuildContext context) => RelationshipBuilder(builder: _content);
 
-class _RelationshipStripState extends State<_RelationshipStrip> {
-  RelationshipReading? _reading;
-  bool _loaded = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    try {
-      final reading = await relationshipLoader();
-      if (!mounted) return;
-      setState(() {
-        _reading = reading;
-        _loaded = true;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _loaded = true);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _content(
+    BuildContext context,
+    RelationshipReading? reading,
+    bool loaded,
+  ) {
     final s = OndraSkin.of(context);
     // 还没读完时保持占位高度，避免读到数据那一刻整栏往上跳一格。
-    if (!_loaded) return const SizedBox(height: 26);
-    final reading = _reading;
+    if (!loaded) return const SizedBox(height: 26);
     if (reading == null) {
       return Padding(
         padding: const EdgeInsets.only(left: 16, right: 54, bottom: 6),
         child: Text(
-          '还没记下关系',
+          personaClient.pendingPackChange ? '重连后切换角色和对话' : '还没记下关系',
           style: ondraText(11, color: s.ink40, height: 16 / 11),
         ),
       );
     }
 
+    final metrics = reading.percentages;
+    final trust = '${OndraI18nScope.translate(context, '信任')} ${metrics['信任']}';
     return Padding(
       padding: const EdgeInsets.only(left: 16, right: 54, bottom: 8),
       child: Column(
@@ -277,24 +249,31 @@ class _RelationshipStripState extends State<_RelationshipStrip> {
             children: [
               Text(
                 reading.stageLabel,
-                style: ondraText(11, weight: 500, color: s.ink60, height: 16 / 11),
+                style: ondraText(
+                  11,
+                  weight: 500,
+                  color: s.ink60,
+                  height: 16 / 11,
+                ),
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  reading.knownDays <= 0
-                      ? '刚认识'
-                      : '认识 ${reading.knownDays} 天',
+                  reading.daysLabel(context),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: ondraText(11, color: s.ink40, height: 16 / 11),
                 ),
               ),
-              Text(
-                // 信任是 0…1 的数，界面按百分比显示；保留整数，0.07 显示成 7%
-                // 而不是 0.07——「信任 0.07」读起来像个分数，不像程度。
-                '${(reading.ratio * 100).round()}%',
-                style: ondraText(11, color: s.ink60, height: 16 / 11),
+              Tooltip(
+                message: [
+                  for (final item in metrics.entries)
+                    '${OndraI18nScope.translate(context, item.key)} ${item.value}',
+                ].join(' · '),
+                child: Text(
+                  trust,
+                  style: ondraText(11, color: s.ink60, height: 16 / 11),
+                ),
               ),
             ],
           ),
@@ -1104,9 +1083,7 @@ class _WithdrawalRecoveryState extends State<_WithdrawalRecovery> {
       if (mounted) {
         OndraToast.show(
           context,
-          error is StateError
-              ? '${error.message}'
-              : '独立聊天启动失败，请检查空谷的安装和资料目录。',
+          error is StateError ? error.message : '独立聊天启动失败，请检查空谷的安装和资料目录。',
           ok: false,
         );
       }

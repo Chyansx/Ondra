@@ -66,6 +66,10 @@ void main() {
   });
 
   test('首次备份：收该收的，跳过该跳的', () async {
+    const chat = 'sessions/desktop/role-oh-jingjing';
+    await _write('$chat/current.txt', 'ondra-100-1');
+    await _write('$chat/history.jsonl', '{"role":"user","at":1,"text":"旧约定"}');
+    await _write('$chat/current.txt.inbox', 'local-path');
     final result = await engine.create();
     expect(result.ok, isTrue, reason: result.message);
 
@@ -75,6 +79,8 @@ void main() {
     final paths = overview.snapshots.first.files.map((f) => f.path).toSet();
     expect(paths, contains('user/beichen/profile.json'));
     expect(paths, contains('prefs.json'));
+    expect(paths, containsAll(['$chat/current.txt', '$chat/history.jsonl']));
+    expect(paths, isNot(contains('$chat/current.txt.inbox')));
     expect(
       paths,
       containsAll([

@@ -84,7 +84,6 @@ const _chineseNames = {
   'ondra-emotion-diffuse': '情绪扩散',
   'ondra-emotion-express': '情绪表现',
   'ondra-emotion-project': '情绪投影',
-  'ondra-emotion-stage': '情绪阶段',
   'ondra-evidence-gate': '记忆证据校验',
   'ondra-expression-decide': '表达决策',
   'ondra-filter-chain': '回复过滤',

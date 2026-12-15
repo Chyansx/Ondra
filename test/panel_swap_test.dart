@@ -15,6 +15,7 @@ import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-status/ui/status_types.d
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-transfer/ui/transfer_actions.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-transfer/ui/transfer_model.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/ambient_rail.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/relationship_reading.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ui/chassis.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ui/registry.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ui/shell_state.dart';
@@ -79,6 +80,51 @@ void main() {
     expect(find.text('想聊点什么？'), findsOneWidget);
     // 左栏第一项的名字已经叫「聊天」——点开看到的是对话，名字得对得上。
     expect(OndraRegistry.byId(OndraRegistry.chatId)?.label, '聊天');
+    expect(tester.takeException(), isNull);
+  }, variant: desktopFormFactor);
+
+  testWidgets('聊天栏和 280 宽状态面板显示同一次读取的角色进展', (tester) async {
+    final original = relationshipLoader;
+    addTearDown(() => relationshipLoader = original);
+    var reads = 0;
+    relationshipLoader = () async {
+      reads++;
+      return const RelationshipReading(
+        stage: 3,
+        stageLabel: '亲近',
+        familiarity: 1,
+        affection: 0.49,
+        trust: 0.53,
+        intimacy: 0.21,
+        knownDays: 32,
+        at: null,
+      );
+    };
+    await pumpShell(tester, const Size(960, 660));
+    await tester.pumpAndSettle();
+    expect(reads, 1);
+    expect(find.text('信任 53%'), findsOneWidget);
+    expect(find.text('已记录 32 天'), findsNWidgets(2));
+    final rail = find.byType(OndraStatusRail);
+    for (final label in [
+      '相处进展',
+      '亲近',
+      '3 / 5',
+      '熟悉',
+      '100%',
+      '好感',
+      '49%',
+      '信任',
+      '53%',
+      '亲密',
+      '21%',
+    ]) {
+      expect(
+        find.descendant(of: rail, matching: find.text(label)),
+        findsOneWidget,
+        reason: label,
+      );
+    }
     expect(tester.takeException(), isNull);
   }, variant: desktopFormFactor);
 
@@ -239,7 +285,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 100));
 
-    // 表头与四块面板都在：窄版不是「少显示几块」，是同一份读数换个排法。
+    // 窄版也保留各面板的读数。
     expect(find.text('状态面板'), findsOneWidget);
     expect(find.text('生命体征'), findsOneWidget);
     expect(find.text('此刻情绪'), findsOneWidget);

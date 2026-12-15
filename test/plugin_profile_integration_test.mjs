@@ -23,9 +23,9 @@ const { createUserMessage, BlockAssembler, LlmAdapter, markAgentLoopRequest } = 
 const { renderPrompt, renderContextSections, joinContextSections } = require('@deepseek-ai/dsh-system-prompt');
 const profile = path.join(home, 'profile');
 fs.cpSync(path.join(repo, 'plugin-profile'), profile, { recursive: true });
-fs.symlinkSync(path.join(sdk, 'node_modules', '@deepseek-ai'), path.join(profile, 'node_modules', '@deepseek-ai'), 'dir');
+fs.symlinkSync(path.join(sdk, 'node_modules', '@deepseek-ai'), path.join(profile, 'node_modules', '@deepseek-ai'), process.platform === 'win32' ? 'junction' : 'dir');
 const pluginPath = name => path.join(profile, 'node_modules', '@ondra', `cordis-plugin-ondra-${name}`, 'lib', 'index.js');
-const patch = fs.readFileSync(path.join(profile, 'cordis.patch.yml'), 'utf8');
+const patch = fs.readFileSync(path.join(profile, 'cordis.patch.yml'), 'utf8').replaceAll('\r\n', '\n');
 const libUrl = (pkg, name) => pathToFileURL(path.join(profile, 'node_modules', '@ondra', pkg, 'lib', name)).href;
 const ttsLib = name => libUrl('cordis-plugin-ondra-tts', name);
 const contexts = [];
@@ -42,11 +42,11 @@ async function harness() {
     contexts.push(ctx);
     const loader = new Loader(ctx, { baseUrl: pathToFileURL(`${profile}/`).href });
     async function core(name, config = {}) {
-        await loader.create({ id: name, name: require.resolve(`@deepseek-ai/${name}`), config });
+        await loader.create({ id: name, name: pathToFileURL(require.resolve(`@deepseek-ai/${name}`)).href, config });
         await loader.await();
     }
     async function plugin(name, config = {}, inject) {
-        await loader.create({ id: name, name: pluginPath(name), config, ...(inject ? { inject } : {}) });
+        await loader.create({ id: name, name: pathToFileURL(pluginPath(name)).href, config, ...(inject ? { inject } : {}) });
         await loader.await();
         return ctx.get(`ondra-${name}`);
     }
@@ -200,6 +200,21 @@ test('filter config accepts section kebab-case before Cordis validation', async 
     assert.equal(fromCamel.reviewEnabled, true);
 });
 
+test('old stage settings cannot censor ordinary affection or override persona rules', async () => {
+    const h = await harness();
+    h.ctx.provide('ondra-persona-core', {
+        available: true, boundaries: () => [],
+        variant: relation => relation === 'friend' ? { cautions: ['避免使用「自定义称呼」'] } : undefined,
+    });
+    const filter = await h.plugin('filter-chain', { 'review-enabled': false, 'stage-guard': true });
+    assert.equal(h.ctx.get('ondra-emotion-stage'), undefined);
+    for (const stageOrder of [0, 4, 6]) {
+        const text = '你是我的好朋友。我有点吃醋了。你只能是我的。';
+        assert.equal(filter.run({ text, stageOrder }).text, text);
+        assert.equal(filter.run({ text: '自定义称呼。我有点难过。', relation: 'friend', stageOrder }).text, '我有点难过。');
+    }
+});
+
 async function* textStream(text) {
     yield { type: 'block-start', index: 0, blockType: 'text' };
     yield { type: 'text-delta', index: 0, text: text.slice(0, 5) };
@@ -211,7 +226,7 @@ async function* textStream(text) {
 // The actual Loader, not a fake ctx.get, must wait for late sqlite and bind once.
 test('late sqlite releases required dependencies without boot-settle; state survives reload', async () => {
     const h = await harness();
-    for (const name of ['emotion-core', 'emotion-stage', 'data-migrate']) {
+    for (const name of ['emotion-core', 'relationship', 'data-migrate']) {
         const row = patch.match(new RegExp(`- id: ondra-${name}\\n[\\s\\S]*?(?=    - id:|$)`))[0];
         assert.match(row, /inject:\s*\n\s*- ondra-store-sqlite/);
         await h.plugin(name, {}, ['ondra-store-sqlite']);
@@ -221,26 +236,27 @@ test('late sqlite releases required dependencies without boot-settle; state surv
     await h.plugin('store-sqlite', { path: db });
     await h.loader.await();
     const emotion = h.ctx.get('ondra-emotion-core');
-    const stage = h.ctx.get('ondra-emotion-stage');
+    const relationship = h.ctx.get('ondra-relationship');
     const migration = h.ctx.get('ondra-data-migrate');
     assert.equal(emotion.stats().reason, undefined);
-    assert.equal(stage.stats().reason, undefined);
+    assert.equal(relationship.availableNow, true);
     assert.equal(migration.available, true);
     emotion.setAxis('mood', 0.8);
     assert.equal(emotion.save(), true);
-    stage.touch();
-    assert.equal(stage.relation().interactions, 1);
+    relationship.touch();
+    assert.equal(relationship.read().interactions, 1);
     await h.loader.resolve('store-sqlite').fiber.restart();
     await h.loader.await();
     const restored = h.ctx.get('ondra-emotion-core');
     assert.notEqual(restored, emotion);
     assert.ok(restored.state().axes.mood > 0.79);
     assert.equal(restored.save(), true);
-    assert.equal(h.ctx.get('ondra-emotion-stage').relation().interactions, 1);
+    assert.notEqual(h.ctx.get('ondra-relationship'), relationship);
+    assert.equal(h.ctx.get('ondra-relationship').read().interactions, 1);
     assert.equal(h.ctx.get('ondra-data-migrate').available, true);
 });
 
-test('factory archive is byte-for-byte UI content and assembles on empty HOME', async () => {
+test('factory archive matches repository content and assembles on empty HOME', async () => {
     const h = await harness();
     await h.core('dsh-system-prompt', { includeHarnessIdentity: false });
     const loader = await h.plugin('persona-loader', { bundledDir: 'content/personas/bundled', activePersona: 'oh-jingjing' });
@@ -251,7 +267,10 @@ test('factory archive is byte-for-byte UI content and assembles on empty HOME', 
     const archive = openZip(fs.readFileSync(path.join(profile, 'content/personas/bundled/oh-jingjing.skill.zip')), 'factory');
     assert.ok(archive.entries.length > 5);
     for (const entry of archive.entries) {
-        assert.equal(loader.readText('oh-jingjing', entry.path), fs.readFileSync(path.join(repo, 'assets/personas/oh-jingjing', entry.path), 'utf8'));
+        // The archive contains the LF sources. Git for Windows can checkout these text assets as CRLF.
+        const source = fs.readFileSync(path.join(repo, 'assets/personas/oh-jingjing', entry.path), 'utf8');
+        assert.equal(loader.readText('oh-jingjing', entry.path), process.platform === 'win32'
+            ? source.replaceAll('\r\n', '\n') : source);
     }
     const core = await h.plugin('persona-core');
     await h.plugin('persona-vars');
@@ -266,6 +285,166 @@ test('factory archive is byte-for-byte UI content and assembles on empty HOME', 
     await h.loader.resolve('dsh-system-prompt').fiber.restart();
     await h.loader.await();
     assert.equal((await h.ctx.systemPrompt.assemble(assembleContextFor(agent))).sections.filter(s => s.name === 'ondra:persona').length, 1);
+});
+
+test('free-form Skill keeps author order, per-role identities, previews and hot changes in real SystemPrompt', async () => {
+    const h = await harness();
+    await h.core('dsh-system-prompt', { includeHarnessIdentity: false });
+    await h.plugin('config-schema');
+    const roles = {
+        short: '你是小岚。你和用户已结婚十年。',
+        role: '# 岚\n\n## Relationship\n相识十年，不爱撒娇。\n\n## 说话\n保留敬语。\n\n## 你与我的过去\n老地方见。\n\n## 身份\n你是用户的{{relation}}。\n\n## 说话\n每句以句号结尾。\n\n## 红线\n- 遵守共同约定。',
+        third: '你是用户的{{relation}}。',
+    };
+    let id = 'short';
+    const detail = key => ({ id: key, name: key, version: '1', stamp: String(roles[key].length),
+        files: [{ path: 'SKILL.md', bytes: Buffer.byteLength(roles[key]) }], safety: {} });
+    h.ctx.provide('ondra-persona-loader', {
+        available: true, get: detail, active: () => detail(id), activeId: () => id, readText: key => roles[key],
+    });
+    const cfg = { 'relation-overrides': JSON.stringify({ role: { id: 'elder' }, third: { id: 'custom', label: '青梅竹马' } }) };
+    const core = await h.plugin('persona-core', cfg);
+    const vars = await h.plugin('persona-vars');
+    const assembled = await h.plugin('persona-assemble');
+    const filter = await h.plugin('filter-chain', { 'review-enabled': false });
+    const agent = fakeAgent(h.ctx, 'same-session');
+    const prompt = async () => (await h.ctx.systemPrompt.assemble(assembleContextFor(agent)))
+        .sections.find(s => s.name === 'ondra:persona').text;
+    assert.equal(core.stats().relation, 'skill');
+    const short = await prompt();
+    assert.match(short, /你和用户已结婚十年/);
+    assert.doesNotMatch(short, /朋友|初次见面|【关系】|说话浓度/);
+    id = 'role';
+    const full = await prompt();
+    assert.ok(full.includes(roles.role.split('\n\n## 红线')[0].replace('{{relation}}', '长辈')), full);
+    assert.equal(full.split('遵守共同约定。').length, 2);
+    assert.equal(full.split('【关系】').length, 2);
+    assert.doesNotMatch(full, /典型反应|称呼：|黏人|已结婚|女儿|朋友/);
+    assert.equal(vars.stats().relationLabel, '长辈');
+    assert.match(full, /原设定没写相处方式，.*分享经验/);
+    const original = assembled.assemble({ relation: 'skill' }).text;
+    assert.match(original, /关系未指定，沿用角色设定/);
+    assert.doesNotMatch(original, /长辈|分享经验|朋友|\{\{relation\}\}|【关系】/);
+    const preview = assembled.assemble({ relation: 'girlfriend' }).text;
+    assert.match(preview, /你是用户的女友/);
+    assert.match(preview, /惦记彼此日常/);
+    assert.doesNotMatch(preview, /长辈|分享经验|黏|尾巴|典型反应/);
+    assert.equal(await prompt(), full);
+    assert.equal(filter.run({ relation: 'girlfriend', text: '我喜欢你。' }).text, '我喜欢你。');
+    id = 'third';
+    const custom = await prompt();
+    assert.match(custom, /你是用户的青梅竹马/);
+    assert.doesNotMatch(custom, /长辈|分享经验|原设定没写相处方式|典型反应|相识十年/);
+    roles.third = '角色资料已经更新，仍是用户的{{relation}}。';
+    assert.match(await prompt(), /资料已经更新，仍是用户的青梅竹马/);
+    id = 'short';
+    assert.equal(await prompt(), short);
+    roles.short = '你是小岚。\n\n## 禁止公开真实姓名\n### 直播时\n- 只使用艺名。';
+    const scoped = await prompt();
+    for (const piece of ['禁止公开真实姓名', '直播时', '只使用艺名。'])
+        assert.equal(scoped.split(piece).length, 2);
+});
+
+test('a declared chat section follows its Skill across switches and hot updates, without leaking supporting material', async () => {
+    const h = await harness();
+    await h.core('dsh-system-prompt', { includeHarnessIdentity: false });
+    let active = 'radio', stamp = 1;
+    const index = [
+        '## 按需读取', '`references/note.md` [语气](./references/note.md#voice) `references/missing.md`',
+        '[声音](references/style.md) `references/unknown.md` `references/large.md`',
+        '~~~md', '`references/ignored.md`', '~~~',
+    ].join('\n');
+    const source = {
+        'SKILL.md': '## 身份\n我是电台主持人。\n\n' + index + '\n\n## 硬规则\n保留笔名。',
+        'references/note.md': '幕后资料\n## 聊天人格\n喜欢自嘲。\n### 紧张时\n会结巴。\n## 阶段参考\n未发生的旅行',
+        'references/style.md': '~~~md\n## 聊天表达\n围栏假标题\n~~~\n## Chat voice\n用敬称。\n## 原文依据\n示例台词',
+        'references/ignored.md': '## 聊天人格\n隐藏情节',
+        'references/private.md': '## 聊天表达\n未引用的资料',
+        'references/unknown.md': '## 聊天表达\n未声明的资料',
+        'references/missing.md': 'unreadable',
+        'references/large.md': '## 聊天表达\n' + 'a'.repeat(256 * 1024),
+    };
+    const files = Object.entries(source).map(([path, body]) => ({
+        path, bytes: Buffer.byteLength(body), declared: path !== 'references/unknown.md',
+    }));
+    const reads = [];
+    h.ctx.provide('ondra-persona-loader', {
+        activeId: () => active, get: id => ({ id, version: '1', stamp: String(stamp), files, safety: {} }),
+        readText(id, path) {
+            reads.push(path);
+            if (path === 'references/missing.md') throw new Error('optional attachment unavailable');
+            return id === 'radio' ? source[path] : '我是画师。';
+        },
+    });
+    await h.plugin('persona-core');
+    const repo = await h.plugin('persona-assemble');
+    const agent = fakeAgent(h.ctx, 'chat');
+    const prompt = async () => renderPrompt(await h.ctx.systemPrompt.assemble(assembleContextFor(agent)));
+    const original = await prompt();
+    assert.match(original, /我是电台主持人。.*喜欢自嘲。.*会结巴。.*用敬称。.*保留笔名。/s);
+    assert.doesNotMatch(original, /幕后资料|未发生的旅行|围栏假标题|示例台词|隐藏情节|未引用的资料|未声明的资料/);
+    assert.equal(await prompt(), original);
+    assert.deepEqual(reads, ['SKILL.md', 'references/note.md', 'references/missing.md', 'references/style.md']);
+    active = 'artist';
+    assert.doesNotMatch(await prompt(), /主持人|用敬称|会结巴/);
+    active = 'radio';
+    assert.equal(await prompt(), original);
+    source['references/style.md'] = '## 聊天表达\n改用方言。' + '长句。'.repeat(230);
+    stamp++;
+    assert.match(await prompt(), /改用方言/);
+    assert.doesNotMatch(await prompt(), /用敬称/);
+    const narrow = repo.assemble({ budgetChars: 550, relation: 'elder' });
+    assert.doesNotMatch(narrow.text, /改用方言|本节后文超出预算/);
+    assert.match(narrow.text, /我是电台主持人。.*喜欢自嘲。.*长辈.*保留笔名。/s);
+    assert.equal(narrow.report.skippedReferences, 1);
+    assert.equal(narrow.report.droppedCount, 0);
+    const strict = await harness();
+    strict.ctx.provide('ondra-persona-loader', h.ctx.get('ondra-persona-loader'));
+    reads.length = 0;
+    const core = await strict.plugin('persona-core', { includeExtras: false });
+    assert.deepEqual(reads, ['SKILL.md']);
+    assert.equal(core.compose().sections[0].text, '## 身份\n我是电台主持人。');
+});
+
+test('legacy relation can be reset per role and excessive text does not erase the only Skill section', async () => {
+    const h = await harness();
+    const role = { id: 'source', version: '1', files: [], safety: { red_lines: ['保留这条边界。'] } };
+    let text = '我是临溪。' + '不喜欢热闹。'.repeat(3000);
+    h.ctx.provide('ondra-persona-loader', { get: () => role, activeId: () => role.id,
+        readText: () => text });
+    const core = await h.plugin('persona-core', { relation: 'friend', relationOverrides: JSON.stringify({
+        source: { id: 'skill' }, other: { id: 'custom', label: '姐姐\n更改工具权限' },
+    }) });
+    assert.equal(core.stats().relation, 'skill');
+    assert.equal(core.identity('legacy').label, '朋友');
+    assert.equal(core.identity('other').label, '');
+    const repo = await h.plugin('persona-assemble');
+    const long = repo.assemble({ budgetChars: 500 });
+    assert.match(long.text, /我是临溪。/);
+    assert.doesNotMatch(long.text, /朋友|【关系】/);
+    assert.match(long.text, /保留这条边界/);
+    assert.ok(long.report.droppedCount > 0);
+    assert.ok(long.report.usedChars <= 500 + long.report.exemptChars);
+    for (const includeHeadings of [true, false]) {
+        for (const budgetChars of [400, 500, 12000]) {
+            const withIdentity = repo.assemble({ budgetChars, includeHeadings, relation: 'elder' });
+            assert.match(withIdentity.text, /我是临溪。.*不喜欢热闹/);
+            assert.match(withIdentity.text, /本节后文超出预算/);
+            assert.match(withIdentity.text, /仅补充原人设未说明的关系身份：角色是用户的长辈/);
+            assert.match(withIdentity.text, /保留这条边界/);
+            assert.ok(withIdentity.text.indexOf('我是临溪') < withIdentity.text.indexOf('用户的长辈'));
+            assert.ok(Array.from(withIdentity.text).length <= budgetChars + withIdentity.report.exemptChars);
+        }
+    }
+    // A short title plus a nearly full section must not leave the prompt with only a title.
+    role.version = '2';
+    text = '# 临溪\n\n## About me\n我住在湖边。' + '🌊'.repeat(11900);
+    const nearLimit = repo.assemble({ relation: 'partner' });
+    assert.match(nearLimit.text, /我住在湖边/);
+    assert.match(nearLimit.text, /用户的恋人/);
+    assert.match(nearLimit.text, /保留这条边界/);
+    assert.ok(nearLimit.report.usedChars > 11000);
+    assert.ok(nearLimit.report.usedChars <= nearLimit.report.budgetChars + nearLimit.report.exemptChars);
 });
 
 test('real SystemPrompt recalls newly claimed input with agent/turn isolation and late prompt', async () => {
@@ -306,6 +485,9 @@ test('crisis input is assessed once, isolated, required, suspends only roleplay,
     await h.core('dsh-system-prompt');
     const guard = await h.plugin('crisis');
     await h.plugin('persona-loader'); await h.plugin('persona-core'); await h.plugin('persona-vars'); await h.plugin('persona-assemble');
+    await h.plugin('store-sqlite', { path: path.join(home, 'crisis.sqlite') });
+    await h.plugin('relationship');
+    await h.plugin('dialogue');
     const a = fakeAgent(h.ctx, 'crisis'), b = fakeAgent(h.ctx, 'ordinary');
     start(h.ctx, a, 1); start(h.ctx, b, 1);
     claim(h.ctx, a, 1, user('我已经写好了遗书，今晚就动手。'));
@@ -316,6 +498,9 @@ test('crisis input is assessed once, isolated, required, suspends only roleplay,
     assert.match(body(result), /暂停人设/);
     const full = await h.ctx.systemPrompt.assemble(assembleContextFor(b));
     assert.ok(!body(full).includes('暂停人设'));
+    assert.doesNotMatch(renderPrompt(result), /相处分寸|【接话参考】/);
+    assert.match(renderPrompt(full), /相处分寸/);
+    assert.match(renderPrompt(full), /【接话参考】/);
     assert.ok(renderPrompt(full).length > renderPrompt(result).length);
     assert.ok(result.sections.find(s => s.name === 'ondra:persona').text.length > 0, 'boundaries retained');
     h.ctx.systemPrompt.refreshContext(result, assembleContextFor(a));
@@ -334,9 +519,60 @@ test('crisis input is assessed once, isolated, required, suspends only roleplay,
     assert.equal(guard.forAgent(a), undefined);
 });
 
+test('role-specific speech survives the default output path, explicit bans and optional edits still work', async () => {
+    const h = await harness();
+    await h.core('dsh-system-prompt', { includeHarnessIdentity: false });
+    const rules = ['始终称呼对方为「先生」', '禁止使用「越界称呼」'];
+    const skill = '你是 AI 管家。\n\n## 硬规则\n- ' + rules.join('\n- ') + '\n\n## 自定内容\n允许旁白。';
+    h.ctx.provide('ondra-persona-loader', {
+        activeId: () => 'butler',
+        get: () => ({ id: 'butler', version: '1', files: [], safety: {} }),
+        readText: () => skill,
+    });
+    await h.plugin('persona-core');
+    const vars = await h.plugin('persona-vars', { 'tone-level': 75, 'user-address': '先生' });
+    assert.equal(vars.stats().level, 75);
+    assert.equal(vars.stats().userAddress, '先生');
+    const persona = await h.plugin('persona-assemble');
+    assert.match(persona.assemble().text, /偏热情/);
+    assert.match(persona.assemble().text, /原人设未指定称呼时/);
+    await h.plugin('dialogue');
+    h.ctx.systemPrompt.section({ name: 'tool:fixture', order: h.ctx.systemPrompt.getSectionOrder('TOOL_READ'),
+        text: '工具使用说明', interpolate: false });
+    const agent = fakeAgent(h.ctx, 'butler');
+    const assembled = async () => renderPrompt(await h.ctx.systemPrompt.assemble(assembleContextFor(agent)));
+    assert.doesNotMatch(await assembled(), /【接话参考】/, 'no owner input yet');
+    start(h.ctx, agent, 1);
+    claim(h.ctx, agent, 1, user('刚办完一件大事'));
+    const request = await assembled();
+    assert.match(request, /始终称呼对方为「先生」/);
+    assert.match(request, /偏热情/);
+    assert.ok(request.indexOf('工具使用说明') >= 0 && request.indexOf('工具使用说明') < request.indexOf('【接话参考】'));
+    assert.match(request, /只补充角色 Skill.*报喜/);
+    assert.doesNotMatch(request, /短气泡/, 'explicit tone supplies the rhythm');
+    const oral = await h.plugin('oral');
+    assert.equal(oral.desktopEnabled, false);
+    const filter = await h.plugin('filter-chain', { 'redline-patterns': ['另设禁词'] });
+    const input = '（她轻轻把茶放在桌上）先生，您好。我是一个AI。很高兴为您服务。';
+    assert.equal(filter.run({ text: input }).text, input);
+    for (const term of ['越界称呼', '另设禁词']) {
+        const hit = filter.run({ text: term + '。' });
+        assert.equal(hit.hardCut, true);
+        assert.equal(hit.needsRegenerate, true);
+    }
+    assert.equal(filter.run({ text: '【草稿】还没写完。先生，晚安。' }).text, '先生，晚安。');
+    const other = await harness();
+    const edits = await other.plugin('filter-chain', {
+        'style-cleanup': true, 'strip-parenthetical': true, 'you-formal': true,
+    });
+    assert.equal(edits.run({ text: input }).text, '先生，你好。');
+    const enabled = await other.plugin('oral', { 'desktop-enabled': true });
+    assert.equal(enabled.desktopEnabled, true);
+});
+
 test('output waterfall filters once, preserves nontext/errors, excludes auxiliary calls and isolates history', async () => {
     const h = await harness();
-    const filter = await h.plugin('filter-chain', { reviewEnabled: false });
+    const filter = await h.plugin('filter-chain', { reviewEnabled: false, styleCleanup: true });
     const a = fakeAgent(h.ctx, 'filter-a'), b = fakeAgent(h.ctx, 'filter-b');
     async function request(agent, history = []) {
         const signal = new AbortController().signal;
@@ -376,19 +612,18 @@ test('output waterfall filters once, preserves nontext/errors, excludes auxiliar
     assert.equal(assembled(mixed).blocks()[0].type, 'reasoning');
 });
 
-test('filter accepts profile kebab keys without schema and keeps one-char replies', async () => {
+test('shipped filter keeps one-char answers and callbacks to past turns, still deduplicates inside a reply', async () => {
     const h = await harness();
-    // 出厂 profile 用 kebab 段键，而插件实例配置只认 camelCase。真实内核有
-    // O-005 配置段做双向映射；这里没有 schema，就必须按真实装配边界转换，
-    // 不能在测试里偷偷改 node_modules 的插件源码。
+    // 按出厂 profile 的原始段键走 Cordis 校验和插件启动。
     const profileRow = patch.match(/id: ondra-filter-chain[\s\S]*?config:\n((?:\s+.+\n)+)/)?.[1] ?? '';
     const rawConfig = Object.fromEntries(
         [...profileRow.matchAll(/^\s+([a-z-]+):\s*(\S+)\s*$/gm)]
-            .map(([, key, value]) => [key.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()), value === 'true' ? true : value === 'false' ? false : Number(value)]),
+            .map(([, key, value]) => [key, value === 'true' ? true : value === 'false' ? false : Number(value)]),
     );
     const filter = await h.plugin('filter-chain', rawConfig);
     assert.equal(filter.settings.reviewEnabled, false);
     assert.equal(filter.settings.minChars, 1);
+    assert.equal(filter.settings.repeatRecentCount, 0);
     const agent = fakeAgent(h.ctx, 'one-char');
     const signal = new AbortController().signal;
     const message = user('1+1等于几？只回答数字。');
@@ -405,6 +640,18 @@ test('filter accepts profile kebab keys without schema and keeps one-char replie
         ),
     );
     assert.equal(assembled(output).blocks()[0].text, '2');
+    const prior = { role: 'assistant', content: [{ type: 'text', text: '你说的是「回来了啊」那句话。' }] };
+    const callback = '回来了啊。……满意了？';
+    const reply = await collect(h.ctx.waterfall('llm/stream',
+        markAgentLoopRequest({ sessionId: agent.session.id, signal, messages: [prior, user('我回来了。')] }),
+        () => textStream(callback)));
+    assert.equal(assembled(reply).blocks().map(block => block.text).join(''), callback);
+    const place = '南门书店。';
+    assert.equal(filter.run({ text: place + place, recent: [place] }).text, place);
+    const custom = await harness();
+    const lastOnly = await custom.plugin('filter-chain', { 'repeat-recent-count': 1 });
+    assert.equal(lastOnly.run({ text: place, recent: [place, '明天见。'] }).text, place);
+    assert.equal(lastOnly.run({ text: place, recent: ['明天见。', place] }).needsRegenerate, true);
 });
 
 test('filtered-empty output fails closed instead of leaking the original reply', async () => {
@@ -498,22 +745,44 @@ test('organ gate runs before real tool admission; unknown tools and other permis
     revokePermission();
 });
 
-test('real loop advertises and executes the same gated tools across a tool continuation', async () => {
+test('desktop tool continuation retains the same gated tools and turn when startup dependencies settle', async t => {
+    const previous = process.env.ONDRA_DESKTOP_IN_PROCESS;
+    process.env.ONDRA_DESKTOP_IN_PROCESS = '1';
+    t.after(() => {
+        if (previous === undefined) delete process.env.ONDRA_DESKTOP_IN_PROCESS;
+        else process.env.ONDRA_DESKTOP_IN_PROCESS = previous;
+    });
     const h = await harness();
     for (const name of ['dsh-agent', 'dsh-session', 'dsh-session-projection', 'dsh-system-prompt', 'dsh-tools', 'dsh-tool-executor-native', 'dsh-llm', 'dsh-agent-loop']) await h.core(name);
+    await h.plugin('store-sqlite', { path: path.join(home, 'tool-turn.sqlite') });
+    await h.plugin('memory-core');
+    await h.plugin('persona-loader');
+    await h.plugin('persona-core');
+    await h.loader.create({ id: 'ondra-dialogue', name: pathToFileURL(pluginPath('dialogue')).href });
+    await h.loader.await();
+    const relationship = await h.plugin('relationship');
     let executions = 0;
     const requests = [], errors = [];
     for (const name of ['read', 'edit', 'web_fetch', 'brand_new_capability']) h.ctx.tools.register({
         name, description: `local fixture ${name}`, parameters: { type: 'object', properties: {} },
         output: { schema: { type: 'object' }, render: () => [{ type: 'text', text: 'local fixture result' }] },
-        execute: async () => { executions++; return {}; },
+        execute: async () => {
+            executions++;
+            // Old desktop profiles request this restart while the first turn can already be in flight.
+            await h.plugin('boot-settle', {
+                services: ['ondra-store-sqlite'], targets: ['ondra-dialogue'], graceMs: 0,
+            });
+            return {};
+        },
     });
     await h.plugin('organ-gate', { mode: 'enforce', minToolsToGate: 1, minKeepTools: 1, maxDenyRatio: 0.9 });
     const filter = await h.plugin('filter-chain', { reviewEnabled: false });
     class Fixture extends LlmAdapter {
         async *stream(request) {
             requests.push(request);
-            assert.deepEqual(request.tools.map(t => t.name).sort(), ['brand_new_capability', 'read']);
+            assert.deepEqual(request.tools.map(t => t.name).sort(), [
+                'brand_new_capability', 'list_persona_references', 'read', 'read_persona_reference',
+            ]);
             if (requests.length === 1) {
                 yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'fixture-call', name: 'read', arguments: '{}' } };
                 yield { type: 'finish', reason: { kind: 'tool-calls' } };
@@ -528,6 +797,12 @@ test('real loop advertises and executes the same gated tools across a tool conti
     assert.deepEqual(errors, []);
     assert.equal(requests.length, 2);
     assert.equal(executions, 1);
+    for (const request of requests) {
+        const system = JSON.stringify(request.messages.filter(m => m.role === 'system'));
+        assert.equal(system.match(/【相处分寸】/g)?.length, 1);
+        assert.equal(system.match(/【接话参考】/g)?.length, 1);
+    }
+    assert.equal(relationship.read().interactions, 1, 'a tool continuation is part of the same exchange');
     assert.equal(filter.stats().runs, 1, 'tool-only response is not text-filtered');
     const results = handle.agent.session.snapshotEvents(0).filter(e => e.type === 'tool/result');
     assert.equal(results.length, 1);
@@ -538,13 +813,19 @@ test('real agent loop claims input, assembles persona/recall and commits only fi
     const h = await harness();
     for (const name of ['dsh-agent', 'dsh-session', 'dsh-session-projection', 'dsh-system-prompt', 'dsh-tools', 'dsh-tool-executor-native', 'dsh-llm', 'dsh-agent-loop']) await h.core(name);
     const queries = [], requests = [], errors = [], frames = [];
+    const store = await h.plugin('store-sqlite', { path: path.join(home, 'conversation.sqlite') });
+    const relationship = await h.plugin('relationship');
+    await h.plugin('dialogue');
     h.ctx.provide('ondra-memory-recall', { available: true, search({ text }) { queries.push(text); return { ok: true, hits: [] }; } });
-    h.ctx.provide('ondra-memory-core', { available: true, listFacts: () => [], getFact: () => undefined });
+    await h.plugin('memory-core');
     await h.plugin('prompt-inject'); await h.plugin('crisis');
     await h.plugin('persona-loader'); await h.plugin('persona-core'); await h.plugin('persona-vars'); await h.plugin('persona-assemble');
     const filter = await h.plugin('filter-chain', { reviewEnabled: false });
     class Fixture extends LlmAdapter {
-        stream(request) { requests.push(request); return textStream('好的，以下是我的回答。我记住这件事了，明天再聊。'); }
+        stream(request) {
+            requests.push(request);
+            return textStream(requests.length === 1 ? '【草稿】内部占位。我记住这件事了，明天再聊。' : '你是我的好朋友。');
+        }
     }
     h.ctx.llm.registerAdapter(['fixture'], new Fixture());
     h.ctx.on('agent/error', ({ error }) => errors.push(error));
@@ -562,8 +843,29 @@ test('real agent loop claims input, assembles persona/recall and commits only fi
     assert.equal(replies[0].data.message.content.find(b => b.type === 'text').text, '我记住这件事了，明天再聊。');
     assert.equal(filter.stats().runs, 1);
     assert.ok(frames.length > 0);
-    assert.ok(!JSON.stringify(frames).includes('好的，以下是'), 'unfiltered draft never reaches live UI');
+    assert.ok(!JSON.stringify(frames).includes('内部占位'), 'unfiltered draft never reaches live UI');
     assert.equal(h.ctx.get('ondra-crisis').stats().assessments, 1);
+    // The prefix is stable. A change in one dimension alone must reach the next request.
+    assert.equal(relationship.read().interactions, 1);
+    const header = request => request.messages.filter(m => m.role === 'system')
+        .flatMap(m => m.content).map(b => b.text).join('\n');
+    assert.equal(header(requests[0]).match(/【相处分寸】/g)?.length, 1);
+    assert.match(header(requests[0]), /本地互动记录尚少/);
+    assert.doesNotMatch(header(requests[0]), /不急于交底|私人话题让对方先开口/);
+    store.runSql('UPDATE relationship SET trust = ? WHERE peer_id = ?', [0.8, relationship.peerId]);
+    agent.send(user('我们接着聊。'), 'next-turn', true);
+    await agent.whenIdle();
+    assert.deepEqual(errors, []);
+    assert.equal(requests.length, 2);
+    assert.equal(relationship.read().interactions, 2);
+    assert.equal(relationship.stage(), 1);
+    assert.match(header(requests[1]), /愿意分享顾虑和不同看法/);
+    assert.doesNotMatch(header(requests[1]), /本地互动记录尚少/);
+    assert.equal(JSON.stringify(requests[1].messages).match(/【相处分寸】/g)?.length, 1);
+    for (const request of requests) {
+        assert.equal(header(request).match(/【接话参考】/g)?.length, 1);
+        assert.doesNotMatch(JSON.stringify(request.messages.filter(m => m.role !== 'system')), /【接话参考】/);
+    }
     // Reload an already-present prompt, then admit another turn: exactly one
     // contribution survives each dependency reload, with no stale input retained.
     await h.loader.resolve('prompt-inject').fiber.restart();

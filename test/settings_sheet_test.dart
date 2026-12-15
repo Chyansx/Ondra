@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show MethodCall, StandardMethodCodec;
 import 'package:ondra/app/i18n.dart';
 import 'package:ondra/app/keychain.dart';
 import 'package:ondra/app/ondra_app.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ui/console_sheet.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ui/chassis.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ui/shell_state.dart';
 
@@ -106,7 +107,7 @@ void main() {
     expect(find.text('深色'), findsNothing);
   }, variant: desktopFormFactor);
 
-  testWidgets('从侧栏角色入口打开设置时直接落成人设页', (tester) async {
+  testWidgets('人设页只保留可设置的关系身份和界面昵称', (tester) async {
     tester.view.physicalSize = const Size(2400, 1560);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
@@ -122,5 +123,17 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('人设包'), findsOneWidget);
     expect(find.text('外观'), findsNothing);
+    await tester.pumpAndSettle();
+    final settings = find.byType(ConsoleSheet);
+    Finder inSettings(String name) =>
+        find.descendant(of: settings, matching: find.text(name));
+    expect(inSettings('关系身份'), findsOneWidget);
+    expect(inSettings('我的界面昵称'), findsOneWidget);
+    expect(inSettings('相处进展'), findsNothing);
+    expect(inSettings('日常互动'), findsNothing);
+    await tester.tap(inSettings('我的界面昵称'));
+    await tester.pumpAndSettle();
+    expect(find.text('保存'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   }, variant: desktopFormFactor);
 }

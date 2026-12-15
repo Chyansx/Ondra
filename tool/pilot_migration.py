@@ -11,7 +11,7 @@
 4. **回滚**：`--rollback <step>` 恢复到该步之前的备份。
 
 ## 插件分组
-- **emotion**：ondra-emotion-core, ondra-emotion, emotion-diffuse/express/project/stage
+- **emotion**：ondra-emotion-core, ondra-emotion, emotion-diffuse/express/project
 - **voice**：ondra-tts, ondra-tts-gate
 - **model**：llm-magpie, ondra-llm-gateway
 - **store**：ondra-store-sqlite, ondra-store-json
@@ -37,7 +37,6 @@ GROUPS = {
         'ondra-emotion-diffuse',
         'ondra-emotion-express',
         'ondra-emotion-project',
-        'ondra-emotion-stage',
     ],
     'voice': [
         'ondra-tts',

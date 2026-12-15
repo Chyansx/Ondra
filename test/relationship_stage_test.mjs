@@ -1,151 +1,237 @@
-/**
- * `ondra-relationship` 的阶段双闸与信任上限。
- *
- * 这些断言守的是手册 §6.5.6 那张表里**最容易写错的两处**：
- *
- * 1. 升阶是「信任够 **且** 天数够」。写成 `||` 的版本在真实使用里几乎是
- *    立刻把用户推进第 4 阶——因为聊十轮信任就到 0.15 了，而天数还是 0。
- * 2. 信任有单日上限（+0.06 / −0.15）。没有上限时，一次连着聊 100 轮
- *    就能把信任刷满，「慢变量」变成「手速变量」。
- *
- * 时间一律注入（`now`），不用 `Date.now()`：这组断言要跨「第 1 天 / 第 30 天」，
- * 真等是不可能的。
- */
 import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 
 import { RelationshipService } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-relationship/lib/service.js'
-import { DAILY_CAP, STAGE_ZH } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-relationship/lib/types.js'
+import { completeConfig } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-relationship/lib/settings.js'
+import { DAY_MS as DAY } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-relationship/lib/types.js'
+import { SqliteStore } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-store-sqlite/lib/port.js'
 
-const DAY = 86_400_000
+const start = Date.UTC(2026, 0, 1)
 
-/** 内存假存储：形状与 `ondra-store-sqlite` 的端口一致，只实现本插件用到的三个方法。 */
-function fakeStore() {
-  const rows = new Map()
-  const daily = new Map()
+function fixture(t, sql = '') {
+  const db = new DatabaseSync(':memory:')
+  const store = new SqliteStore(db, ':memory:', ':memory:', {}, false)
+  t.after(() => store.close())
+  if (sql) db.exec(sql)
+  let at = start
+  let active = 'first'
+  const warnings = []
+  function boot(options = {}) {
+    const service = new RelationshipService({
+      store,
+      log: { info() {}, warn(...args) { warnings.push(args.join(' ')) } },
+      settings: completeConfig(options),
+      now: () => at,
+      activePersona: () => active,
+    })
+    assert.equal(service.ensure(), options.enable !== false, warnings.join('\n'))
+    return service
+  }
   return {
-    rows,
-    daily,
-    ensureTable() {
-      return { issues: [] }
-    },
-    runSql() {
-      // 视图/迁移语句由真 sqlite 执行；这里只验关系状态机，不验 SQL 文本。
-    },
-    select(table, query) {
-      const bucket = table === 'relationship_daily' ? daily : rows
-      const want = query.where?.[0]?.value
-      const row = bucket.get(String(want))
-      return row === undefined ? [] : [{ ...row }]
-    },
-    upsert(table, row) {
-      if (table === 'relationship_daily') daily.set(String(row.key), { ...row })
-      else rows.set(String(row.peer_id), { ...row })
-    },
+    db, store, boot, warnings,
+    advance(ms = DAY) { at += ms },
+    switchTo(id) { active = id },
   }
 }
 
-function makeService({ start = Date.UTC(2026, 0, 1), trustPerTurn = 0.01 } = {}) {
-  const store = fakeStore()
-  let clock = start
-  const service = new RelationshipService({
-    store,
-    log: { info() {}, warn() {} },
-    settings: { enable: true, proactiveDailyCap: 1, cooldownMinutes: 180, trustPerTurn },
-    now: () => clock,
+// These are the columns shipped in 1.0.4. Keep the original view, including its column order.
+const five = `
+  CREATE TABLE relationship (
+    peer_id TEXT PRIMARY KEY NOT NULL, trust REAL NOT NULL DEFAULT 0.05,
+    stage INTEGER NOT NULL DEFAULT 1, known_days INTEGER NOT NULL DEFAULT 0,
+    stage_since INTEGER NOT NULL DEFAULT 0, first_seen_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE VIEW v_relationship AS SELECT peer_id, trust, stage, known_days, stage_since, first_seen_at, updated_at FROM relationship;
+  INSERT INTO relationship VALUES ('owner', 0.57, 4, 48, ${start - DAY}, ${start - 48 * DAY}, ${start - 6000});
+  CREATE TABLE relationship_daily (
+    key TEXT PRIMARY KEY NOT NULL, peer_id TEXT NOT NULL, day TEXT NOT NULL,
+    trust_gain REAL NOT NULL, proactive_used INTEGER NOT NULL, last_proactive_at INTEGER NOT NULL,
+    last_spoke_at INTEGER NOT NULL, last_reply_key TEXT NOT NULL, updated_at INTEGER NOT NULL
+  ) STRICT;
+  INSERT INTO relationship_daily VALUES ('owner|2026-01-01', 'owner', '2026-01-01', 0.06, 1, 1, 2, 'already', 3);
+`
+const seven = `
+  CREATE TABLE emotion_relation_state (
+    id TEXT PRIMARY KEY NOT NULL, affection REAL NOT NULL, trust REAL NOT NULL,
+    intimacy REAL NOT NULL, interactions INTEGER NOT NULL, first_met_at INTEGER NOT NULL,
+    stage TEXT NOT NULL, stage_entered_at INTEGER NOT NULL, sacrifice INTEGER NOT NULL,
+    settled_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+  ) STRICT;
+  INSERT INTO emotion_relation_state VALUES ('singleton', 0.67, 0.41, 0, 89,
+    ${start - 70 * DAY}, 'settled', ${start - 5 * DAY}, 1, ${start - DAY}, ${start - 10000});
+`
+
+test('两份旧档同时存在时保留面板原值，只补缺项，保留日额、零值和未改写的旧表', t => {
+  const f = fixture(t, five + seven)
+  const original = f.db.prepare('SELECT * FROM emotion_relation_state').get()
+  const service = f.boot()
+  const saved = service.snapshot()
+  assert.deepEqual(saved, {
+    peerId: 'owner', personaId: 'first', stage: 4, stageLabel: '相知',
+    trust: 0.57, affection: 0.67, intimacy: 0, familiarity: 0.55, interactions: 89,
+    knownDays: 48, firstSeenAt: start - 48 * DAY, stageSince: start - DAY, updatedAt: start - 6000,
   })
-  service.ensure()
-  return {
-    service,
-    store,
-    advance(ms) {
-      clock += ms
-    },
-    at() {
-      return clock
-    },
-  }
-}
-
-test('信任够但天数不够，不进第 3 阶', () => {
-  const { service, store } = makeService({ trustPerTurn: 0.05 })
-  // 单日上限把「当天就把信任刷到 0.30」这条路堵死了，所以这里手工预置
-  // 一行「信任很高、但今天才认识」的记录——要测的正是这种组合：
-  // 闸的两半是 **且**，天数那一半没满足，阶段就不许动。
+  assert.equal(service.checkProactive().reason, '今日额度用完')
+  assert.deepEqual(service.touch(undefined, 'already'), service.read())
+  assert.deepEqual(service.snapshot(), saved)
+  const next = service.touch(undefined, 'another')
+  assert.equal(next.trust, saved.trust)
+  assert.equal(next.interactions, 90)
+  assert.deepEqual(f.boot().read(), next)
+  assert.deepEqual(f.db.prepare('SELECT * FROM emotion_relation_state').get(), original)
+  assert.equal(f.db.prepare('SELECT stage_label FROM v_relationship').get().stage_label, saved.stageLabel)
+  f.switchTo('second')
+  assert.equal(service.read().interactions, 0)
+  assert.equal(service.checkProactive().reason, '还不熟')
   service.touch()
-  const seeded = store.rows.get('owner')
-  store.upsert('relationship', { ...seeded, trust: 0.5, known_days: 0, stage: 1 })
-  const row = service.touch()
-  assert.ok(row.trust >= 0.3, `信任应在 0.30 以上，实际 ${row.trust}`)
-  assert.equal(row.knownDays, 0, '今天才认识')
-  assert.equal(row.stage, 1, '一天都没过，任何一阶都不该进')
+  f.switchTo('first')
+  assert.deepEqual(f.boot().read(), next)
 })
 
-test('天数够但信任不够，也不进第 3 阶', () => {
-  const { service, advance } = makeService({ trustPerTurn: 0.001 })
-  // 先 touch 一次把 firstSeen 落下来：它是在**第一次读**时取的 now()，
-  // 不先落一行就直接 advance，时钟会连着 firstSeen 一起往后跳，天数永远是 0。
+test('只有旧七阶时换算里程碑，保留真实读数，重启不重新导入', t => {
+  const labels = ['初识', '熟络', '亲近', '相知', '相知', '相知', '深厚']
+  for (const [index, stage] of ['hostile', 'probing', 'crush', 'possessive', 'pathological', 'sacrifice', 'settled'].entries()) {
+    const f = fixture(t, seven.replace("'settled'", "'" + stage + "'"))
+    const service = f.boot()
+    const row = service.snapshot()
+    assert.equal(row.stageLabel, labels[index])
+    assert.equal(row.knownDays, 70)
+    assert.equal(row.trust, 0.41)
+    assert.equal(row.intimacy, 0)
+    assert.equal(row.interactions, 89)
+    const changed = service.touch()
+    assert.ok(changed.affection > row.affection)
+    assert.deepEqual(f.boot().read(), changed)
+  }
+})
+
+test('旧五阶升级失败可回滚，关闭不迁移，再开后日表写失败也不会半记一次', t => {
+  const f = fixture(t, five)
+  const before = () => f.db.prepare('SELECT * FROM v_relationship').get()
+  const original = before()
+  f.boot({ enable: false }).touch()
+  assert.deepEqual(before(), original)
+  const run = f.store.runSql
+  f.store.runSql = function (sql, args) {
+    if (sql.startsWith('CREATE VIEW')) throw new Error('模拟升级中断')
+    return run.call(this, sql, args)
+  }
+  const interrupted = new RelationshipService({ store: f.store, settings: completeConfig(), log: { warn() {} } })
+  assert.equal(interrupted.ensure(), false)
+  interrupted.touch()
+  assert.deepEqual(before(), original)
+  assert.equal(f.db.prepare("SELECT count(*) n FROM pragma_table_info('relationship') WHERE name='familiarity'").get().n, 0)
+  f.store.runSql = run
+  const service = f.boot()
+  assert.equal(service.snapshot().stageLabel, '相知')
+  const preserved = before()
+  f.db.exec("CREATE TRIGGER fail_daily BEFORE INSERT ON relationship_daily BEGIN SELECT RAISE(ABORT,'full'); END")
+  f.advance()
   service.touch()
-  advance(10 * DAY)
-  const row = service.touch()
-  assert.ok(row.knownDays >= 10, `应认识 10 天以上，实际 ${row.knownDays}`)
-  assert.equal(row.stage, 1, '信任不够，连第 2 阶都不该进')
+  assert.deepEqual(before(), preserved)
+  assert.match(f.warnings.join(' '), /full/)
 })
 
-test('信任与天数都够，逐阶往上（一次只升一阶）', () => {
-  const { service, advance } = makeService({ trustPerTurn: 0.06 })
-  // 每天只聊一轮：单日上限 0.06 恰好等于单轮增量，信任因此按天线性涨。
-  // 一起攒信任再跨天是测不出「逐阶」的——那样一次就满足第 3 阶的两个闸。
-  const day0 = service.touch()
-  assert.equal(day0.stage, 1, '第 0 天：天数不到 1，不能升')
-
-  advance(1 * DAY)
-  const day1 = service.touch() // 0.05 + 0.06×2 = 0.17 ≥ 0.15
-  assert.ok(day1.trust >= 0.15, `第 1 天信任应过 0.15，实际 ${day1.trust}`)
-  assert.equal(day1.stage, 2, '满 1 天 + 信任够 0.15：升到第 2 阶')
-
-  // 之后每天一轮，直到信任过 0.30（单日上限 0.06，所以要跨几天）。
-  // 这里不写死天数：把「第 3 阶的闸」绑在信任值上，改上限时测试不会假红，
-  // 但一旦有人把 `&&` 写成 `||`，第二天就会升到 3 阶，断言立刻响。
-  let last = day1
-  let day = 1
-  while (last.trust < 0.3 && day < 10) {
-    advance(1 * DAY)
-    last = service.touch()
-    day += 1
-    if (last.trust < 0.3) assert.equal(last.stage, 2, `第 ${day} 天信任还不够，应停在第 2 阶`)
+test('有效来回有基础进展，刷屏和久别都不能跳阶，各阶段有独立停留时间', t => {
+  const f = fixture(t)
+  const service = f.boot()
+  for (let i = 0; i < 100; i++) service.touch()
+  const dayOne = service.read()
+  assert.equal(dayOne.stage, 1)
+  for (const [key, initial] of Object.entries({ familiarity: 0.05, affection: 0.1, trust: 0.05, intimacy: 0 })) {
+    assert.ok(dayOne[key] > initial && dayOne[key] <= initial + 0.06000001, key)
   }
-  assert.ok(last.trust >= 0.3, `信任最终应过 0.30，实际 ${last.trust}`)
-  assert.ok(last.knownDays >= 3, `天数应过 3，实际 ${last.knownDays}`)
-  assert.equal(last.stage, 3, '满 3 天 + 信任够 0.30：升到第 3 阶')
-})
-
-test('阶段只升不降：信任掉下去也不回头', () => {
-  const { service, store, advance } = makeService({ trustPerTurn: 0.06 })
-  // 每天一轮，连过六天：信任 0.05 + 6×0.06 → 越过 0.30，天数也已过 3。
-  let up
-  for (let day = 0; day < 6; day += 1) {
-    up = service.touch()
-    advance(DAY)
+  f.advance(180 * DAY)
+  assert.equal(service.stage(), 1)
+  const labels = new Map([[1, service.snapshot().stageLabel]])
+  const days = [0]
+  for (let day = 1; day <= 60; day++) {
+    for (let i = 0; i < 6; i++) service.touch()
+    const row = service.snapshot()
+    if (!labels.has(row.stage)) {
+      assert.equal(row.stage, labels.size + 1)
+      assert.ok(day - days.at(-1) >= [1, 3, 14, 30][row.stage - 2])
+      days.push(day)
+      labels.set(row.stage, row.stageLabel)
+    }
+    f.advance()
   }
-  assert.equal(up.stage, 3, '六天后应已在第 3 阶')
-
-  // 手动把信任压回 0——模拟「吵了一架」。阶段不该跟着掉。
-  const row = store.rows.get('owner')
-  store.upsert('relationship', { ...row, trust: 0.02 })
-  assert.equal(service.stage(), 3, '阶段只升不降')
+  assert.deepEqual([...labels.values()], ['初识', '熟络', '亲近', '相知', '深厚'])
+  assert.equal(service.read().interactions, 460)
+  f.db.exec('UPDATE relationship SET trust=0')
+  assert.equal(service.touch().stage, 5)
 })
 
-test('单日信任上限是 +0.06，不是「聊多少加多少」', () => {
-  const { service, store } = makeService({ trustPerTurn: 0.05 })
-  for (let i = 0; i < 10; i += 1) service.touch()
-  const row = store.rows.get('owner')
-  // 初值 0.05 + 上限 0.06 = 0.11。十轮 × 0.05 若不受限会是 0.55。
-  assert.ok(row.trust <= 0.05 + DAILY_CAP.up + 1e-9, `信任被刷过头：${row.trust}`)
-  assert.ok(row.trust > 0.05, '有增长')
+test('每个维度只补充自身的感受，不决定身份或要求特定的说话方式', async () => {
+  const { relationshipContext } = await import('../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-relationship/lib/progress.js')
+  const absent = { familiarity: 0, affection: 0, trust: 0, intimacy: 0 }
+  const fresh = relationshipContext(absent)
+  assert.match(fresh, /沿用角色设定.*没约定亲疏时/)
+  const contexts = new Set()
+  for (const key of Object.keys(absent)) {
+    for (const score of [0.31, 0.95]) {
+      const text = relationshipContext({ ...absent, [key]: score })
+      assert.doesNotMatch(text, /初识|朋友|恋人|亲属|撒娇|称呼|先开口|必须|不能|阶段|\d/)
+      contexts.add(text)
+    }
+  }
+  assert.equal(contexts.size, 8)
+  const familiar = relationshipContext({ ...absent, familiarity: 0.9 })
+  const caring = relationshipContext({ ...absent, affection: 0.9 })
+  assert.match(familiar, /有记录的旧事/)
+  assert.doesNotMatch(familiar, /挂念|分享顾虑|私人的感受/)
+  assert.match(caring, /关心.*后续/)
+  assert.doesNotMatch(caring, /熟悉彼此|分享顾虑|私人的感受/)
 })
 
-test('阶段名与表结构对齐（日志与面板读的是同一份）', () => {
-  assert.deepEqual(Object.keys(STAGE_ZH).map(Number), [1, 2, 3, 4, 5])
-  assert.equal(STAGE_ZH[3], '心动')
+test('同一阶段和同样的聊天次数也能有不同的相处分寸，单一高信任不能升阶', t => {
+  const f = fixture(t)
+  const service = f.boot()
+  service.recordExchange('first', 'A')
+  service.recordExchange('second', 'B')
+  f.advance(5 * 60_000)
+  service.recordExchange('first', 'C')
+  f.advance(45 * 60_000)
+  service.recordExchange('second', 'D')
+  const a = service.read()
+  f.switchTo('second')
+  const b = service.read()
+  assert.equal(a.stage, b.stage)
+  assert.equal(a.trust, b.trust)
+  assert.ok(a.intimacy > b.intimacy)
+  f.db.exec("UPDATE relationship SET trust=1, affection=0.7, familiarity=0.7, intimacy=0.5 WHERE persona_id='first'")
+  f.db.exec("UPDATE relationship SET trust=1 WHERE persona_id='second'")
+  assert.notEqual(service.context('first'), service.context('second'))
+  assert.doesNotMatch(service.context('first'), /初识|熟络|亲近|相知|深厚|\d/)
+  f.advance(12 * DAY)
+  assert.equal(service.touch().stage, 1)
+  f.switchTo('first')
+  assert.equal(service.touch().stage, 2)
+  assert.equal(service.touch().stage, 2)
+  assert.equal(f.boot({ enable: false }).context('first'), '')
+})
+
+test('主动开场只记原角色的额度，跨日仍有冷却，接话才增长且重放不重复', t => {
+  const f = fixture(t, five)
+  const service = f.boot()
+  f.advance(2 * DAY - 60000)
+  const at = start + 2 * DAY - 60000
+  assert.equal(service.checkProactive().ok, true)
+  const original = service.read()
+  f.switchTo('second')
+  service.recordProactive(at, 'first')
+  service.recordProactive(at, 'first')
+  assert.equal(service.readDaily(service.peerId, '2026-01-02').proactiveUsed, 0)
+  f.switchTo('first')
+  assert.deepEqual(service.read(), original)
+  assert.equal(service.readDaily(service.peerId, '2026-01-02').proactiveUsed, 1)
+  f.advance(120000)
+  assert.equal(service.checkProactive().reason, '冷却中')
+  const replied = service.recordExchange('first', 'reply-1', true)
+  assert.equal(replied.affection, original.affection + 0.01)
+  assert.equal(replied.intimacy, original.intimacy + 0.008)
+  assert.equal(replied.interactions, original.interactions + 1)
+  assert.deepEqual(f.boot().recordExchange('first', 'reply-1'), replied)
 })

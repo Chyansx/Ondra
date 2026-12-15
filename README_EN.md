@@ -295,6 +295,20 @@ Expected result: the boot screen shows "空谷 · 记得住，也帮得上", the
 
 Debug parameters (web only): `?page=plugins`, `?settings=1`, `?boot=hold`.
 
+### Desktop personas and relationships
+
+In **Settings → Persona**, import a Markdown file or a `.skill`, `.zip` or `.ondra` pack. To include attachments, choose **Import Skill folder** and select the directory containing `SKILL.md`. Importing a single Markdown file reads only that file. Ondra keeps the author's section order within the prompt budget. Importing a pack never runs its scripts.
+
+If `meta.json` lists a Markdown file under `references/` in `files` and the `References`, `按需读取` or `渐进披露` section in `SKILL.md` links to it or quotes its path in backticks, Ondra uses spare prompt space for complete `## Chat persona` and `## Chat voice` sections (also `## 聊天人格` and `## 聊天表达`). Disabling `includeExtras` skips this step. The model can still read other material on demand.
+
+A successful import selects the new persona. To switch, click **Select** beside another persona. Open **Relationship**. Keep **Follow the Skill**, pick a relationship or enter a custom one. Click **Reconnect** to apply. The prompt asks the model to use the selected relationship only when the Skill leaves it open. Changing the relationship alone preserves the conversation and its progress.
+
+The Skill defines the persona's character and voice. Ondra uses the current conversation, relationship progress and reason for reaching out to suggest how to respond, show care or share an experience. For example, if you select **Elder** and the Skill leaves that role open, Ondra suggests offering experience when wanted and leaving the decision to you. Existing Skills need no changes. The model decides which suggestions fit as it writes the reply, with no extra model call to check the Skill.
+
+Use **Persona → Relationship and nickname** to change the relationship and your display name. **Status → Relationship progress** shows the current stage, days logged, familiarity, affection, trust and intimacy for the selected persona. Older saves show only the values they contain.
+
+Switching back to a persona resumes its last chat. On the first upgrade, the active persona inherits the unlabelled desktop conversation. The old files stay in place. Mixed histories cannot be split automatically. Long-term memory continues to use the existing store. For packs without `meta.json`, the content determines the persona ID, so editing and reimporting creates a new persona. To keep the same conversation, export the pack first and preserve its `meta.json` and original `slug` when editing.
+
 ---
 
 ## 9. Configuration

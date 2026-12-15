@@ -10,13 +10,31 @@ function rhythm(config = {}) {
     });
 }
 
-test('short sentences form separate bubbles and the original text survives the cap', () => {
+test('a question stands alone while adjacent statements share a bubble and original spacing survives', () => {
     const planner = rhythm();
     assert.deepEqual(planner.chatBubbles('到啦。你在哪？'), ['到啦。', '你在哪？']);
     const text = '“到了！”\r\n  嗯？\n🍞在这。还有咖啡。  等等我。';
     const parts = planner.chatBubbles(text);
-    assert.equal(parts.length, 4);
+    assert.deepEqual(parts, ['“到了！”', '\r\n  嗯？', '\n🍞在这。还有咖啡。  等等我。']);
     assert.equal(parts.join(''), text);
+    const lines = '甲\n乙\n丙\n丁\n戊';
+    assert.deepEqual(planner.chatBubbles(lines), ['甲', '\n乙', '\n丙', '\n丁\n戊']);
+    assert.deepEqual(rhythm({ maxMessages: 1 }).chatBubbles(lines), [lines]);
+});
+
+test('a slightly long sentence stays intact at the default pace without changing explicit caps or non-chat plans', () => {
+    const first = '整理旧书的时候，从一本翻卷了边的词典里掉出来一张车票，背面居然还有我小时候画的鸭子。';
+    const planner = rhythm();
+    const text = first + '你看像吗？';
+    assert.deepEqual(planner.chatBubbles(text), [first, '你看像吗？']);
+    const plan = planner.plan({ text, chatLayout: true });
+    assert.equal(plan.overflowCount, 1);
+    assert.equal(plan.messages[0].overflow, true);
+    assert.ok(planner.plan({ text: first }).messages.length > 1);
+    const tight = rhythm({ maxCharsPerMessage: 25 }).chatBubbles(first);
+    assert.ok(tight.length > 1);
+    assert.equal(tight.join(''), first);
+    assert.ok(tight.every(part => [...part].length <= 25));
 });
 
 test('single replies, disabled rhythm and fenced code keep their text', () => {

@@ -96,6 +96,10 @@ lines.on('line', line => {
     fail(id, 'initialize must complete first');
     return;
   }
+  if (method === 'session/working-directory/get') {
+    result(id, { cwd: process.cwd() });
+    return;
+  }
   if (method === 'session/resume') {
     if (scenario === 'reject-resume-once' && attempt === 2) {
       fail(id, 'resume rejected');

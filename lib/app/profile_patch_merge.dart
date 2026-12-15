@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:yaml/yaml.dart';
 
 // The runtime's !!js tag marks scalar expressions. Preserve all offsets
@@ -132,6 +134,12 @@ String mergeLaunchPatch(
         );
       }
     }
+    if (defaults.containsKey('ondra-relationship') &&
+        !defaults.containsKey('ondra-emotion-stage') &&
+        result.contains('ondra-emotion-stage')) {
+      final document = _parseLaunchPatch(result) as YamlList;
+      result = _retireEmotionStage(result, document, entries(document));
+    }
     final validated = _parseLaunchPatch(result);
     if (validated is! YamlList) return current;
     entries(validated);
@@ -139,6 +147,60 @@ String mergeLaunchPatch(
   } on FormatException {
     return current;
   }
+}
+
+/// The old filter's required injection otherwise keeps the entire chain pending.
+/// Only edit stock entries. Leave custom packages, model settings and comments alone.
+String _retireEmotionStage(
+  String text,
+  YamlList document,
+  Map<String, YamlMap> entries,
+) {
+  const id = 'ondra-emotion-stage';
+  const package = '@ondra/cordis-plugin-ondra-emotion-stage';
+  final old = entries[id];
+  if (old != null && old['name'] != package) return text;
+  final edits = <({int start, int end, String replacement})>[];
+  void removeItem(YamlNode node) {
+    final start = text.lastIndexOf('\n', node.span.start.offset - 1) + 1;
+    // Only remove a whole block-list item, never its container or a neighbour.
+    if (text.substring(start, node.span.start.offset).trim() != '-') {
+      throw const FormatException('unsupported inline plugin list');
+    }
+    final end = node.span.end.offset;
+    final tail = text.lastIndexOf('\n', end - 1) + 1;
+    final newline = text.indexOf('\n', end);
+    final stop = text.substring(tail, end).trim().isEmpty
+        ? tail
+        : (newline == -1 ? text.length : newline + 1);
+    edits.add((start: start, end: stop, replacement: ''));
+  }
+
+  if (old != null) removeItem(old);
+  for (final row in document.whereType<YamlMap>()) {
+    if (row['id'] == id && row['name'] == package) removeItem(row);
+  }
+  final filter = entries['ondra-filter-chain'];
+  final inject = filter?['inject'];
+  if (filter?['name'] == '@ondra/cordis-plugin-ondra-filter-chain' &&
+      inject is YamlList &&
+      inject.contains(id)) {
+    if (inject.span.text.startsWith('[') || inject.length == 1) {
+      edits.add((
+        start: inject.span.start.offset,
+        end: inject.span.start.offset + inject.span.text.trimRight().length,
+        replacement: jsonEncode(inject.where((key) => key != id).toList()),
+      ));
+    } else {
+      for (final item in inject.nodes.where((node) => node.value == id)) {
+        removeItem(item);
+      }
+    }
+  }
+  for (final edit in edits..sort((a, b) => b.start.compareTo(a.start))) {
+    text = text.replaceRange(edit.start, edit.end, edit.replacement);
+  }
+  return text;
 }
 
 /// An explicitly edited legacy provider remains usable on upgrade. The old

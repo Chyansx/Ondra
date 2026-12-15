@@ -1,4 +1,4 @@
-// Official 1.0.1 / 1.0.2 plugin files and the upstream user API adapter.
+// Official 1.0.1 / 1.0.2 / 1.0.4 plugin files and the upstream user API adapter.
 // SHA-256 of their UTF-8 source with LF line endings.
 const legacyPluginHashes = <String, Set<String>>{
   'node_modules/@ondra/cordis-plugin-ondra-asr/lib/cloud.js': {
@@ -16,6 +16,7 @@ const legacyPluginHashes = <String, Set<String>>{
     'f3bd32a934a3de57d41e92c7bcbafacf57f0a67dee28de3a88fa5aa20baa5c7c',
   },
   'node_modules/@ondra/cordis-plugin-ondra-boot-settle/lib/index.js': {
+    '21fcf96512c9d35dde523e9b613818bef69f440bde0839d42e27d375557ee0a0',
     'd08c556d7b25479973d2667f02e269d7d30c166d6f92fde2e29d316df9de500d',
   },
   'node_modules/@ondra/cordis-plugin-ondra-bot-core/lib/event.js': {
@@ -57,6 +58,7 @@ const legacyPluginHashes = <String, Set<String>>{
     '2e2cb4160db9a7658773be28dad1897961d4803c899016c5fa464be79ed60687',
   },
   'node_modules/@ondra/cordis-plugin-ondra-first-meet/lib/service.js': {
+    '043fbd91dfe24f5bebd520f4369bb1c4168596df7545075a13595f1c9cde356a',
     '585fe80b6bc96b48f97448f656b9206b65999071b32300377e70581e03c99ef7',
   },
   'node_modules/@ondra/cordis-plugin-ondra-first-meet/lib/store.js': {
@@ -83,6 +85,7 @@ const legacyPluginHashes = <String, Set<String>>{
     'b4a89d24b03069b8badf44863fd3479957c0c6ec88781073204f65b54a439ad9',
   },
   'node_modules/@ondra/cordis-plugin-ondra-lexicon/lib/shape.js': {
+    '0eb53abb5bb4356ab8f040eac35c8df355dfc24c5ff511cd1f20dc88f0592fa6',
     'c45aeaf121160bddad85ac50fa89ed67e540af1b4411965558c9a0ba742ecc6d',
   },
   'node_modules/@ondra/cordis-plugin-ondra-live/lib/branches/lunar-js.js': {
@@ -133,6 +136,7 @@ const legacyPluginHashes = <String, Set<String>>{
     '22a0430418cb4f1a6a6b19337cc3f96d90bb06aae8a2ba2e4c036e513cdda450',
   },
   'node_modules/@ondra/cordis-plugin-ondra-persona-assemble/lib/index.js': {
+    'c3ce066ee4cbc53155301222a1481e9ba682e41b248686b35c102af2bb0253be',
     '096451a0f583da5203af86bac5f98325c99b0b20c6c029e8708dabda36dd9c52',
     '6e9b61754de90b055906780bbd46d8d816d427e6ec0e71ed043fb6bb23697072',
   },
@@ -167,5 +171,101 @@ const legacyPluginHashes = <String, Set<String>>{
   },
   'node_modules/@ondra/cordis-plugin-ondra-magpie/package.json': {
     'c858e17d9e526d0bf01694ab79a44a642121e5cb6e8efdddc8b1ac6e6c407044',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-dialogue/lib/desktop_turn.js': {
+    '0503cf791eb5c67b0a8cf22d263817ad0e5fadf3f0668596127a8ee183bd289b',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-filter-chain/lib/index.js': {
+    '76a336e497c7d91f41ce84bd5ce9e75a6fd08a340a5df7f13ecabafc1fdeabe0',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-filter-chain/lib/passes.js': {
+    'e3b72446fd21c5112eb1b431ce410bd577ae06ce64f90f2c53046bc366ed600e',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-filter-chain/lib/service.js': {
+    '1c7b5b5712e3109a3f8d4df4731ca3de7d7e27ae07042672fbad1b3ec511c72d',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-filter-chain/lib/settings.js': {
+    '5e642c8be6c0ace290b80a7f093f84e2a388956661eb548d8aebdd992c23dcb3',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-filter-chain/lib/text.js': {
+    '5294638836d634def10d0332c86520f0bf8395cf0fd3459ab0aab77d6e95e60b',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-filter-chain/lib/types.js': {
+    'd0d12ef2a266aea3857701cf7e7e519fac3166f045ab5b8254865bf51dfe548f',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-filter-chain/package.json': {
+    '52abad7fedb7cb2dde05251b54d88ee37eaea91498eaaf804faa6f0d852fc598',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-proactive-reason/lib/desktop.js': {
+    '43240a9db9fc11d069d3b2036c4dc269fa3b965d953b857447ab1ea51cc6bba0',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-proactive-reason/lib/life-share.js': {
+    '051b7a8abc450a602a5e44043c6bfb6e8914dc075823505ee0578fcb152d9abb',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-relationship/package.json': {
+    '81cec501c8f162180e8e0f427032e7c0efce3886fe432a76e98f89ea364afdac',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-relationship/lib/index.js': {
+    'd58366a8d95eba714b4e01ba8c75234ec0b29471dc28d3c424b4236fbf9e2efc',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-relationship/lib/service.js': {
+    '09ff820d4cc0cba3478de723bae07f1889234a0dd8cb4f74241f9b0d64f7d6aa',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-relationship/lib/types.js': {
+    'c2409328cfcd4af88a1ccf01914dafd8e327984bd22f4147ecc6ed862ea5ef44',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-rhythm/lib/service.js': {
+    '420df9e144b59fbad0fe4134280457a6ca054b5e166e74466d554f9447a71fdc',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-assemble/lib/sections.js': {
+    'c7aec9641a12bf88f4e2107bcaed79062028c2efc8851bf51de25e54a36e357a',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-assemble/lib/service.js': {
+    'eaf75afcf0483842f8fa4b78341c331e7c2454a95505fe077d0d9f6e864742a8',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-core/lib/index.js': {
+    '58f2d26d4a5f6dea1b20d0d859c948a4a487f8f004b3ba6a6c9372a24c6eff47',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-core/lib/kernel.js': {
+    '517ef1ecc40c430b4ddceecf51a46a66958e285afa57ce79f3fb07efd4618d5e',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-core/lib/service.js': {
+    'b7f062eecf21cb4f2a049f5e3100f0c98612e8dabce4f30a9dac18f5d7e01cb6',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-core/lib/settings.js': {
+    '1248bb1e957fb759e6c6ef36e00fbbfe7ca861eaf0435e38827c77265422c1ac',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-core/lib/slots.js': {
+    '4a90534c54701c0551cf3a2cc2d8a5e79155b2cd337fba729344fafe75fef68d',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-core/lib/types.js': {
+    'abf0175b247c854efd28ec9fdeaade4b89262f06f030016ba4099ac114c1fa49',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-core/lib/variants.js': {
+    '42a0e72cb97df78bdfbc72c7aede01d58aadfd7f41c0cc02755cfa4ab6b62817',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-vars/lib/service.js': {
+    '4e680345d7e8bf1c403830ca162b441450fddd3b139a37a721b97cd3e71dfb25',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-first-meet/lib/settings.js': {
+    'c279625ed59b6bd859a377379fc835113700359b4cefeb80b5ef767d75c9bf86',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-prompt-inject/lib/types.js': {
+    '80dba858be9a22fc4dd05be6acb16241294473c410944ecebd0928165c425afe',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-filter-chain/lib/agent-stream.js': {
+    '3d1a365df712f7af6250b89d5a25cdb60fa9e4549e5deefb75b1e029dbdd7d3a',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-filter-chain/lib/review.js': {
+    'a5dcfb825cde244adf32c693d236ba747a5135b72d8f5b22e3f0824568d706e7',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-oral/lib/settings.js': {
+    '27daaff95a7648fd3cfa440f6e6bcd4afbed2c4cf3879fc9c726b474af47ac44',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-vars/lib/settings.js': {
+    'b401d700245e6540fd393a2f9b7f941de0e76685ea41af525ee6c68974dceedb',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-persona-core/lib/persona_text_tool.js': {
+    'a3d5d4cabc70f4fb3db77942a4dc3f311e2268776f35c90e89823a6e60b0fb20',
   },
 };

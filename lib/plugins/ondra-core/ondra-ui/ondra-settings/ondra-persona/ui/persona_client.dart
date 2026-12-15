@@ -66,6 +66,11 @@ class PersonaClient extends ChangeNotifier {
   Future<void>? _loadFuture;
   bool _selecting = false;
   bool _pendingRestart = false;
+  bool _packChanged = false;
+  int _revision = 0;
+  Map<String, dynamic> _relations = const {};
+  String? _legacyRelation;
+  String? _relationError;
   String? _error;
   PersonaSelectionResult? _selectionStatus;
 
@@ -74,6 +79,39 @@ class PersonaClient extends ChangeNotifier {
   bool get selecting => _selecting;
   String? get error => _error ?? selectionError;
   bool get pendingRestart => _pendingRestart;
+  bool get pendingPackChange => _packChanged;
+  int get configurationRevision => _revision;
+  String? get relationError => _relationError;
+  PersonaRelation get relation =>
+      PersonaRelation.fromConfig(_relations[active.id], _legacyRelation);
+
+  void _markChanged({required bool pack}) {
+    _revision++;
+    _pendingRestart = true;
+    _packChanged = _packChanged || pack;
+  }
+
+  /// 仅当重启期间没有新的保存，才能撤下待重载提示。
+  void markKernelApplied(int revision) {
+    if (revision != _revision || !_pendingRestart) return;
+    _pendingRestart = false;
+    _packChanged = false;
+    if (_selectionStatus?.ok == true) _selectionStatus = null;
+    notifyListeners();
+  }
+
+  Map<String, dynamic> _readRelations() {
+    final raw =
+        _readConfig('persona-core', 'relation-overrides') ??
+        _readConfig('persona-core', 'relationOverrides');
+    if (raw == null || raw.trim().isEmpty) return {};
+    final map = jsonDecode(raw);
+    if (map is! Map<String, dynamic>) {
+      throw const FormatException('关系配置应为按角色保存的对象。');
+    }
+    return map;
+  }
+
   PersonaSelectionResult? get selectionStatus => _selectionStatus;
   String? get selectionError => _selectionStatus?.error;
 
@@ -84,7 +122,16 @@ class PersonaClient extends ChangeNotifier {
     return _packs.isEmpty ? OndraPersona.unknown : _packs.first;
   }
 
-  String get displayName => active.name;
+  // 人设设置展示下一次启动的选择，聊天栏始终显示当前气泡的主人。
+  OndraPersona? _chatPersona;
+  String get displayName => (_chatPersona ?? active).name;
+
+  void bindChat(String? personaId) {
+    final owner = _packs.where((p) => p.id == personaId).firstOrNull;
+    if (identical(_chatPersona, owner)) return;
+    _chatPersona = owner;
+    notifyListeners();
+  }
 
   Future<void> load() =>
       _loadFuture ??= Future<void>.microtask(_load)
@@ -99,6 +146,14 @@ class PersonaClient extends ChangeNotifier {
       final remembered =
           _readConfig('persona-loader', 'active-persona') ??
           _readConfig('persona-loader', 'activePersona');
+      _legacyRelation = _readConfig('persona-core', 'relation');
+      try {
+        _relations = _readRelations();
+        _relationError = null;
+      } on FormatException {
+        _relations = const {};
+        _relationError = '已有关系配置格式异常，原配置已保留。';
+      }
       final wanted = _activeId ?? remembered;
       _packs = List.unmodifiable(packs);
       _activeId =
@@ -135,7 +190,7 @@ class PersonaClient extends ChangeNotifier {
         return _selectionFailure('人设选择未保存：无法写入内核 profile 配置。');
       }
       _activeId = id;
-      _pendingRestart = true;
+      _markChanged(pack: true);
       _selectionStatus = const PersonaSelectionResult(
         ok: true,
         pendingRestart: true,
@@ -144,6 +199,48 @@ class PersonaClient extends ChangeNotifier {
       return _selectionStatus!;
     } catch (e) {
       return _selectionFailure('人设选择未保存：$e');
+    } finally {
+      _selecting = false;
+      notifyListeners();
+    }
+  }
+
+  Future<PersonaSelectionResult> setRelation(
+    String personaId,
+    PersonaRelation choice,
+  ) async {
+    PersonaSelectionResult failure(String message) =>
+        PersonaSelectionResult(ok: false, message: message);
+    if (_selecting || _loading || _packs.isEmpty || personaId != active.id) {
+      return failure('当前人设已变化或正在保存，请重新选择。');
+    }
+    if (!choice.valid) return failure('请输入 1 到 16 个字的关系名称，只写身份。');
+    _selecting = true;
+    notifyListeners();
+    try {
+      // 保存前重读，其他角色的配置和旧全局值原样保留。明确选择 skill
+      // 也要落盘，才能覆盖旧 profile 里显式填写的全局关系。
+      final next = _readRelations();
+      next[personaId] = choice.toJson();
+      if (!await _writeConfig(
+        'persona-core',
+        'relation-overrides',
+        jsonEncode(next),
+      )) {
+        return failure('关系身份未保存，请检查内核配置。');
+      }
+      _relations = next;
+      _relationError = null;
+      _markChanged(pack: false);
+      return const PersonaSelectionResult(
+        ok: true,
+        pendingRestart: true,
+        message: '关系身份已保存，重连内核后生效。',
+      );
+    } on FormatException {
+      return failure('已有关系配置格式异常，未覆盖原配置。');
+    } catch (error) {
+      return failure('关系身份未保存：$error');
     } finally {
       _selecting = false;
       notifyListeners();
@@ -227,7 +324,7 @@ class PersonaClient extends ChangeNotifier {
     }
     final r = await _store.remove(target.slug, builtIn: false);
     if (!r.ok) return PersonaIoResult(ok: false, message: r.message);
-    _pendingRestart = true;
+    _markChanged(pack: true);
     await load();
     return PersonaIoResult(ok: true, pendingRestart: true, message: r.message);
   }

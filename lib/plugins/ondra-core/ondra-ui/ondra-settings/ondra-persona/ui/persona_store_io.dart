@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
+import 'package:yaml/yaml.dart';
 
 import '../../../../../../app/home_dir.dart';
 import 'persona_model.dart';
@@ -79,24 +81,34 @@ class PersonaStore {
     final work = <Directory>[];
     var retainRecovery = false;
     try {
-      final lower = archivePath.toLowerCase();
-      if (!['.zip', '.skill', '.ondra'].any(lower.endsWith)) {
-        throw const FormatException('后缀应为 .zip / .skill / .ondra。');
-      }
-      if (FileSystemEntity.typeSync(archivePath, followLinks: false) !=
-          FileSystemEntityType.file) {
-        throw const FormatException('包文件不存在或是符号链接。');
-      }
-      if (File(archivePath).lengthSync() > maxArchiveBytes) {
-        throw const FormatException('包超过 32 MB 上限。');
-      }
       _roots(create: true);
       final local = await Directory(root).createTemp('.persona-');
       work.add(local);
-      // Python 对所有条目预检、限量读取并校验 CRC 后才写任何解压文件。
       final incoming = '${local.path}/incoming';
-      await _zip('extract', File(archivePath).absolute.path, incoming);
-      final packDir = _packDirectory(incoming);
+      final packDir = await _stageSource(archivePath, incoming);
+      final fallback = packDir == incoming
+          ? _archiveStem(archivePath.replaceFirst(RegExp(r'[\\/]+$'), ''))
+          : _basename(packDir);
+      final files = _validatedFiles(packDir);
+      final skill = files['SKILL.md'];
+      if (skill == null) throw const FormatException('包中缺少 SKILL.md。');
+      final meta = files['meta.json'];
+      // 只为缺少声明的通用 Skill 补充元数据。已有声明照原规则校验，
+      // 不用自动生成的字段掩盖作者的错误或替换原件。
+      if (meta == null) {
+        if (files.keys.any((path) => path.toLowerCase() == 'meta.json')) {
+          throw const FormatException('请使用小写的 meta.json 文件名。');
+        }
+        final source = await skill.readAsString();
+        final id = await _contentId(files);
+        await File('$packDir/meta.json').writeAsString(
+          jsonEncode({
+            'slug': id,
+            'name': _skillName(source, fallback, id),
+            'version': '1',
+          }),
+        );
+      }
       final decoded = jsonDecode(File('$packDir/meta.json').readAsStringSync());
       if (decoded is! Map<String, dynamic>) {
         throw const FormatException('meta.json 顶层应为对象。');
@@ -105,12 +117,12 @@ class PersonaStore {
       if (declared != null && declared is! String) {
         throw const FormatException('meta.slug 应为字符串。');
       }
-      final fallback = packDir == incoming
-          ? _archiveStem(archivePath)
-          : _basename(packDir);
       final slug = declared is String && declared.trim().isNotEmpty
           ? declared.trim()
-          : fallback;
+          : isSafePersonaSlug(fallback) &&
+                resolvePersonaId(decoded, fallback) != null
+          ? fallback
+          : await _contentId(files);
       final persona = _readDirectory(packDir, slug);
       await _checkIdentity(persona, builtInSlugs);
       final kernel = await Directory(kernelRoot).createTemp('.persona-');
@@ -290,14 +302,124 @@ class PersonaStore {
     }
   }
 
-  static OndraPersona _readDirectory(String path, String slug) {
-    _requireSlug(slug);
+  /// 选文件只读取那一个文件，只有明确选择目录才带上它的附件。
+  static Future<String> _stageSource(String source, String target) async {
+    final kind = _type(source);
+    if (kind == FileSystemEntityType.directory) {
+      final dir = Directory(source).absolute;
+      final path = dir.path.replaceFirst(RegExp(r'[\\/]+$'), '');
+      if (_type('$path/SKILL.md') != FileSystemEntityType.file) {
+        throw const FormatException('请选择直接包含 SKILL.md 的人设目录。');
+      }
+      final prefix = '${dir.resolveSymbolicLinksSync()}/'
+          .replaceAll('\\', '/')
+          .toLowerCase();
+      final destination = Directory(target).parent
+          .resolveSymbolicLinksSync()
+          .replaceAll('\\', '/')
+          .toLowerCase();
+      if ('$destination/'.startsWith(prefix)) {
+        throw const FormatException('人设目录不能包含空谷的数据目录。');
+      }
+      final files = _validatedFiles(path);
+      for (final entry in files.entries) {
+        final dest = File('$target/${entry.key}');
+        await dest.parent.create(recursive: true);
+        await entry.value.copy(dest.path);
+      }
+      return target;
+    }
+    if (kind != FileSystemEntityType.file) {
+      throw const FormatException('请选择普通文件或人设目录，不支持符号链接。');
+    }
+    final file = File(source);
+    final lower = source.toLowerCase();
+    if (file.lengthSync() > maxArchiveBytes) {
+      throw const FormatException('包超过 32 MB 上限。');
+    }
+    final plain = lower.endsWith('.md') || lower.endsWith('.markdown');
+    final skill = lower.endsWith('.skill');
+    if (!plain &&
+        !skill &&
+        !lower.endsWith('.zip') &&
+        !lower.endsWith('.ondra')) {
+      throw const FormatException('支持 Markdown、.skill、.zip 和 .ondra。');
+    }
+    if (plain || (skill && !await _hasZipHeader(file))) {
+      if (file.lengthSync() > maxEntryBytes) {
+        throw const FormatException('人设文本超过 4 MB 上限。');
+      }
+      await Directory(target).create();
+      await file.copy('$target/SKILL.md');
+      return target;
+    }
+    await _zip('extract', file.absolute.path, target);
+    return _packDirectory(target);
+  }
+
+  static Future<bool> _hasZipHeader(File file) async {
+    final header = await file.open();
+    try {
+      final bytes = await header.read(4);
+      return bytes.length >= 4 &&
+          bytes[0] == 0x50 &&
+          bytes[1] == 0x4b &&
+          bytes[2] == 3 &&
+          bytes[3] == 4;
+    } finally {
+      await header.close();
+    }
+  }
+
+  // 两个同名 SKILL.md 不能共用身份。打包顺序、外层目录、压缩格式
+  // 不参与计算，正文或附件内容不同则可并存。
+  static Future<String> _contentId(Map<String, File> files) async {
+    final parts = <String, String>{};
+    for (final path in files.keys.toList()..sort()) {
+      parts[path] = (await sha256.bind(files[path]!.openRead()).first)
+          .toString();
+    }
+    final digest = sha256.convert(utf8.encode(jsonEncode(parts))).toString();
+    return 'skill-${digest.substring(0, 24)}';
+  }
+
+  static String _skillName(String text, String fallback, String id) {
+    final header = RegExp(r'^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*\r?(?:\n|$)')
+        .firstMatch(text.length > 16384 ? text.substring(0, 16384) : text);
+    String? name;
+    if (header != null) {
+      try {
+        final meta = loadYaml(header.group(1)!);
+        if (meta is YamlMap && meta['name'] is String) name = meta['name'];
+      } on YamlException {
+        // Markdown 分隔线也可能是普通正文，不要求作者写 YAML。
+      }
+    }
+    final title = RegExp(
+      r'^#\s+(.+)$',
+      multiLine: true,
+    ).firstMatch(text)?.group(1);
+    for (final value in [
+      name,
+      title,
+      if (fallback.toLowerCase() != 'skill') fallback,
+    ]) {
+      final label = value?.trim().replaceAll(RegExp(r'\s+'), ' ');
+      if (label != null && label.isNotEmpty) {
+        return String.fromCharCodes(label.runes.take(80));
+      }
+    }
+    return 'Skill ${id.substring(6, 12)}';
+  }
+
+  static Map<String, File> _validatedFiles(String path) {
     if (_type(path) != FileSystemEntityType.directory) {
       throw const FormatException('人设包目录不存在或是符号链接。');
     }
     var count = 0;
     var bytes = 0;
     final seen = <String>{};
+    final files = <String, File>{};
     for (final e in Directory(
       path,
     ).listSync(recursive: true, followLinks: false)) {
@@ -307,14 +429,17 @@ class PersonaStore {
       // Windows 的 listSync 返回反斜杠路径——先归一成 / 再校验，否则
       // 合法条目会被当成「含反斜杠」整包拒绝（alpha.10 审查：Windows 上
       // 人设导入必失败）。
-      final rel = e.path.substring(path.length + 1).replaceAll('\\', '/');
+      final rel = e.path
+          .substring(path.length + 1)
+          .replaceAll(Platform.pathSeparator, '/');
       if (!seen.add(rel.toLowerCase()) ||
           rel.contains('\\') ||
           rel.contains(':') ||
-          rel.split('/').any((s) => s == '.' || s == '..')) {
+          rel.split('/').any(_unsafeSegment)) {
         throw const FormatException('包路径重复或不安全。');
       }
       if (e is File) {
+        files[rel] = e;
         final size = e.lengthSync();
         bytes += size;
         if (size > maxEntryBytes || bytes > maxArchiveBytes) {
@@ -322,8 +447,14 @@ class PersonaStore {
         }
       }
     }
+    return files;
+  }
+
+  static OndraPersona _readDirectory(String path, String slug) {
+    _requireSlug(slug);
+    final files = _validatedFiles(path);
     for (final name in ['meta.json', 'SKILL.md']) {
-      if (_type('$path/$name') != FileSystemEntityType.file) {
+      if (!files.containsKey(name)) {
         throw FormatException('缺少普通文件 $name。');
       }
     }
@@ -331,9 +462,13 @@ class PersonaStore {
     if (meta is! Map<String, dynamic>) {
       throw const FormatException('meta.json 顶层应为对象。');
     }
+    final text = files['SKILL.md']!.readAsStringSync();
+    if (text.contains('\x00') || text.contains('\ufffd')) {
+      throw const FormatException('SKILL.md 应为可读取的 UTF-8 文本。');
+    }
     return parsePersona(
       meta: meta,
-      skillMarkdown: File('$path/SKILL.md').readAsStringSync(),
+      skillMarkdown: text,
       assetDir: path,
       builtIn: false,
       storageSlug: slug,
@@ -341,14 +476,14 @@ class PersonaStore {
   }
 
   static String _packDirectory(String path) {
-    if (File('$path/meta.json').existsSync()) return path;
+    if (File('$path/SKILL.md').existsSync()) return path;
     final entries = Directory(path).listSync(followLinks: false);
     if (entries.length == 1 &&
         entries.single is Directory &&
-        File('${entries.single.path}/meta.json').existsSync()) {
+        File('${entries.single.path}/SKILL.md').existsSync()) {
       return entries.single.path;
     }
-    throw const FormatException('应包含根 meta.json，或仅一层包目录；不接受多个包。');
+    throw const FormatException('根目录或唯一一层子目录中应包含 SKILL.md。');
   }
 
   Future<void> _commit(List<_Swap> swaps) async {
@@ -414,7 +549,7 @@ class PersonaStore {
   /// 且 Windows Python 通常没有 `os.O_NOFOLLOW`——alpha.10 审查第 25 项，
   /// 自定义人设导入在普通 Windows 上必失败。改为 Dart 实现（archive 包，
   /// 工程已有），安全边界用同构检查保留：
-  /// - 包大小上限与条目数上限（maxArchiveBytes / _maxEntries）；
+  /// - 包大小上限与条目数上限（maxArchiveBytes / maxEntries）；
   /// - 条目名拒绝绝对路径与 `..` 穿越；
   /// - 拒绝加密条目（flag_bits & 1 对应 archive 的 isEncrypted 语义，
   ///   archive 4.x 直接在 decode 阶段对不支持的压缩抛异常）。
@@ -424,7 +559,10 @@ class PersonaStore {
     String target, {
     String? id,
   }) async {
-    if (mode == 'extract') {
+    if (mode == 'extract' || mode == 'inspect') {
+      if (File(source).lengthSync() > maxArchiveBytes) {
+        throw const FormatException('包超过 32 MB 上限。');
+      }
       final bytes = await File(source).readAsBytes();
       if (bytes.length > maxArchiveBytes) {
         throw const FormatException('包超过 32 MB 上限。');
@@ -434,16 +572,44 @@ class PersonaStore {
       }
       final Archive archive;
       try {
-        // archive 解码 + verify 校验 CRC 与声明大小：损坏或伪造条目在这里就抛。
-        archive = ZipDecoder().decodeBytes(bytes, verify: true);
+        // 解码时核对目录，之后读取各条目时由 verify 校验 CRC。
+        final decoder = ZipDecoder();
+        archive = decoder.decodeBytes(bytes, verify: true);
+        final headers = decoder.directory.fileHeaders;
+        if (headers.length != archive.length) {
+          throw const FormatException('ZIP 内有重复条目。');
+        }
+        for (final header in headers) {
+          final entry = archive.find(header.filename);
+          if (entry == null ||
+              header.uncompressedSize != entry.size ||
+              header.generalPurposeBitFlag & 1 != 0) {
+            throw const FormatException('ZIP 异常条目或加密条目。');
+          }
+        }
       } catch (e) {
         throw FormatException('ZIP 校验失败：损坏或伪造的包（$e）');
       }
       _validateArchive(archive);
+      if (mode == 'inspect') {
+        final candidates = archive.where(
+          (e) =>
+              e.isFile && RegExp(r'^(?:[^/]+/)?meta\.json$').hasMatch(e.name),
+        );
+        if (candidates.length != 1) {
+          throw FormatException('已有内核包的 meta.json 不明确：${_basename(source)}');
+        }
+        return utf8.decode(candidates.single.content);
+      }
       for (final entry in archive) {
+        if (entry.isDirectory ||
+            entry.name.startsWith('__MACOSX/') ||
+            _basename(entry.name) == '.DS_Store') {
+          continue;
+        }
         final out = File('$target/${entry.name}');
         await out.parent.create(recursive: true);
-        await out.writeAsBytes(entry.content as List<int>);
+        await out.writeAsBytes(entry.content);
       }
       return target;
     }
@@ -488,29 +654,39 @@ class PersonaStore {
       );
     }
     final bytes = encoder.encode(archive);
-    if (bytes.isEmpty) throw const FormatException('ZIP 打包失败。');
+    if (bytes.isEmpty || bytes.length > maxArchiveBytes) {
+      throw const FormatException('ZIP 打包失败或超过 32 MB 上限。');
+    }
     await File(target).writeAsBytes(bytes, flush: true);
     return target;
   }
 
-  static const int _maxEntries = 2048;
-  static const int _maxEntryBytes = 4194304;
-  static const int _maxTotalBytes = 33554432;
+  static final _deviceName = RegExp(
+    r'^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)',
+    caseSensitive: false,
+  );
+
+  static bool _unsafeSegment(String part) =>
+      part.isEmpty ||
+      part.endsWith(' ') ||
+      part.endsWith('.') ||
+      part.length > 255 ||
+      _deviceName.hasMatch(part);
 
   /// 移植原 python 校验的 paths()：全部条目在第一次磁盘写入之前检查。
   static void _validateArchive(Archive archive) {
-    if (archive.isEmpty || archive.length > _maxEntries) {
+    if (archive.isEmpty || archive.length > maxEntries) {
       throw const FormatException('空包或条目过多，未解压。');
     }
     final seen = <String, bool>{};
     var total = 0;
-    String norm(String p) => p
-        .replaceAll(RegExp(r'\\'), '/')
-        .split('/')
-        .where((s) => s.isNotEmpty)
-        .join('/');
     for (final entry in archive) {
       final name = entry.name;
+      final type = entry.mode & 0xf000;
+      if (entry.isSymbolicLink ||
+          (type != 0 && type != 0x8000 && type != 0x4000)) {
+        throw FormatException('ZIP 不允许符号链接或特殊文件：$name');
+      }
       if (name.isEmpty ||
           name.length > 1024 ||
           name.contains('\\') ||
@@ -520,31 +696,23 @@ class PersonaStore {
       }
       final parts = name.replaceAll(RegExp(r'/+$'), '').split('/');
       for (final part in parts) {
-        if (part.isEmpty ||
-            part == '.' ||
-            part == '..' ||
-            part.endsWith(' ') ||
-            part.endsWith('.') ||
-            part.length > 255) {
+        if (_unsafeSegment(part)) {
           throw FormatException('ZIP 内有穿越或歧义路径：$name');
         }
       }
-      final key = norm(parts.join('/'));
-      // NFC 归一在 Dart 里要靠Characters/包，这里用 casefold 近似——
-      // 测试样本均为 ASCII 重复路径，足以判定。
-      final keyFolded = key.toLowerCase();
+      final keyFolded = parts.join('/').toLowerCase();
       if (seen.containsKey(keyFolded)) {
         throw FormatException('ZIP 内有重复路径：$name');
       }
       seen[keyFolded] = entry.isFile;
-      if (entry.size > _maxEntryBytes) {
+      if (entry.size > maxEntryBytes) {
         throw FormatException('ZIP 条目超过大小限制：$name');
       }
       if (entry.isDirectory && entry.size != 0) {
         throw FormatException('目录条目带内容：$name');
       }
       total += entry.size;
-      if (total > _maxTotalBytes) {
+      if (total > maxArchiveBytes) {
         throw const FormatException('包展开后超过大小上限。');
       }
     }
@@ -552,7 +720,7 @@ class PersonaStore {
       final parts = key.split('/');
       for (var i = 1; i < parts.length; i++) {
         final parent = parts.sublist(0, i).join('/');
-        if (seen[parent] == false) {
+        if (seen[parent] == true) {
           throw FormatException('文件与目录路径碰撞：$parent');
         }
       }
@@ -561,7 +729,10 @@ class PersonaStore {
 
   static String _basename(String path) => personaBasename(path);
   static String _archiveStem(String path) => _basename(path).replaceFirst(
-    RegExp(r'\.(skill\.zip|zip|skill|ondra)$', caseSensitive: false),
+    RegExp(
+      r'\.(skill\.zip|zip|skill|ondra|md|markdown)$',
+      caseSensitive: false,
+    ),
     '',
   );
 }

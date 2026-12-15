@@ -257,6 +257,7 @@ List<String> _mergePluginOrder(Directory source, Directory target) {
   // Old installations may predate the ownership manifest. Recognize
   // untouched factory order, while keeping hand-edited lists authoritative.
   const knownOrderHashes = {
+    'ee5d1ab5e513c6673bd910c08e264c4a09664f4ae5773eee4ca48e6b280d925f', // 1.0.4
     'ae369718c3056c15bd8f93ad89f0ee0b65e01e00b4982bdb45fba71e0ce86c0f',
     'ce657604b47304797516a3ca1011ac1ee40fc5dfa8e69460848640d1f2dc2008',
   };
@@ -265,12 +266,18 @@ List<String> _mergePluginOrder(Directory source, Directory target) {
     oldDefaults = currentOrder;
   }
 
+  // Only retire the old factory package. User packages and files stay in place.
+  const oldStage = '@ondra/cordis-plugin-ondra-emotion-stage';
+  final retired = oldDefaults.contains(oldStage) &&
+      !sourceOrder.contains(oldStage) &&
+      sourceOrder.contains('@ondra/cordis-plugin-ondra-relationship') &&
+      currentOrder.remove(oldStage);
   final merge = mergePluginOrder(
     oldDefaults: oldDefaults,
     newDefaults: sourceOrder,
     current: currentOrder,
   );
-  if (!merge.changed) return const [];
+  if (!merge.changed && !retired) return const [];
 
   final changed = <String>[];
   try {

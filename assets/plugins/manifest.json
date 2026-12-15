@@ -119,7 +119,7 @@
       "builtIn": true,
       "enabled": true,
       "glyph": "assets/icons/nav_history.svg",
-      "desc": "信任曲线与主动三道闸：阶段、冷却、单日额度。",
+      "desc": "按角色记录四维关系与五个阶段。主动联系受熟悉度、冷却时间和每日额度限制。",
       "group": "core"
     },
     {
