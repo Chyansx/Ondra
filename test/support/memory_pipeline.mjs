@@ -39,6 +39,7 @@ export function pipeline(t, {batchSize = 2, direct = false, extractOptions, memo
     const gateway = {available:true, async complete(input) {
       requests.push(input)
       const answer = await complete(input, requests.length)
+      if (answer?.finishKind && typeof answer.text === 'string') return answer
       return {text:typeof answer === 'string' ? answer : JSON.stringify(answer)}
     }}
     const extract = new MemoryExtractor({

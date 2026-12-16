@@ -295,6 +295,208 @@ test('强度很低的受保护事实也按完整档陈述，激活难易不再�
   assert.doesNotMatch(line,/模糊|记不清|记不太清/)
 })
 
+function eventConversation(t, options = {}) {
+  const h = pipeline(t,{batchSize:1,...options,setup(args) {
+    setup(args)
+    dedupe(args.ctx,{})
+  }})
+  const ledger = h.ctx.get('ondra-inject-dedupe')
+  const begin = (query, opts={}) => ledger.begin({query,at:h.now(),conversationId:'room',...opts})
+  function send(query,opts) {
+    const b = begin(query,opts)
+    assert.equal(ledger.commit(b.batchId).ok,true)
+    return b.text
+  }
+  const add = (text,delta=0,subject='user') => h.core.addFact({text,subject,category:'event',kind:'episode',at:h.now()+delta})
+  const connect = (from,to) => h.ctx.get('ondra-memory-graph').link({from:from.id,to:to.id,relation:'same_topic'})
+  return {h,ledger,begin,send,add,connect}
+}
+
+test('换说法命中后，短追问会重新查到最新进展。最多两次且十分钟从最初发送起算', async t => {
+  const lines = ['我把白榆湾那组照片投到海风影展了。','今天收到了入围邮件。','评委给了我银奖！']
+  const facts = ['用户向海风影展投稿。','用户收到入围邮件。','用户获银奖。']
+  const {h,ledger,begin,send,add} = eventConversation(t,{complete:(_,n)=>({facts:[
+    candidate(facts[n-1],lines[n-1],0,{purpose:'episode',...(n===1
+      ? {cues:['摄影比赛']} : {related:{ref:'R1',mode:'continue'}})}),
+  ]})})
+  await h.say(lines[0])
+  await h.say(lines[1])
+  add('最后一次去海边玩了。')
+  const topic = '还记得我上次参加的摄影比赛吗？'
+  const then = '那最后怎么样了？'
+  assert.match(send(topic),/入围/)
+  await h.say(lines[2])
+  const aborted = begin(then)
+  assert.match(aborted.text,/银奖/)
+  assert.equal(ledger.discard(aborted.batchId).ok,true)
+  for (const question of [then,'然后呢？']) {
+    const text = send(question)
+    assert.match(text,/银奖/)
+    assert.match(text,/海风影展/)
+    assert.doesNotMatch(text,/摄影比赛|入围|海边/)
+  }
+  assert.equal(send(then),'')
+  const timed = (query,seconds) => send(query,{conversationId:'new',at:h.now()+seconds*1000})
+  assert.match(timed(topic,0),/海风影展/)
+  assert.match(timed('有下文吗？',599),/银奖/)
+  assert.equal(timed(then,600),'')
+})
+
+test('已提交的唯一事件才可承接，换话题、换会话、换角色、压缩和来源失效都不能借旧事续问', t => {
+  for (const stop of ['abort','preview','budget','supersede','switch','persona','session','anonymous','expiry',
+    'compaction','changed','sealed','withdrawn','ambiguous','unrelated','no-event']) {
+    const {h,ledger,begin,send,add,connect} = eventConversation(t)
+    const start = add('用户报名了白榆湾影赛')
+    const win = add('评委给了用户银奖',100)
+    connect(start,win)
+    const question = '上次的白榆湾影赛'
+    let session = 'room'
+    if (stop==='ambiguous') add('小禾报名了白榆湾影赛',200,'小禾')
+    if (stop==='no-event') h.core.addFact({text:'用户喜欢深蓝色',category:'misc',kind:'fact'})
+    if (stop==='abort') ledger.discard(begin(question).batchId)
+    else if (stop==='preview') send(question,{userTurn:false})
+    else if (stop==='budget') assert.equal(send(question,{budgetChars:1}),'')
+    else if (stop==='anonymous') send(question,{conversationId:''})
+    else if (stop==='supersede') {
+      const pending = begin(question)
+      send('中午吃什么')
+      assert.equal(ledger.commit(pending.batchId).reason,'stale')
+    } else if (stop==='no-event') assert.match(send('深蓝色'),/深蓝色/)
+    else assert.match(send(question),/影赛/)
+    if (stop==='switch') {
+      h.core.notifySessionSwitch('room')
+      h.core.notifySessionSwitch('other')
+    }
+    if (stop==='persona') h.select('bob')
+    if (stop==='session') session = 'another'
+    if (stop==='compaction') ledger.releaseAll('compaction')
+    if (stop==='changed') h.core.revise(start.id,'用户决定改去打网球')
+    if (stop==='sealed') h.core.seal(start.id)
+    if (stop==='withdrawn') h.core.forget(start.id,'别再提起',{confirm:'forget',withdrawal:true})
+    if (stop==='unrelated') {
+      add('用户的快递送到了驿站')
+      const changed = send('那快递最后怎么样了？')
+      assert.match(changed,/驿站/)
+      assert.doesNotMatch(changed,/影赛|银奖/)
+    }
+    const result = send('那后来呢？',{conversationId:session,at:h.now()+(stop==='expiry'?610000:0)})
+    assert.doesNotMatch(result,/影赛|银奖|网球|深蓝色/,stop)
+    if (stop==='unrelated') assert.match(result,/驿站/)
+  }
+})
+
+test('追问不绕过原有的封存、主体、清晰度与中间节点检查，不向旁支扩散', t => {
+  const {h,send,add,connect} = eventConversation(t)
+  const root = add('用户报名了白榆湾影赛')
+  const stage = add('入围资格赛',1)
+  const end = add('参展作品获得银奖',2)
+  const other = add('小禾去看了画展',3,'小禾')
+  connect(root,stage)
+  connect(stage,end)
+  connect(root,other)
+  const text = send('白榆湾影赛')
+  assert.match(text,/影赛/)
+  assert.doesNotMatch(send('然后呢？'),/小禾/)
+  h.core.seal(stage.id)
+  const response = send('那最后怎么样了？')
+  assert.match(response,/影赛/)
+  assert.doesNotMatch(response,/银奖|小禾|资格赛/)
+})
+
+test('同一事件的投稿和结果同时命中也能追问，较长检索词只能省去末词，不能靠单个相同词串题', async t => {
+  const lines = ['我把在白榆湾拍的一组照片投给海风影展了。','评委公布名单，我得到了银奖。']
+  const {h,send,add} = eventConversation(t,{complete:(_,n)=>({facts:[candidate(
+    n===1?'用户向海风影展投稿。':'用户在海风影展拿到了银奖。',lines[n-1],0,{purpose:'episode',
+      ...(n===1?{cues:['摄影展投稿','照片参展']}:{cues:['摄影比赛获奖','影展拿奖'],related:{ref:'R1',mode:'continue'}}),
+    })]})})
+  for (const line of lines) await h.say(line)
+  const ui = view(h)
+  for (const query of ['摄影器材','摄影课','篮球比赛','获奖了吗']) assert.deepEqual(ui.search(query),[],query)
+  const byType = send('还记得我上次参加的摄影比赛吗？')
+  assert.match(byType,/投稿/)
+  assert.match(byType,/银奖/)
+  assert.doesNotMatch(byType,/摄影比赛获奖/)
+  const result = send('那最后怎么样了？')
+  assert.match(result,/银奖/)
+  assert.doesNotMatch(result,/投稿/)
+  const byName = query=>send(query,{conversationId:'named'})
+  assert.match(byName('还记得海风影展吗？'),/投稿/)
+  assert.match(byName('然后呢？'),/银奖/)
+  add('用户去年也去过另一届海风影展')
+  const more = query=>send(query,{conversationId:'separate'})
+  assert.match(more('海风影展'),/另一届/)
+  assert.doesNotMatch(more('那最后怎么样了？'),/银奖|海风影展/)
+})
+
+test('换种说法只用完整线索查找原记忆和进展，重启后仍能用，聊天、历史和下一次提炼都不带别名', async t => {
+  const first = '我把白榆湾那组照片投到海风影展了。'
+  const result = '评委给了我银奖。'
+  const h = pipeline(t,{setup,batchSize:1,complete:(_,n)=>({facts:n===1 ? [
+    candidate('用户向海风影展投稿。',first,0,{purpose:'episode',cues:['摄影比赛','作品评选','参赛','水上漂流']}),
+  ] : [candidate('用户获银奖。',result,0,{purpose:'episode',related:{ref:'R1',mode:'continue'}})]})})
+  await h.say(first)
+  await h.say(result)
+  const leaks = /摄影比赛|作品评选|参赛|水上漂流/
+  assert.doesNotMatch(h.requests[1].messages[0].content,leaks)
+  h.boot()
+  const {ctx,core} = h
+  const ui = view(h)
+  const event = core.listFacts().find(r=>r.text.includes('海风'))
+  assert.deepEqual(core.structureOf(event).cues,['摄影比赛','作品评选','参赛'])
+  assert.doesNotMatch(JSON.stringify(event),leaks)
+  assert.deepEqual(ui.search('水上漂流'),[])
+  assert.deepEqual(ui.search('那场篮球比赛呢'),[])
+  const ball = core.addFact({category:'event',kind:'episode',text:'用户参加了篮球比赛'})
+  const query = '还记得我上次参加的摄影比赛吗？'
+  for (const text of [query,'那场摄影比赛呢','作品评选','参赛']) {
+    const hits = ui.search(text)
+    const a = hits.find(hit=>hit.id===event.id)
+    assert.deepEqual(a?.paths.map(p=>p.channel),['cue'],text)
+    assert.ok(hits.some(hit=>hit.rendered.includes('银奖')),text)
+    assert.ok(!hits.some(hit=>hit.id===ball.id),text)
+    assert.doesNotMatch(JSON.stringify(hits),leaks)
+    const line = ui.prompt(text)
+    assert.match(line,/海风影展/)
+    assert.match(line,/银奖/)
+    assert.doesNotMatch(line,leaks)
+  }
+  const recall = ctx.get('ondra-memory-recall')
+  const history = recall.historyRows('current',10,{personaId:'alice',sessionId:'room'})
+  assert.doesNotMatch(JSON.stringify(history),leaks)
+  h.select('bob')
+  assert.deepEqual(ui.search('摄影比赛'),[])
+  h.select('alice')
+  assert.ok(ui.search('作品评选').length)
+  core.revise(event.id,'用户去了画室')
+  assert.deepEqual(ui.search('作品评选'),[])
+  assert.doesNotMatch(ui.prompt('那场摄影比赛呢'),/画室|影展|银奖/)
+})
+
+test('检索词不能冒充证据或沿用旧版，封存同一来源时也停止使用这些线索', async t => {
+  const user = '我在宁波的店买了胶卷。'
+  const h = pipeline(t,{setup,batchSize:1,complete:()=>({facts:[
+    candidate('用户买了胶卷。','买了胶卷',0,{purpose:'episode',cues:['底片','底片','密码xxx']}),
+    candidate('用户去了宁波。','我在宁波',0,{purpose:'episode',cues:['出差123','无效\n换行','旅行']}),
+    candidate('用户去过巴黎。','没有这句话',0,{purpose:'episode',cues:['法国']}),
+  ]})})
+  await h.say(user)
+  const rows = h.core.listFacts()
+  assert.equal(rows.length,2)
+  const ui = view(h)
+  const photo = rows.find(r=>r.text.includes('胶卷'))
+  const city = rows.find(r=>r.text.includes('宁波'))
+  assert.deepEqual(h.core.structureOf(photo).cues,['底片'])
+  assert.deepEqual(h.core.structureOf(city).cues,['旅行'])
+  assert.equal(ui.search('底片')[0].id,photo.id)
+  assert.deepEqual(ui.search('法国'),[])
+  h.core.seal(city.id)
+  assert.deepEqual(ui.search('底片'),[])
+  assert.deepEqual(ui.search('旅行'),[])
+  assert.equal(ui.search('胶卷')[0].id,photo.id)
+  h.core.forget(photo.id,'撤回',{confirm:'forget',withdrawal:true})
+  assert.deepEqual(ui.search('底片'),[])
+})
+
 test('检索可用原话措辞，沿明确事件关联找到后续，不能借无关的共现、已撤回或缓冲池越界', async t => {
   const started = '和小禾把白榆湾的片子送去参加海风影展'
   const follow = '后来评委邀请我们去参加答辩了'

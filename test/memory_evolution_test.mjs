@@ -10,6 +10,74 @@ const body = request => request.messages[0].content
 const target = mode => ({related:{ref:'R1', mode}})
 const setup = ({ctx}) => {graph(ctx, {}); openPool(ctx, {})}
 
+const day = 86400000
+const episode = (text, quote, extra) => candidate(text,quote,0,{purpose:'episode',...extra})
+
+test('零共同用词的面试、录用和入职只建立进展关联，原话、旧版本以及无关的修相机各自独立', async t => {
+  const turns = [
+    ['我今天去面试了。在榆树街。','用户参加了面试。',{detail:'在榆树街。'}],
+    ['我的相机送去修了。','用户的相机送修。'],
+    ['收到录用通知了！','用户收到录用通知。',{related:{ref:'R2',mode:'continue'}}],
+    ['明天就要正式入职了。','用户即将正式入职。',target('continue')],
+  ]
+  const h = pipeline(t, {setup, batchSize:1, complete:(_,n) => {
+    const [quote,text,extra] = turns[n-1]
+    return {facts:[episode(text,quote,extra)]}
+  }})
+  const raw = []
+  for (const [i,[line]] of turns.entries())
+    raw.push((await h.say(line,undefined,'room',[1000,day,day,4*day][i])).rawId)
+  assert.match(body(h.requests[2]),/R1.*相机.*continueOnly.*\nR2.*面试.*"daysAgo":2.*continueOnly/)
+  assert.doesNotMatch(body(h.requests[2]),/榆树街/)
+  assert.match(body(h.requests[3]),/R1.*录用通知/)
+  assert.doesNotMatch(body(h.requests[3]),/R3/)
+  h.boot()
+  const rows = h.core.listFacts()
+  assert.equal(rows.length,4,JSON.stringify(h.warnings))
+  const [interview,camera,offer,job] = raw.map(id=>rows.find(r=>r.sourceRawId===id))
+  assert.ok(rows.every(row=>row.revisions===0 && row.evidence.length===1))
+  const map = h.ctx.get('ondra-memory-graph')
+  const chain = () => map.diffuse([interview.id],{maxRings:2}).visited
+  assert.deepEqual(chain(),[interview.id,offer.id,job.id],JSON.stringify(h.warnings))
+  assert.deepEqual(map.neighbors(camera.id),[])
+  assert.equal(map.edgeOf(offer.id,job.id,'continuation').approved,false)
+  h.select('bob')
+  assert.deepEqual(chain(),[])
+  h.select('alice')
+  h.core.revise(job.id,'用户更正为明天去志愿活动。')
+  assert.deepEqual(chain(),[interview.id,offer.id])
+  assert.deepEqual(map.relatedness([job.id],[offer.id]),{})
+  h.core.seal(offer.id)
+  assert.deepEqual(chain(),[interview.id])
+})
+
+test('近期事件只供续接，不能被拿去改写，也不能用失效、跨会话或跨角色的证据建立关联', async t => {
+  const old = '我去面试了。'
+  const news = '收到录用通知了！'
+  for (const stop of ['change','correct','subject','session','owner','expired','sealed','manual','in-flight','invalid']) {
+    const h = pipeline(t,{setup,batchSize:1,complete:(_,n) => {
+      if (n===1) return {facts:[episode('用户参加了面试。',old)]}
+      if (stop==='in-flight') h.core.seal(saved.id)
+      return {facts:[episode('用户收到录用通知。',stop==='invalid' ? '并未说过' : news,{
+        subject:stop==='subject'?'小禾':'user',...target(['correct','change'].includes(stop)?stop:'continue'),
+      })]}
+    }})
+    await h.say(old)
+    const saved = h.core.listFacts()[0]
+    if (stop==='owner') h.select('bob')
+    if (stop==='sealed') h.core.seal(saved.id)
+    if (stop==='manual') h.core.revise(saved.id,'用户自己写下的面试。')
+    await h.say(news,undefined,stop==='session'?'elsewhere':'room',stop==='expired'?15*day:day)
+    if (['session','owner','expired','sealed','manual'].includes(stop)) assert.doesNotMatch(body(h.requests[1]),/面试/,stop)
+    else assert.match(body(h.requests[1]),/continueOnly/,stop)
+    h.select('alice')
+    const graph = h.ctx.get('ondra-memory-graph')
+    assert.deepEqual(graph.neighbors(saved.id),[],stop)
+    assert.equal(h.core.getFact(saved.id).revisions,stop==='manual'?1:0,stop)
+    if (stop==='invalid' || stop==='in-flight') assert.equal(h.core.countFacts(),1,stop)
+  }
+})
+
 test('同一批的大学、颜色与另一人的经历不合并，也不因在同一批就互相关联', async t => {
   const college = '我在宁波读大学。'
   const color = '我最喜欢的颜色是墨绿。'

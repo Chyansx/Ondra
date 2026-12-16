@@ -124,6 +124,39 @@ test('过长的批次在原预算内保住短句和长句首尾，不能引用�
   assert.equal(h.core.getRaw(saved.sourceRawId).text,long)
 })
 
+test('确认耗尽输出时整批保留，重启后分两段按原触发处理，已成形的前半份也不提前落库', async t => {
+  const turns = ['海边拍照', '白榆湾投稿', '作品入围', '收到奖杯', '展览闭幕']
+  const h = pipeline(t, {batchSize:5, complete:({messages},n) => {
+    if (n===1) return {finishKind:'max-tokens',text:JSON.stringify({facts:[candidate('错误的半份',turns[0])]})}
+    const current = messages[0].content.split('\n').filter(s=>/^\[\d+\] USER:/.test(s))
+    return {facts:current.map(line=>{
+      const [,index,quote]=line.match(/^\[(\d+)\] USER: (.+)$/)
+      return candidate(quote,quote,Number(index))
+    })}
+  }})
+  for (const line of turns) await h.say(line,'我在听')
+  assert.equal(h.core.countFacts(),0)
+  assert.equal(h.requests.length,1)
+  h.boot()
+  h.select('bob')
+  await h.say('另一位角色',undefined,'other')
+  assert.equal(h.requests.length,1)
+  h.select('alice')
+  const left = await h.say('新的话题')
+  assert.equal(left.turns,3)
+  assert.equal(left.facts,3,h.warnings.join('\n'))
+  assert.equal(h.requests.length,2)
+  assert.doesNotMatch(h.requests.at(-1).messages[0].content,/收到奖杯|另一位角色|新的话题/)
+  h.boot()
+  assert.equal((await h.say('还在这里')).reason,'batched')
+  const right = await h.say('继续说')
+  assert.equal(right.turns,2)
+  assert.equal(h.requests.length,3)
+  const saved=h.core.listFacts()
+  assert.deepEqual(saved.map(f=>f.text).sort(),[...turns].sort())
+  for (const row of saved) assert.equal(h.core.getRaw(row.sourceRawId).text,row.text)
+})
+
 test('持续失败也不会每轮付费重试，连续故障后先处理完整的新一批', async t => {
   const h = pipeline(t, {batchSize:4,complete:(_,i) => i <= 2 ? '{"facts":[' : {facts:[]}})
   for (let i = 1; i <= 9; i++) {
