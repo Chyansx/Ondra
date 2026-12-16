@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { pipeline, candidate } from './support/memory_pipeline.mjs'
+
+for (const direct of [true, false]) {
+  test((direct ? '直接写入' : '经过判重') + '按原角色、会话和逐条原文归档，切换角色不会接走在途结果', async t => {
+    const first = '我每年生日都去白榆湾看海'
+    const next = '今年想坐船过去'
+    const foreign = '我最近在学小提琴'
+    const other = '另一个窗口有一盆绿萝'
+    const pause = Promise.withResolvers()
+    const h = pipeline(t, { direct, async complete() {
+      await pause.promise
+      return {facts:[candidate('用户过生日会在白榆湾看海', first), candidate('用户今年打算坐船', next, 2)]}
+    } })
+    const original = await h.say(first, '坐船吗')
+    h.boot()
+    h.select('bob')
+    await h.say(foreign)
+    h.select('alice')
+    await h.say(other, '', 'another-room')
+    assert.equal(h.requests.length, 0)
+    const live = h.say(next)
+    assert.equal(h.requests.length, 1)
+    h.select('bob')
+    pause.resolve()
+    const last = await live
+    assert.equal(last.facts, 2, h.warnings.join('\n'))
+    const body = h.requests[0].messages[0].content
+    assert.ok(body.includes(first) && body.includes(next) && !body.includes(foreign) && !body.includes(other))
+    assert.equal(h.core.countFacts(), 0)
+    h.select('alice')
+    const rows = h.core.listFacts()
+    assert.equal(rows.find(row => row.text.includes('白榆湾')).sourceRawId, original.rawId)
+    assert.equal(rows.find(row => row.text.includes('坐船')).sourceRawId, last.rawId)
+    assert.equal(h.core.projectHistoryFacts(rows, {personaId:'alice',sessionId:'room'}).length, 2)
+    assert.equal(h.core.projectHistoryFacts(rows, {personaId:'alice',sessionId:'another-room'}).length, 0)
+  })
+}
+
+test('逐字校验以真正展示过的发言为准，防冒充用户，允许有出处的角色朋友', async t => {
+  const friend = '我的朋友小禾今天搬家了'
+  const guess = '你昨天腰疼了一整天'
+  const repeated = '这是两次完全一样的话'
+  const omitted = '这句被输入窗口裁掉'
+  const h = pipeline(t, {extractOptions:{maxInputChars:500}, complete:() => ({facts:[
+    candidate('小禾今天搬了家',friend,1,{subject:'小禾'}),
+    candidate('用户昨天腰疼了一天',guess,1),
+    candidate('小满今天搬家了',friend,1,{subject:'小满'}),
+    candidate('无歧义时可自动找回序号', '用户自己明确说过', 87),
+    candidate('不能随便猜位置',repeated,99),
+    candidate('不能凭没看过的内容入库',omitted,0),
+  ]})})
+  const messages = [
+    {role:'user',text:omitted + '甲'.repeat(500)},
+    {role:'assistant',text:friend + '。' + guess + '。'},
+    {role:'user',text:repeated}, {role:'user',text:repeated},
+    {role:'user',text:'这句话是用户自己明确说过的',rawId:'fixture-id'},
+  ]
+  const result = await h.extract.propose({turnId:'one',messages})
+  assert.ok(!h.requests[0].messages[0].content.includes(omitted))
+  assert.deepEqual(result.facts.map(f => f.subject), ['小禾','user'])
+  assert.equal(result.facts[0].evidence[0].source, 'SELF')
+  assert.equal(result.facts[1].evidence[0].rawId, 'fixture-id')
+  assert.equal(result.rejections.length, 4)
+})
+
+test('上游失败、截断、重启后仍按原会话继续，成功后不重复提炼', async t => {
+  const text = '上周把白榆湾拍进了毕业短片'
+  const h = pipeline(t, {complete:(_, n) => {
+    if (n === 1) throw new Error('offline')
+    if (n === 2) return '{"facts":['
+    return {facts:[candidate('用户的毕业短片拍了白榆湾',text)]}
+  }})
+  const source = await h.say(text)
+  assert.equal((await h.say('还有一句')).reason, 'extract-failed')
+  h.boot()
+  assert.equal((await h.say('继续聊上次')).reason, 'extract-failed')
+  h.boot()
+  assert.equal((await h.say('继续', '', 'new')).reason, 'batched')
+  assert.equal(h.requests.length, 2)
+  assert.equal((await h.say('回来了', '', 'room', 1200000)).facts, 1, h.warnings.join('\n'))
+  assert.equal(h.core.listFacts()[0].sourceRawId, source.rawId)
+  assert.equal(h.requests.length, 3)
+})
+
+test('过长的批次在原预算内保住短句和长句首尾，不能引用未展示的长句中段', async t => {
+  const start = '我在宁波参加毕业展'
+  const hidden = '不该凭空引用的中段原话'
+  const end = '最后选了白榆湾的照片'
+  const long = '拍照的时候' + '🥝🌤'.repeat(120) + hidden + '🍂🌧'.repeat(120) + end
+  const h = pipeline(t, {batchSize:2,extractOptions:{maxInputChars:500},complete:() => ({facts:[
+    candidate('用户参加了宁波的毕业展',start),
+    candidate('用户在海边选好了照片',end,2),
+    candidate('用户说过未展示的原话',hidden,2),
+  ]})})
+  await h.say(start,'选哪一张呢')
+  const result = await h.say(long,'好长的回复'.repeat(100))
+  const shown = h.requests[0].messages[0].content
+  assert.ok(shown.length <= 500 && shown.includes(start) && shown.includes(end))
+  assert.ok(!shown.includes(hidden) && !shown.includes('\ufffd') && shown.isWellFormed())
+  assert.equal(h.requests.length,1)
+  assert.equal(result.facts,2,h.warnings.join('\n'))
+  const saved = h.core.listFacts().find(f => f.text.includes('照片'))
+  assert.equal(h.core.getRaw(saved.sourceRawId).text,long)
+})
+
+test('持续失败也不会每轮付费重试，连续故障后先处理完整的新一批', async t => {
+  const h = pipeline(t, {batchSize:4,complete:(_,i) => i <= 2 ? '{"facts":[' : {facts:[]}})
+  for (let i = 1; i <= 9; i++) {
+    await h.say('第' + i + '次交流')
+    if (i === 5) h.boot()
+    if (i === 8) assert.equal(h.requests.length,2)
+  }
+  assert.equal(h.requests.length,3)
+  assert.match(h.requests[2].messages[0].content,/第6次交流/)
+  assert.doesNotMatch(h.requests[2].messages[0].content,/第1次交流/)
+  await h.say('继续聊')
+  assert.match(h.requests[3].messages[0].content,/第1次交流/)
+})
+
+test('提炼期间撤回原话时，其他消息各自按证据判断', async t => {
+  const secret = '我曾在白榆湾租过一间房'
+  const open = '我准备下周开始学小提琴'
+  const pause = Promise.withResolvers()
+  const h = pipeline(t, {async complete() {
+    await pause.promise
+    return {facts:[candidate('用户在白榆湾有租房经历',secret),candidate('用户准备学习小提琴',open,1)]}
+  }})
+  const raw = await h.say(secret)
+  const fact = h.core.addFact({text:secret,rawId:raw.rawId})
+  const live = h.say(open)
+  h.core.forget(fact.id, '测试', {confirm:'forget'})
+  pause.resolve()
+  assert.equal((await live).facts, 1)
+  assert.deepEqual(h.core.listFacts({state:'active'}).map(f => f.text), ['用户准备学习小提琴'])
+})

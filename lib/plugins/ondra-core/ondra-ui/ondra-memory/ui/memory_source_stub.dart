@@ -1,6 +1,8 @@
 import '../../../../../app/demo_flag.dart';
 import 'memory_types.dart';
 
+Future<List<MemoryVersion>> loadMemoryHistory(String id) async => const [];
+
 /// 浏览器里没有文件系统，也没有子进程。
 ///
 /// 预览环境（`flutter run -d chrome/web-server`）只能看版式与交互，

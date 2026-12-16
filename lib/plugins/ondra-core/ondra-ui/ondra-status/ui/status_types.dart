@@ -189,12 +189,9 @@ class StatusSnapshot {
     metrics: [],
   );
 
-  /// 沉淀率：原文有多少沉成了事实。分母为 0 时不显示比率。
-  String get sinkRate {
-    if (raws == 0) return '—';
-    final ratio = (facts / raws * 100).clamp(0, 100);
-    return '${ratio.round()}%';
-  }
+  /// 与面板一致，同一句被记成多条仍只统计一次。
+  String get sinkRate =>
+      metrics.where((m) => m.label == '沉淀').firstOrNull?.value ?? '—';
 
   int get totalBytes => dbBytes + backupBytes;
 }

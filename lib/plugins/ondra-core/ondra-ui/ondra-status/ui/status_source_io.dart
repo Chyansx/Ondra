@@ -4,6 +4,7 @@ import 'dart:io';
 import '../../../../../app/sqlite_cli.dart';
 import '../../ondra-backup/ui/backup_actions.dart' show backupOverviewLoader;
 import '../../ondra-chat/ui/chat_client.dart' show chatClient;
+import '../../ondra-memory/ui/memory_scope.dart' show memoryViewsSql;
 import 'status_types.dart';
 import '../../../../../app/home_dir.dart';
 
@@ -75,12 +76,15 @@ Future<StatusSnapshot> loadStatus({
   final facts = await _safeCount(db.path, 'select count(*) from v_fact_all');
   final raws = await _safeCount(db.path, 'select count(*) from v_raw_all');
   final links = await _safeCount(db.path, 'select count(*) from v_link_all');
-  // 重复度：事实条数 vs 不同说法数。同一条事实被反复提炼成措辞不同的行时，
-  // `count(*)` 一直涨而实际知道的没变——只有 `count(distinct text)` 不动。
-  // 这两个数分开列出来，才看得出「记得多」和「想得多」的区别。
+  // 状态面板沿用整台设备的统计。相同的话在两个角色或群里各自成事，不能判重。
+  final scoped =
+      await _safeCount(db.path, 'select count(*) from ($memoryViewsSql)') == 3;
   final distinctFacts = await _safeCount(
     db.path,
-    'select count(distinct text) from v_fact_all',
+    scoped
+        ? 'select count(*) from (select 1 from v_fact_all f join v_memory_owners o on o.id=f.id '
+              'group by o.owner_key, o.scope, o.scope_group, f.subject, f.text)'
+        : 'select count(distinct text) from v_fact_all',
   );
   final archived = await _safeCount(
     db.path,
@@ -93,17 +97,14 @@ Future<StatusSnapshot> loadStatus({
     db.path,
     'select count(*) from v_raw_all where created_at >= $since',
   );
-  final rawAt = await _lastTime(db.path, 'memory_raw');
+  final rawAt = await _lastTime(db.path);
 
   final emotion = await _readEmotion(db.path);
 
-  // 沉淀比例：被事实引用的「不同原文数」除以原文总数。原来用事实总数
-  // 除原文总数——同一条原文提炼多条事实会重复计入分子，比例虚高
-  //（alpha.10 审查第 10 项：2 原文 1 引用显示 100%）。
+  // 一条事实可能同时引用几句话，修改前也有来源。同一原话在多个版本中只算一次。
   final coveredRaws = await _safeCount(
     db.path,
-    'select count(distinct source_raw_id) from v_fact_all '
-    'where source_raw_id is not null',
+    scoped ? _coveredRawsSql : 'select count(distinct source_raw_id) from v_fact_all where source_raw_id is not null',
   );
   final sinkRatio = raws <= 0 ? 0.0 : (coveredRaws / raws).clamp(0.0, 1.0);
   // 缺 sqlite3 时上面每一条都降级成了 0。0 看上去和「真的没有记忆」一样，
@@ -434,11 +435,28 @@ Future<int> _safeCount(String dbPath, String sql) async {
   }
 }
 
-Future<DateTime?> _lastTime(String dbPath, String table) async {
+const _coveredRawsSql = '''
+with sources as (
+  select id,source_raw_id,evidence from v_fact_all where status<>'deleted'
+  union all
+  select v.fact_id,v.source_raw_id,v.evidence from v_memory_versions v
+    join v_fact_all f on f.id=v.fact_id where f.status<>'deleted'
+),
+citations as (
+  select source_raw_id as id from sources where source_raw_id is not null
+  union
+  select json_extract(e.value,'\$.rawId') from sources s
+    join json_each(case when json_valid(s.evidence) then s.evidence else '[]' end) e
+    where e.type='object'
+)
+select count(*) from citations c join v_memory_sources r on r.id=c.id where r.redacted=0
+''';
+
+Future<DateTime?> _lastTime(String dbPath) async {
   try {
     final rows = await _query(
       dbPath,
-      'select max(created_at) as at from $table',
+      'select max(created_at) as at from v_raw_all',
     );
     if (rows.isEmpty) return null;
     return _time(rows.first['at']);

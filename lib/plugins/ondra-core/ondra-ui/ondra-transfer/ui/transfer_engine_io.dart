@@ -11,11 +11,14 @@ import '../../ondra-backup/ui/backup_actions.dart'
     show backupCreate, backupExport, backupImport, backupOverviewLoader;
 import 'transfer_model.dart';
 import 'shared_memory_file.dart';
+import '../../ondra-memory/ui/memory_scope.dart';
 import '../../ondra-settings/ui/maintenance_io.dart'
     show maintenanceDataIsOffline, maintenanceOfflineHint;
 import '../../../../../app/home_dir.dart';
 import '../../../../../app/data_maintenance.dart';
 import '../../../../../app/runtime_seed.dart';
+
+part 'transfer_memory.dart';
 
 /// 本机的 `sqlite3` 命令行。解析交给 `app/sqlite_cli.dart`：
 /// 从前这里写死 `/usr/bin/sqlite3`，在 Windows 上导入导出会直接失败。
@@ -52,7 +55,10 @@ class TransferEngine {
     String? dshHome,
     DateTime Function()? now,
     this.dataIsOffline,
-  }) : _home = home ?? ondraUserHome,
+    String? Function()? activePersona,
+  }) : _activePersona =
+           activePersona ?? (home == null ? () => currentMemoryPersona : null),
+       _home = home ?? ondraUserHome,
        _dshHome =
            dshHome ??
            (home != null
@@ -61,7 +67,10 @@ class TransferEngine {
                      '$ondraUserHome/.ondra/dsh'),
        _now = now ?? DateTime.now;
 
+  final String? Function()? _activePersona;
   final bool Function()? dataIsOffline;
+  Future<bool> _hasOrigins() async =>
+      (await _query(memoryViewsSql)).length == 3;
   bool get _offline =>
       dataIsOffline?.call() ?? maintenanceDataIsOffline(dataRoot);
   final String _home;
@@ -150,7 +159,18 @@ class TransferEngine {
 
   Future<List<ShareableMemory>> shareableMemories() async {
     if (!await File(dbPath).exists()) return const [];
-    final rows = await _query('select id, text from v_memory_active order by created_at desc, id');
+    final owner = _activePersona?.call();
+    final scoped = await _hasOrigins();
+    // 仅显式打开的独立旧库没有人设服务。实际应用必须等内核完成归属核对。
+    if ((scoped && owner == null) || (_activePersona != null && !scoped)) {
+      return const [];
+    }
+    final rows = await _query(
+      scoped
+          ? '${activeMemorySql(owner!)} order by f.created_at desc, f.id'
+          : 'select id, text from v_memory_active order by created_at desc, id',
+    );
+    if (_activePersona?.call() != owner) return const [];
     return [
       for (final row in rows)
         if (row case {'id': final String id, 'text': final String text})
@@ -159,7 +179,9 @@ class TransferEngine {
   }
 
   Future<TransferResult> exportSharedMemory(
-    String dir, TransferFormat format, List<ShareableMemory> selected,
+    String dir,
+    TransferFormat format,
+    List<ShareableMemory> selected,
   ) async {
     if (selected.isEmpty) return const TransferResult.fail('请先选择要分享的记忆。');
     try {
@@ -167,31 +189,53 @@ class TransferEngine {
       if (!selected.every(current.contains)) {
         return const TransferResult.fail('所选记忆已变更，请重新选择。');
       }
-      final contents = SharedMemoryFile.encode(format, [for (final fact in selected) fact.text]);
+      final contents = SharedMemoryFile.encode(format, [
+        for (final fact in selected) fact.text,
+      ]);
       final folder = await Directory(dir).createTemp('空谷分享记忆-');
       final file = File('${folder.path}/记忆.${format.extension}');
       await file.writeAsString(contents, flush: true);
-      return TransferResult(ok: true, count: selected.length, path: file.path,
-          message: '已导出所选的 ${selected.length} 条当前记忆。');
+      return TransferResult(
+        ok: true,
+        count: selected.length,
+        path: file.path,
+        message: '已导出所选的 ${selected.length} 条当前记忆。',
+      );
     } catch (error) {
       return TransferResult.fail('分享导出失败：${_clean(error)}');
     }
   }
 
-  Future<TransferResult> _importShared(List<String> texts, String path) =>
-      _importFacts([
-        for (final text in texts) TransferFact(id: _factId(text), category: 'misc',
-            text: text, salience: 50, createdAt: _now()),
-      ], source: path);
+  Future<TransferResult> _importShared(List<String> texts, String path) async {
+    final owner = _activePersona?.call();
+    if (_activePersona != null && owner == null) {
+      return const TransferResult.fail('请等当前角色就绪后导入分享。');
+    }
+    return _importFacts(
+      [
+        for (final text in texts)
+          TransferFact(
+            id: _factId(owner == null ? text : jsonEncode([owner, text])),
+            category: 'misc',
+            text: text,
+            salience: 50,
+            createdAt: _now(),
+            origin: _manualOrigin(owner),
+          ),
+      ],
+      source: path,
+      targetPersona: owner,
+    );
+  }
 
-  /// 导出记忆。返回的文件名带时间戳，写完后回读一次确认不是空文件。
   Future<TransferResult> exportMemory(String dir, TransferFormat format) async {
     final out = Directory(dir);
     if (!out.existsSync()) {
       return const TransferResult.fail('目标目录不存在。');
     }
     try {
-      final facts = await _readFacts();
+      final scoped = await _hasOrigins();
+      final facts = await _readFacts(scoped);
       final links = await _readLinks();
       if (facts.isEmpty) {
         return const TransferResult.fail('记忆库里还没有事实，导出会是一份空文件。先去聊几句再回来。');
@@ -213,7 +257,7 @@ class TransferEngine {
       final file = target;
       // 导出的是完整记忆库快照：原文表存着事实引用的完整说话记录，
       // 只带 facts 会让换机后的 source_raw_id 变成悬空编号。
-      final rawTexts = await _readRawTexts();
+      final rawTexts = await _readRawTexts(scoped);
       final text = format == TransferFormat.markdown
           ? _markdownOf(facts, links, rawTexts)
           : _jsonOf(facts, links, rawTexts);
@@ -392,12 +436,20 @@ class TransferEngine {
     final staged = await Directory.systemTemp.createTemp('ondra-full-import-');
     final targets = <String>[];
     try {
-      final trees = ['user', 'sessions', 'dsh/sessions', 'personas', 'storages'];
+      final trees = [
+        'user',
+        'sessions',
+        'dsh/sessions',
+        'personas',
+        'storages',
+      ];
       final files = ['prefs.json', 'models.json', 'avatar.png'];
       for (final name in trees) {
         final src = Directory('$path/$name');
         if (!src.existsSync()) continue;
-        if (src.listSync(recursive: true, followLinks: false).any((e) => e is Link)) {
+        if (src
+            .listSync(recursive: true, followLinks: false)
+            .any((e) => e is Link)) {
           throw const FormatException('导出目录含符号链接，拒绝导入');
         }
         await _copyTree(src, Directory('${staged.path}/$name'));
@@ -788,6 +840,7 @@ class TransferEngine {
     List<TransferLink> links = const [],
     List<Map<String, Object?>> rawTexts = const [],
     required String source,
+    String? targetPersona,
   }) async {
     if (facts.isEmpty) {
       return const TransferResult.fail('这份文件里没有可导入的记忆。');
@@ -798,72 +851,56 @@ class TransferEngine {
     }
 
     try {
-      // 原话编号撞车时重建编号；事实和原话都按映射后的编号落库，
-      // 否则 insert or ignore 会让事实指向别人的对话。
-      final localRawTexts = await _query('select id, text from v_raw_all');
-      final collidingRawIds = <String>{};
-      for (final raw in rawTexts) {
-        final id = _text(raw['id']);
-        if (id.isEmpty) continue;
-        final local = localRawTexts.where((r) => _text(r['id']) == id);
-        if (local.isEmpty) continue;
-        for (final r in local) {
-          if (_text(r['text']) != _text(raw['text'])) {
-            collidingRawIds.add(id);
-            break;
-          }
-        }
+      final scoped = await _hasOrigins();
+      if (!scoped && facts.any((f) => f.origin != null)) {
+        return const TransferResult.fail('请先启动新版内核完成记忆库升级，再导入带有角色或修改记录的文件。');
       }
-      final mappedRaws = _remapRawTexts(
-        incoming: rawTexts,
-        usedRawIds: {
-          for (final row in localRawTexts) _text(row['id']): _text(row['text']),
-        },
-      );
-      // 空库导入不改名；只有本地同号异文才换号。
       final rawIdMap = <String, String>{};
-      for (final id in collidingRawIds) {
-        final index = mappedRaws.indexWhere((r) => _text(r['id']) == id);
-        if (index < 0) continue;
-        final mappedId = '$id-import-${_factId(id).substring(2)}';
-        mappedRaws[index] = {...mappedRaws[index], 'id': mappedId};
-        rawIdMap[id] = mappedId;
-      }
-      for (final raw in mappedRaws) {
-        final from = _text(raw['_sourceId']);
-        rawIdMap.putIfAbsent(from, () => _text(raw['id']));
-      }
-      // 去重键 = 正文 + 人物：同一句话 A 和 B 各说一遍是两条独立记忆，
-      // 只比正文会把 B 的记录吞掉（alpha.10 审查第 8 项）。
+      final mappedRaws = rawTexts.isEmpty
+          ? const <Map<String, Object?>>[]
+          : _remapRawTexts(
+              incoming: rawTexts,
+              local: await _readRawTexts(scoped),
+              mapping: rawIdMap,
+            );
       final existing = await _query(
-        'select id, text, subject, channel, summary, source_raw_id, old_text, '
-        'sealed, revisions, times_said, hits, last_seen_at, last_hit_at '
-        'from v_fact_all',
+        'select f.id, f.text, f.subject, channel, summary, source_raw_id, old_text, '
+        'sealed, revisions, times_said, hits, last_seen_at, last_hit_at, f.status '
+        '${scoped ? ", o.owner_key, o.scope, o.scope_group" : ""} '
+        'from v_fact_all f '
+        '${scoped ? "join v_memory_owners o on o.id=f.id" : ""}',
       );
-      String dedupeKey(String text, String subject) =>
-          '${text.trim()}\u{1}\u{1}${subject.trim()}';
+      String keyFor(String text, String subject, Map? origin) => jsonEncode([
+        text.trim(),
+        subject.trim(),
+        origin?['owner_key'],
+        origin?['scope'] ?? 'private',
+        origin?['scope_group'] ?? '',
+      ]);
+      final locals = {for (final row in existing) _text(row['id']): row};
       final byId = {
-        for (final row in existing) _text(row['id']): _text(row['text']).trim(),
-      };
-      final byText = {
-        for (final row in existing)
-          dedupeKey(_text(row['text']), _text(row['subject'])): _text(
-            row['id'],
+        for (final entry in locals.entries)
+          entry.key: keyFor(
+            _text(entry.value['text']),
+            _text(entry.value['subject']),
+            entry.value,
           ),
       };
+      final byText = {for (final item in byId.entries) item.value: item.key};
       final remapped = <String, String>{};
       final toWrite = <TransferFact>[];
       final stateUpdates = <TransferFact>[];
       TransferFact remapSource(TransferFact f) {
-        final source = rawIdMap[f.sourceRawId];
-        if (source == null) return f;
+        if (rawIdMap.isEmpty) return f;
+        final source = rawIdMap[f.sourceRawId] ?? f.sourceRawId;
         return TransferFact(
           id: f.id,
           category: f.category,
           text: f.text,
           salience: f.salience,
           createdAt: f.createdAt,
-          evidence: f.evidence,
+          evidence: _remapEvidence(f.evidence, rawIdMap),
+          origin: _remapOrigin(f.origin, rawIdMap),
           subject: f.subject,
           archived: f.archived,
           sealed: f.sealed,
@@ -881,23 +918,31 @@ class TransferEngine {
           lastHitAt: f.lastHitAt,
         );
       }
-      final incoming = [for (final f in facts) remapSource(f)];
-      for (final f in incoming) {
-        if (byId.containsKey(f.id) && byId[f.id] != f.text.trim()) {
-          return TransferResult.fail('记忆编号 ${f.id} 的内容冲突，整份导入已取消，未覆盖本机记忆。');
+
+      for (final fact in facts) {
+        final f = remapSource(fact);
+        final key = keyFor(f.text, f.subject, f.origin);
+        if (byId.containsKey(f.id) && byId[f.id] != key) {
+          return TransferResult.fail('记忆编号 ${f.id} 的内容或归属冲突，整份导入已取消，未覆盖本机记忆。');
         }
-        final key = dedupeKey(f.text, f.subject);
-        final target = byText[key];
+        // 完整迁移保留不同事件的独立版本链。旧格式和手动分享沿用同文判重。
+        final target = byId.containsKey(f.id)
+            ? f.id
+            : f.origin?['versions'] == null
+            ? byText[key]
+            : null;
         if (target != null) {
           remapped[f.id] = target;
-          final local = existing.firstWhere((r) => _text(r['id']) == target);
-          stateUpdates.add(_mergeFactState(local, f));
+          final local = locals[target];
+          if (local != null && local['status'] != 'deleted') {
+            stateUpdates.add(_mergeFactState(local, f));
+          }
         } else {
-          toWrite.add(remapSource(f));
+          toWrite.add(f);
           remapped[f.id] = f.id;
           byText[key] = f.id;
         }
-        byId[f.id] = f.text.trim();
+        byId[f.id] = key;
       }
       final known = {
         ...existing.map((r) => _text(r['id'])),
@@ -911,14 +956,11 @@ class TransferEngine {
       }
       final guard = await backupCreate();
       if (!guard.ok) return TransferResult.fail('写前备份失败，未写库：${guard.message}');
+      if (targetPersona != null && targetPersona != _activePersona?.call()) {
+        return const TransferResult.fail('角色已经切换，请重新导入。');
+      }
       final result = await _exec(
-        _insertSql(
-          toWrite,
-          links,
-          remapped,
-          _stripRawMeta(mappedRaws),
-          stateUpdates,
-        ),
+        _insertSql(toWrite, links, remapped, mappedRaws, stateUpdates, scoped),
       );
       final written = _int(result['facts']);
       final linked = _int(result['links']);
@@ -981,15 +1023,20 @@ class TransferEngine {
 
   // ── 内部：读库 ──────────────────────────────────────────────────────────
 
-  Future<List<TransferFact>> _readFacts() async {
+  Future<List<TransferFact>> _readFacts(bool scoped) async {
     final rows = await _query(
-      'select id, category, text, salience, created_at, subject, evidence, '
-      'archived, sealed, revisions, old_text, source_raw_id, '
-      'times_said, hits, last_seen_at, summary, channel, arousal, '
-      'stability_hours, stability_mult, last_hit_at '
-      'from v_fact_all where text is not null and text <> \'\' '
-      'order by created_at asc',
+      'select f.* ${scoped ? ", o.*" : ""} from v_fact_all f '
+      '${scoped ? "join v_memory_owners o on f.id=o.id" : ""} '
+      "where f.text is not null and f.text <> '' order by f.created_at asc",
     );
+    final versions = <String, List<Map<String, Object?>>>{};
+    if (scoped) {
+      for (final row in await _query(
+        'select * from v_memory_versions order by fact_id,version',
+      )) {
+        (versions[_text(row['fact_id'])] ??= []).add(row);
+      }
+    }
     return [
       for (final row in rows)
         if (_text(row['id']).isNotEmpty)
@@ -1001,6 +1048,9 @@ class TransferEngine {
             createdAt: _time(row['created_at']) ?? _now(),
             subject: _text(row['subject']),
             evidence: _text(row['evidence']),
+            origin: scoped
+                ? _exportOrigin(row, versions[row['id']] ?? const [])
+                : null,
             archived: _int(row['archived']) == 1,
             sealed: _int(row['sealed']) == 1,
             revisions: _int(row['revisions']),
@@ -1041,10 +1091,9 @@ class TransferEngine {
     ];
   }
 
-  Future<List<Map<String, Object?>>> _readRawTexts() async {
+  Future<List<Map<String, Object?>>> _readRawTexts(bool scoped) async {
     final rows = await _query(
-      'select id, turn_id, role, text, created_at, meta from v_raw_all '
-      'order by created_at asc',
+      'select * from ${scoped ? "v_memory_sources" : "v_raw_all"} order by created_at asc',
     );
     return [
       for (final row in rows)
@@ -1055,37 +1104,16 @@ class TransferEngine {
           'text': _text(row['text']),
           'createdAt': _int(row['created_at']),
           if (_text(row['meta']).isNotEmpty) 'meta': _text(row['meta']),
+          if (_int(row['redacted']) != 0) 'redacted': 1,
         },
     ];
   }
 
-  /// 原话编号与正文不同就是撞车：改用新编号，避免事实关联到别人的对话。
-  /// `_sourceId` 只用于本次导入重映射事实，落库前会剥掉。
-  List<Map<String, Object?>> _remapRawTexts({
-    required List<Map<String, Object?>> incoming,
-    required Map<String, String> usedRawIds,
-  }) {
-    final used = {...usedRawIds.keys};
-    final out = <Map<String, Object?>>[];
-    for (final raw in incoming) {
-      final id = _text(raw['id']);
-      if (id.isEmpty) continue;
-      final mapped = id;
-      used.add(mapped);
-      out.add({...raw, 'id': mapped, '_sourceId': id});
-    }
-    return out;
-  }
-
-  List<Map<String, Object?>> _stripRawMeta(
-    List<Map<String, Object?>> rawTexts,
-  ) => [
-    for (final raw in rawTexts)
-      Map<String, Object?>.from(raw)..remove('_sourceId'),
-  ];
-
   /// 合并同文事实：只接纳更新、更全的状态，本机封存与较新时间不倒退。
-  TransferFact _mergeFactState(Map<String, dynamic> local, TransferFact incoming) {
+  TransferFact _mergeFactState(
+    Map<String, dynamic> local,
+    TransferFact incoming,
+  ) {
     final localSealed = _int(local['sealed']) == 1;
     final localHits = _int(local['hits']);
     final localLastSeen = _int(local['last_seen_at']);
@@ -1105,12 +1133,16 @@ class TransferEngine {
           ? _int(local['revisions'])
           : incoming.revisions,
       // 旧文随修订次数走：修订倒退时不让更早的旧文覆盖较新的旧文。
-      oldText: incoming.revisions < _int(local['revisions']) ||
+      oldText:
+          incoming.revisions < _int(local['revisions']) ||
               (incoming.revisions == _int(local['revisions']) &&
                   incoming.oldText.isEmpty)
           ? _text(local['old_text'])
           : incoming.oldText,
-      sourceRawId: incoming.sourceRawId.isEmpty
+      sourceRawId:
+          incoming.sourceRawId.isEmpty ||
+              (incoming.origin != null &&
+                  _text(local['source_raw_id']).isNotEmpty)
           ? _text(local['source_raw_id'])
           : incoming.sourceRawId,
       timesSaid: _int(local['times_said']) > incoming.timesSaid
@@ -1147,6 +1179,7 @@ class TransferEngine {
         'text': _text(item['text']),
         'createdAt': _int(item['createdAt']),
         if (_text(item['meta']).isNotEmpty) 'meta': _text(item['meta']),
+        if (_int(item['redacted']) != 0) 'redacted': 1,
       });
     }
     return out;
@@ -1235,6 +1268,7 @@ class TransferEngine {
     Map<String, String> remapped, [
     List<Map<String, Object?>> rawTexts = const [],
     List<TransferFact> stateUpdates = const [],
+    bool scoped = false,
   ]) {
     final b = StringBuffer(
       'pragma foreign_keys=on;\nbegin immediate;\n'
@@ -1242,6 +1276,7 @@ class TransferEngine {
       'insert into imported values(0, 0, 0);\n',
     );
     for (final f in facts) {
+      final extra = _originFields(f.origin);
       b
         ..write('insert into memory_fact (')
         ..write(
@@ -1250,11 +1285,16 @@ class TransferEngine {
           'revisions, created_at, last_seen_at, last_hit_at, archived, sealed, '
           'evidence, old_text, source_raw_id, status',
         )
+        ..write(extra.isEmpty ? '' : ', ${extra.keys.join(", ")}')
         ..write(') values (')
         ..write(
           [
             _q(f.id),
-            "'fact'",
+            _q(
+              _text(f.origin?['kind']).isEmpty
+                  ? 'fact'
+                  : _text(f.origin?['kind']),
+            ),
             _q(f.category.isEmpty ? 'general' : f.category),
             _q(f.channel.isEmpty ? 'import' : f.channel),
             _q(f.text),
@@ -1280,21 +1320,23 @@ class TransferEngine {
             // `status` 走 DEFAULT 变 `active`，界面按 `status` 数就成了「沉底 0 条」——
             // 归档标记静默蒸发。transfer 绕开 memory-core 直接写表，就得自己维护这条一致性。
             _q(_statusOf(f)),
+            ...extra.values,
           ].join(', '),
         )
         ..write(');\nupdate imported set facts = facts + changes();\n');
+      _appendVersions(b, f);
     }
     // 目标库已有同文同人的事实时不插新行，但封存/修订/溯源与使用记录
     // 仍要由这份导出同步；否则两台都已用过的电脑永远停在各自旧状态。
     for (final f in stateUpdates) {
       b
         ..write('update memory_fact set ')
-            ..write('channel=${_q(f.channel.isEmpty ? 'import' : f.channel)}, ')
-            ..write('summary=${f.summary.isEmpty ? 'null' : _q(f.summary)}, ')
-            ..write('arousal=${_real(f.arousal)}, ')
-            ..write('stability_hours=${_real(f.stabilityHours)}, ')
-            ..write('stability_mult=${_real(f.stabilityMult)}, ')
-            ..write('last_hit_at=${f.lastHitAt > 0 ? f.lastHitAt : 'null'}, ')
+        ..write('channel=${_q(f.channel.isEmpty ? 'import' : f.channel)}, ')
+        ..write('summary=${f.summary.isEmpty ? 'null' : _q(f.summary)}, ')
+        ..write('arousal=${_real(f.arousal)}, ')
+        ..write('stability_hours=${_real(f.stabilityHours)}, ')
+        ..write('stability_mult=${_real(f.stabilityMult)}, ')
+        ..write('last_hit_at=${f.lastHitAt > 0 ? f.lastHitAt : 'null'}, ')
         ..write('sealed=${f.sealed ? 1 : 0}, ')
         ..write('revisions=${f.revisions}, ')
         ..write('old_text=${f.oldText.isEmpty ? 'null' : _q(f.oldText)}, ')
@@ -1308,7 +1350,7 @@ class TransferEngine {
       b
         ..write(
           'insert or ignore into memory_raw '
-          '(id, turn_id, role, text, created_at, meta) values (',
+          '(id, turn_id, role, text, created_at, meta${scoped ? ", redacted" : ""}) values (',
         )
         ..write(
           [
@@ -1318,6 +1360,7 @@ class TransferEngine {
             _q(_text(raw['text'])),
             '${_int(raw['createdAt'])}',
             _text(raw['meta']).isEmpty ? 'null' : _q(_text(raw['meta'])),
+            if (scoped) _int(raw['redacted']) == 1 ? '1' : '0',
           ].join(', '),
         )
         ..write(');\nupdate imported set raws = raws + changes();\n');
@@ -1396,6 +1439,7 @@ class TransferEngine {
           ' arousal=${_real(f.arousal)}'
           ' stability_hours=${_real(f.stabilityHours)}'
           ' stability_mult=${_real(f.stabilityMult)}'
+          '${f.origin == null ? '' : ' origin_b64=${base64Encode(utf8.encode(jsonEncode(f.origin)))}'}'
           ' last_hit_at=${f.lastHitAt} -->',
         )
         ..writeln()
@@ -1471,6 +1515,7 @@ class TransferEngine {
             'createdAt': f.createdAt.millisecondsSinceEpoch,
             if (f.subject.isNotEmpty) 'subject': f.subject,
             if (f.evidence.isNotEmpty) 'evidence': f.evidence,
+            if (f.origin != null) 'origin': f.origin,
             if (f.archived) 'archived': true,
             if (f.sealed) 'sealed': true,
             if (f.revisions > 0) 'revisions': f.revisions,
@@ -1536,6 +1581,11 @@ class TransferEngine {
               : DateTime.fromMillisecondsSinceEpoch(
                   int.tryParse(meta['created_at']!) ??
                       _now().millisecondsSinceEpoch,
+                ),
+          origin: meta['origin_b64'] == null
+              ? (meta.isEmpty ? _manualOrigin(_activePersona?.call()) : null)
+              : _validatedOrigin(
+                  jsonDecode(utf8.decode(base64Decode(meta['origin_b64']!))),
                 ),
           archived: meta['archived'] == '1',
           sealed: meta['sealed'] == '1',
@@ -1615,6 +1665,11 @@ class TransferEngine {
               : _now(),
           subject: _text(item['subject']),
           evidence: _text(item['evidence']),
+          origin: item['origin'] == null
+              ? (item['id'] == null
+                    ? _manualOrigin(_activePersona?.call())
+                    : null)
+              : _validatedOrigin(item['origin']),
           archived: item['archived'] == true || _int(item['archived']) == 1,
           sealed: item['sealed'] == true || _int(item['sealed']) == 1,
           revisions: _int(item['revisions']),
@@ -2051,6 +2106,8 @@ String _humanSize(int bytes) {
 /// 没有 `status`，不反推就只能让归档标记在迁移中蒸发。反推只做一次、只在这里做，
 /// 落库之后 `status` 重新成为唯一真源。
 String _statusOf(TransferFact f) {
+  final status = f.origin?['status'];
+  if (status is String && status != 'active') return status;
   if (f.sealed) return 'quarantined';
   if (f.archived) return 'dormant';
   return 'active';

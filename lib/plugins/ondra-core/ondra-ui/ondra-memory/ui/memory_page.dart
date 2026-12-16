@@ -2,8 +2,14 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart' hide Text;
+
 import '../../../../../design/text_i18n.dart';
 
+import '../../../../../design/dialog.dart';
+import '../../../../../design/primitives.dart';
+import '../../ondra-settings/ondra-persona/ui/persona_client.dart';
+import 'memory_history.dart';
+import 'memory_scope.dart';
 import 'memory_layout.dart';
 import 'memory_model.dart';
 import 'memory_source.dart';
@@ -68,11 +74,15 @@ class _MemoryPageState extends State<MemoryPage>
 
   int? _hovered;
   int _selected = 0;
+  int _request = 0;
+  String? _persona;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _persona = currentMemoryPersona;
+    personaClient.addListener(_personaChanged);
     _refreshTimer = Timer.periodic(widget.refreshInterval, (_) => _load());
     _load();
   }
@@ -112,20 +122,39 @@ class _MemoryPageState extends State<MemoryPage>
     }
   }
 
-  Future<void> _load() async {
-    final snapshot = await memorySnapshotLoader();
-    if (!mounted) return;
+  void _personaChanged() {
+    final next = currentMemoryPersona;
+    if (next == _persona) return;
     setState(() {
+      _persona = next;
+      _points = const [];
+      _selected = 0;
+      _hovered = null;
+      _note = null;
+    });
+    _load();
+  }
+
+  Future<void> _load() async {
+    final request = ++_request;
+    final snapshot = await memorySnapshotLoader();
+    if (!mounted || request != _request) return;
+    setState(() {
+      final previous = _points.isEmpty ? null : _points[_selected].record.id;
       _points = layoutMemoryPoints(snapshot);
       _note = snapshot.note;
-      // 选中项可能指向已经不存在的下标（记忆被归档后重读）。
-      if (_selected >= _points.length) _selected = 0;
+      _hovered = null;
+      _selected = math.max(
+        0,
+        _points.indexWhere((p) => p.record.id == previous),
+      );
     });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    personaClient.removeListener(_personaChanged);
     _refreshTimer?.cancel();
     _pulse.dispose();
     super.dispose();
@@ -307,7 +336,7 @@ class _MemoryDetail extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  point.label,
+                  point.record.text,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: ondraText(
@@ -328,9 +357,25 @@ class _MemoryDetail extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Text(
-            '最近回想 ${point.recalledAt}',
-            style: ondraText(11, color: s.ink30),
+          if (MediaQuery.sizeOf(context).width >= 700) ...[
+            Text(
+              point.recalledAt == '未回想' ? '未回想' : '最近回想 ${point.recalledAt}',
+              style: ondraText(11, color: s.ink45),
+            ),
+            const SizedBox(width: 14),
+          ],
+          OndraSmallButton(
+            label: '来源与变更',
+            height: 29,
+            fontSize: 12,
+            filled: false,
+            onTap: () => OndraDialog.show<void>(
+              context,
+              MemoryHistoryDialog(
+                record: point.record,
+                persona: currentMemoryPersona,
+              ),
+            ),
           ),
         ],
       ),
@@ -529,10 +574,7 @@ class _EmptyMemory extends StatelessWidget {
     // 另一种是「这个环境压根读不到库」。混成一句话会让人以为插件坏了。
     final why = note;
     final title = why == null ? '还没有记忆点' : '读不到记忆';
-    final body =
-        why ??
-        '对话里值得留下的东西会在这里长成节点。提炼由 memory-intake 在每轮'
-            '结束时完成，写进内核的 memory_fact 表。';
+    final body = why ?? '聊过一段时间后，值得记住的事会出现在这里。';
     return OndraPage(
       tone: OndraPageTone.canvas,
       title: '记忆星图',

@@ -58,9 +58,7 @@ test('同条原话也能谈心；过滤模型自述、拼接、重叠、被裁�
 
 test('队列恢复后仍按原会话补分，多角色、撤回、取消和上游失败不污染相处记录', async t => {
   const folder = mkdtempSync(join(tmpdir(), 'ondra-talk-'))
-  const old = globalThis.__ondraIntakeQueue
   t.after(() => {
-    globalThis.__ondraIntakeQueue = old
     rmSync(folder, { recursive: true, force: true })
   })
   let persona = 'A', emit, withdrawn = false, respond, seq = 0
@@ -83,7 +81,7 @@ test('队列恢复后仍按原会话补分，多角色、撤回、取消和上�
     })],
   ])
   function boot() {
-    delete globalThis.__ondraIntakeQueue
+    services.set('ondra-memory-core', {...memory})
     intake({
       get: k => services.get(k), logger: () => log, effect: fn => fn(),
       on(name, callback) { if (name === 'session/event') emit = callback },
@@ -103,19 +101,25 @@ test('队列恢复后仍按原会话补分，多角色、撤回、取消和上�
     event('turn/end', { turn: seq, reason: { kind: reason } })
     await new Promise(resolve => setImmediate(resolve))
   }
-  const crossed = [quote(0, '第一次独奏成功了'), quote(2, '终于敢站在台上了')]
   boot()
   await exchange('a', 'A', happy, 'completed', true)
   boot()
-  respond = () => [crossed, personal(0)]
-  await exchange('b', 'B', happy)
+  let calls = 0
+  respond = input => {
+    calls++
+    assert.ok(input.messages[0].content.includes(happy))
+    assert.ok(!input.messages[0].content.includes('乙的独立对话'))
+    return [personal(0)]
+  }
+  await exchange('b', 'B', '乙的独立对话')
+  await exchange('another-a', 'A', '甲的另一个会话')
+  assert.equal(calls, 0)
+  await exchange('a', 'A', '接着上次说')
+  assert.equal(calls, 1)
   assert.equal(relationship.read('owner:A').heartTalks, 1)
   assert.equal(relationship.read('owner:B').heartTalks, 0)
-  respond = () => [crossed]
-  await exchange('a', 'A', happy)
-  await exchange('b', 'B', happy)
-  await exchange('a', 'A', happy)
-  await exchange('another-a', 'A', happy)
+  respond = () => []
+  await exchange('b', 'B', '继续聊')
   respond = () => { withdrawn = true; return [personal(0), personal(2)] }
   await exchange('a', 'A', happy)
   await exchange('a', 'A', happy)
@@ -127,7 +131,7 @@ test('队列恢复后仍按原会话补分，多角色、撤回、取消和上�
   await exchange('a', 'A', happy)
   await exchange('a', 'A', happy)
   assert.equal(relationship.read('owner:A').heartTalks, 1)
-  assert.equal(relationship.read('owner:A').interactions, 9)
+  assert.equal(relationship.read('owner:A').interactions, 8)
   assert.equal(relationship.read('owner:B').heartTalks, 0)
   assert.equal(relationship.read('owner:B').interactions, 2)
 })

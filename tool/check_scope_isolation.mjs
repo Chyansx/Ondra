@@ -14,8 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const REPO = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
-const ONDRA = join(REPO, 'plugin-profile/node_modules/@ondra');
+const ONDRA = new URL('../plugin-profile/node_modules/@ondra', import.meta.url).href;
 const REAL_DB = join(process.env.HOME ?? '', '.ondra/user/ondra.db');
 const INJECT_SCOPES = ['private', 'owner', 'public'];
 // 本次用的库来源：real-db（从用户真库备份）或 fresh（干净空库，CI 走这条）。

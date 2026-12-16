@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/memory_views.dart';
+
 import 'package:ondra/app/sqlite_cli.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-backup/ui/backup_actions.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-backup/ui/backup_model.dart';
@@ -67,6 +68,25 @@ void main() {
     expect(snap.metrics[2].label, '重复度');
     expect(snap.metrics[2].value, '2 条 / 2 件');
     expect(snap.metrics[2].hint, contains('没有重样'));
+  });
+
+  test('跨角色同文不重复，沉淀统计所有版本且按原话去重', () async {
+    final db = '${tmp.path}/.ondra/user/ondra.db';
+    await _seedDb(db, now: now);
+    await _runSql(db, '''
+$upgradeMemoryFixtureDdl
+update memory_fact set owner_key='alice',source_raw_id='r-1';
+update memory_fact set owner_key='bob',text='用户名叫小林。',source_raw_id=null where id='m-2';
+insert into memory_revision(id,fact_id,version,op,text,source_raw_id,evidence,by,replaced_at,superseded_by)
+ values ('v1','m-1',1,'add','早先说法','r-3','[{"rawId":"r-3"}]','model',10,2),
+        ('v2','m-1',2,'correct','用户名叫小林。','r-1','[{"rawId":"r-1"},{"rawId":"r-2"}]','model',20,null);
+''');
+    final snap = await loadStatus(now: () => now, home: tmp.path);
+    expect(snap.metrics[2].value, '2 条 / 2 件');
+    expect(snap.sinkRate, '100%');
+    await _runSql(db, "update memory_raw set redacted=1 where id='r-2';");
+    final revised = await loadStatus(now: () => now, home: tmp.path);
+    expect(revised.sinkRate, '67%');
   });
 
   test('重复度分开数「几条事实」和「几件不同的事」', () async {
@@ -269,7 +289,7 @@ create table memory_fact (
   last_seen_at integer not null default 0, last_hit_at integer,
   archived integer not null default 0, sealed integer not null default 0,
   source_raw_id text, old_text text, evidence text,
-  ${memoryFactNewColumns}
+  $memoryFactNewColumns
   tags text
 ) strict;
 create table memory_raw (
@@ -283,11 +303,13 @@ create table memory_link (
   created_at integer not null default 0, approved integer not null default 1,
   surreal integer not null default 0
 ) strict;
-${memoryViewDdl}
+$memoryViewDdl
 insert into memory_fact (id, kind, category, channel, text, created_at)
   values ('m-1','fact','person','gist','用户名叫小林。',$at);
 insert into memory_fact (id, kind, category, channel, text, created_at)
   values ('m-2','fact','person','gist','小林在做空谷。',$at);
+update memory_fact set source_raw_id='r-1' where id='m-1';
+update memory_fact set source_raw_id='r-2' where id='m-2';
 insert into memory_raw (id, turn_id, role, text, created_at) values ('r-1','t','user','a',$at);
 insert into memory_raw (id, turn_id, role, text, created_at) values ('r-2','t','assistant','b',$at);
 insert into memory_raw (id, turn_id, role, text, created_at) values ('r-3','t0','user','c',$old);
@@ -296,8 +318,7 @@ insert into memory_link (id, from_id, to_id, relation, weight) values ('l-1','m-
 }
 
 String get _sqliteCli =>
-    ondraSqliteCli ??
-    (throw StateError('缺少 sqlite3 命令行工具：状态面板真库测试需要它'));
+    ondraSqliteCli ?? (throw StateError('缺少 sqlite3 命令行工具：状态面板真库测试需要它'));
 
 Future<void> _runSql(String dbPath, String sql) async {
   final p = await Process.start(_sqliteCli, [dbPath]);

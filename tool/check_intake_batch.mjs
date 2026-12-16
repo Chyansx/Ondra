@@ -42,7 +42,7 @@ function mount(config) {
         error: () => {},
         warn: (fmt, ...args) => warnings.push(String(fmt).replace(/%[sd]/g, () => String(args.shift()))),
     };
-    const core = new Proxy({ available: true }, {
+    const core = new Proxy({ available:true, ownerKey:'@local', withOwner:(_, task) => task(), getRaw:undefined }, {
         get(target, prop) {
             if (prop in target)
                 return target[prop];
@@ -121,7 +121,8 @@ const firstRequest = run.requests[0];
 check(firstRequest?.messages?.length === 3, `批量请求带上 3 轮正文（实际 ${firstRequest?.messages?.length} 条）`, `批量请求只有 ${firstRequest?.messages?.length} 条正文`);
 check(firstRequest?.messages?.[0]?.text === '第一轮说的话', '批量请求保留了最早一轮的正文', `最早一轮是 ${JSON.stringify(firstRequest?.messages?.[0]?.text)}`);
 check(firstRequest?.turnId === 't1', '批量请求的 turnId 取这批的第一轮', `turnId=${firstRequest?.turnId}`);
-check(firstRequest?.rawId === 'raw-3', '批量请求的原文锚点取这批最后一轮', `rawId=${firstRequest?.rawId}`);
+check(firstRequest?.rawId === undefined && firstRequest?.messages.map(m => m.rawId).join(',') === 'raw-1,raw-2,raw-3',
+    '每条消息各保留自己的原文索引', '不同消息共用了批次原文索引');
 
 // ── 3. 安静期 ──────────────────────────────────────────────────────────
 const r4 = await service.ingest(turn('t4', '第四轮说的话'), 30_000);
