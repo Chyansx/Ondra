@@ -9,6 +9,7 @@ import '../../../../../design/dialog.dart';
 import '../../../../../design/primitives.dart';
 import '../../ondra-settings/ondra-persona/ui/persona_client.dart';
 import 'memory_history.dart';
+import 'memory_archive.dart';
 import 'memory_scope.dart';
 import 'memory_layout.dart';
 import 'memory_model.dart';
@@ -182,7 +183,17 @@ class _MemoryPageState extends State<MemoryPage>
   @override
   Widget build(BuildContext context) {
     final s = OndraSkin.of(context);
-    if (_points.isEmpty) return _EmptyMemory(note: _note);
+    final archive = OndraSmallButton(
+      label: '归档',
+      height: 27,
+      fontSize: 12,
+      filled: false,
+      onTap: () => OndraDialog.show<void>(
+        context,
+        MemoryArchiveDialog(persona: _persona, onRestored: _load),
+      ),
+    );
+    if (_points.isEmpty) return _EmptyMemory(note: _note, archive: archive);
 
     final point = _points[_selected];
 
@@ -193,20 +204,22 @@ class _MemoryPageState extends State<MemoryPage>
       scroll: false,
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       actions: [
-        Container(
-          height: 24,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: s.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: s.lineFaint),
+        if (MediaQuery.sizeOf(context).width >= 460)
+          Container(
+            height: 24,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: s.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: s.lineFaint),
+            ),
+            child: Text(
+              '${_points.length} 个记忆点',
+              style: ondraText(11, color: s.ink45),
+            ),
           ),
-          child: Text(
-            '${_points.length} 个记忆点',
-            style: ondraText(11, color: s.ink45),
-          ),
-        ),
+        archive,
       ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -562,7 +575,9 @@ class _NeuronPainter extends CustomPainter {
 /// 不摆示例节点：星图一旦画出来，用户会以为那就是自己的记忆。
 /// 空态只说明「记忆从哪来」，并留出将来接 `ondra-memory` 投影的位置。
 class _EmptyMemory extends StatelessWidget {
-  const _EmptyMemory({this.note});
+  const _EmptyMemory({this.note, required this.archive});
+
+  final Widget archive;
 
   /// 为什么没有点。为空表示「读到了，确实还没有记忆」。
   final String? note;
@@ -579,6 +594,7 @@ class _EmptyMemory extends StatelessWidget {
       tone: OndraPageTone.canvas,
       title: '记忆星图',
       subtitle: '以神经元呈现的记忆点',
+      actions: [archive],
       // 关掉滚动：空态要占满可视高度才能垂直居中，否则 Center 会缩在标题下面，
       // 下面留一大片白。
       scroll: false,

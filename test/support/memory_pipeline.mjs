@@ -12,7 +12,7 @@ import { DedupeRepository } from '../../plugin-profile/node_modules/@ondra/cordi
 import { completeConfig as dedupeSettings } from '../../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-dedupe/lib/settings.js'
 import { apply as intake } from '../../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-intake/lib/index.js'
 
-export function pipeline(t, {batchSize = 2, direct = false, extractOptions, complete, setup} = {}) {
+export function pipeline(t, {batchSize = 2, direct = false, extractOptions, memoryOptions, complete, setup} = {}) {
   const root = mkdtempSync(join(tmpdir(), 'ondra-pipeline-'))
   const db = new DatabaseSync(':memory:')
   const store = new SqliteStore(db, ':memory:', ':memory:', {}, true)
@@ -31,7 +31,10 @@ export function pipeline(t, {batchSize = 2, direct = false, extractOptions, comp
       get: key => services.get(key), logger: () => log, effect: fn => fn(), on: () => () => {},
       provide(key, value) { services.set(key, value); return () => services.delete(key) },
     }
-    const core = new MemoryRepository(store, memorySettings({}), log, now, {activePersona:() => active, poolOf:() => ctx.get('ondra-memory-pool')})
+    const core = new MemoryRepository(store, memorySettings(memoryOptions ?? {}), log, now, {
+      activePersona:() => active, poolOf:() => ctx.get('ondra-memory-pool'),
+      pinned:id => ctx.get('ondra-memory-audit')?.isPinned?.(id) === true,
+    })
     assert.deepEqual(core.ensure(), [])
     const gateway = {available:true, async complete(input) {
       requests.push(input)

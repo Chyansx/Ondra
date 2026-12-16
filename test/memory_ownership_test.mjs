@@ -74,6 +74,24 @@ test('切换角色时隔离读写、迟到的写入、同号消息和时间线�
   assert.deepEqual(core.projectHistoryFacts([other, privateFact], caller).map(f => f.id), [privateFact.id])
 })
 
+test('延迟提炼和手工订正后，按原话回看各自首次生效的版本，撤回与隔离仍有效', t => {
+  const {core, say, select} = fixture(t)
+  const first = say('这次要带一本书')
+  const second = say('改成两张明信片了')
+  const fact = core.addFact({text:'带一本书', evidence:[cite(first)]})
+  core.revise(fact.id, '带两张明信片', undefined, {evidence:[cite(second)]})
+  core.revise(fact.id, '带两张自制的明信片')
+  const parts = raw => core.readingReceiptOf(raw.turnId)?.parts
+  assert.deepEqual(parts(first), [{id:fact.id, text:'带一本书', version:1}])
+  assert.deepEqual(parts(second), [{id:fact.id, text:'带两张明信片', version:2}])
+  select('bob')
+  assert.equal(parts(first), undefined)
+  select('alice')
+  core.forget(fact.id, '撤回', forget)
+  assert.equal(parts(first), undefined)
+  assert.equal(parts(second), undefined)
+})
+
 test('一个事实引用多句，撤回后同一句的其他事实仍有可查的独立证据', t => {
   const {core, say} = fixture(t)
   const first = say('我姓周，我在读大学。另一个爱好是小提琴。')

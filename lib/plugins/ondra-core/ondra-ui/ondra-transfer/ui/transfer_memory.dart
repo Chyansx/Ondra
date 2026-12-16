@@ -21,9 +21,11 @@ const _originColumns = [
 Map<String, Object?> _exportOrigin(
   Map<String, Object?> row,
   List<Map<String, Object?>> versions,
+  Map<String, Object?>? assignment,
 ) => {
   for (final key in [..._originColumns, 'status', 'kind']) key: row[key],
   'versions': versions,
+  'assignment': ?assignment,
 };
 
 Map<String, Object?> _validatedOrigin(Object? value) {
@@ -94,12 +96,41 @@ void _appendVersions(StringBuffer b, TransferFact fact) {
     ];
     // 事实可能被目标库的规则忽略，不能留下孤立的修改记录。
     b.writeln(
-      'insert into memory_revision '
+      'insert into v_restore_memory_version '
       '(id, fact_id, version, op, text, summary, tags, evidence, source_raw_id, '
       'reason, by, replaced_at, superseded_by) select ${fields.join(", ")} '
       'where exists (select 1 from v_fact_all where id=${_q(fact.id)});',
     );
   }
+}
+
+/// 与原文、修改历史一起恢复。池是否合法及核心池容量由目标库中的记忆池插件校验。
+void _appendPoolAssignment(StringBuffer b, TransferFact fact) {
+  final entry = fact.origin?['assignment'];
+  if (entry == null) return;
+  if (entry is! Map ||
+      entry['fact_id'] != fact.id ||
+      entry['pool'] is! String ||
+      entry['assigned_at'] is! int ||
+      entry['source'] is! String ||
+      entry['unclassified'] is! int) {
+    throw const FormatException('分池信息和记忆不一致');
+  }
+  final values = [
+    _q(fact.id),
+    _q(entry['pool'] as String),
+    '${entry['assigned_at']}',
+    _q(entry['source'] as String),
+    '${entry['unclassified']}',
+    _nullable(entry['matched_label']),
+    _q(_text(entry['note'])),
+  ];
+  b.writeln(
+    'insert into v_restore_memory_pool '
+    '(fact_id, pool, assigned_at, source, unclassified, matched_label, note) '
+    'select ${values.join(", ")} where exists '
+    '(select 1 from v_fact_all where id=${_q(fact.id)});',
+  );
 }
 
 /// 同号同文也可能是两个角色说的同一句话。把对话时间、说话方和角色元数据一起比较。

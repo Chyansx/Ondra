@@ -4,6 +4,7 @@ import { pipeline, candidate } from './support/memory_pipeline.mjs'
 import { apply as decay } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-decay/lib/index.js'
 import { apply as dedupe } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-inject-dedupe/lib/index.js'
 import { apply as graph } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-graph/lib/index.js'
+import { apply as humanlike } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-humanlike/lib/index.js'
 import { apply as pool } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-pool/lib/index.js'
 import { apply as vector } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-vector/lib/index.js'
 import { apply as recognition } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-recognition/lib/index.js'
@@ -15,6 +16,7 @@ import { completeConfig as injectionSettings } from '../plugin-profile/node_modu
 function setup({ctx, core, log, now}) {
   graph(ctx, {})
   pool(ctx, {})
+  humanlike(ctx, {})
   vector(ctx, {enabled:true, persist:true})
   recognition(ctx, {enable:true})
   const get = name => ctx.get('ondra-memory-' + name)
@@ -178,6 +180,87 @@ test('有原话的当前版前七天不丢日期与末尾细节，回想不会�
   assert.doesNotMatch(unverified.rendered,/11月18日/)
 })
 
+test('同一版记忆从完整到场景、主干、话题逐层减少，聊天与历史窗口一致，原话和各版本保持原样', async t => {
+  const day = 86400000
+  const main = '用户和小禾计划拍短片，只有天气好才出门，目前还没定'
+  const scene = '小禾想先拍一个长镜头，再录旁白'
+  const detail = '两人暂约12月20日上午9点在白榆湾南门见面'
+  const full = [main,scene,detail].join('。')
+  const raw = full.replace('用户','我')
+  const h = pipeline(t,{setup,batchSize:1,complete:()=>({facts:[
+    candidate(main,raw,0,{purpose:'highlight',topic:'拍短片',scene,detail,kind:undefined}),
+  ]})})
+  await h.say(raw)
+  assert.equal(h.requests.length,1)
+  h.boot()
+  const {core,ctx,db} = h
+  const [record] = core.listFacts()
+  assert.equal(record.text,full)
+  const history = () => db.prepare('select * from memory_revision').all()
+  const original = history()
+  assert.equal(original.length,1)
+  const recall = ctx.get('ondra-memory-recall')
+  const prompt = ctx.get('ondra-prompt-inject')
+  const query = '和小禾拍短片的事定了吗'
+  const at = n => h.now()+n*day
+  const inject = n => prompt.render({query,at:at(n)}).text
+  assert.ok(inject(7).includes(full))
+  assert.match(inject(8),/长镜头/)
+  assert.doesNotMatch(inject(8),/12月|9点|白榆湾|南门/)
+  assert.match(inject(120),/只有天气好才出门，目前还没定/)
+  assert.doesNotMatch(inject(120),/长镜头|旁白|12月|南门/)
+  assert.doesNotMatch(inject(180),/小禾|长镜头|南门/)
+  recall.now = () => at(10)
+  const read = () => recall.historyRows('current',1,{personaId:'alice',sessionId:'room'})[0].text
+  for (const [score,level,visible] of [
+    [0.55,'F',full], [0.35,'S',main+'。'+scene], [0.20,'H',main], [0.19,'T','只记得聊过「拍短片」'],
+  ]) {
+    core.scoreForFact = () => ({score})
+    const [hit] = recall.search({text:query}).hits
+    const suffix = level==='F' ? '' : level==='T' ? '（具体记不清了）' : '（细节有点模糊了）'
+    assert.equal(hit.render,level)
+    assert.equal(hit.rendered,visible+suffix)
+    assert.equal(read(),hit.rendered)
+    const line = inject(10)
+    assert.ok(line.includes(hit.rendered),line)
+    if (level !== 'F') assert.doesNotMatch(line,/南门|白榆湾|12月20日|9点/)
+    if (level === 'T') assert.doesNotMatch(line,/小禾|天气|旁白|长镜头/)
+  }
+  assert.equal(core.getRaw(record.sourceRawId).text,raw)
+  assert.deepEqual(history(),original)
+  assert.deepEqual(core.getFact(record.id),record)
+  const edited = core.revise(record.id,'用户已经取消拍短片的计划',at(11))
+  assert.equal(core.structureOf(edited),undefined)
+  assert.equal(history()[0].text,full)
+  assert.equal(history()[1].tags,null)
+  assert.doesNotMatch(inject(19),/白榆湾|天气|长镜头/)
+})
+
+test('同一批的附加句也校验数字，错误话题不注入，短句的否定和条件不因截止位置被截掉', async t => {
+  const stable = '用户在长期独居之后，有自己一套庆祝节日的方式，除非能跟家里人坐在一起吃饭，否则不喜欢过生日'
+  const line = '我准备了120张相纸。'+stable.replace('用户','我')+'。'
+  const h = pipeline(t,{setup,batchSize:1,complete:()=>({facts:[
+    candidate('用户准备了相纸',line,0,{purpose:'episode',detail:'用户准备了12张相纸'}),
+    candidate(stable,line,0,{purpose:'fact',topic:'照片中的细节',summary:'不能进入聊天的假摘要'}),
+  ]})})
+  await h.say(line)
+  const [record] = h.core.listFacts()
+  assert.equal(h.core.countFacts(),1)
+  assert.equal(record.text,stable)
+  assert.equal(record.summary,stable)
+  const old = h.core.addFact({text:stable+'。年末打算回家',category:'event',salience:20})
+  const at = h.now()+10*86400000
+  const recall = h.ctx.get('ondra-memory-recall')
+  for (const score of [0.4,0.3,0.15]) {
+    h.core.scoreForFact = () => ({score})
+    for (const row of [record,old]) {
+      const {rendered} = recall.displayOf(row,at)
+      if (score>0.2) assert.ok(rendered.includes(stable),rendered)
+      else assert.doesNotMatch(rendered,/生日|照片|相纸|摘要|年末/)
+    }
+  }
+})
+
 test('查无关联时不塞入高分人名、日常和经验，指定姓名及明确共享仍可命中', t => {
   const h = pipeline(t, {setup})
   const ui = view(h)
@@ -195,6 +278,21 @@ test('查无关联时不塞入高分人名、日常和经验，指定姓名及�
   assert.doesNotMatch(ui.prompt(secret),/青石/)
   assert.deepEqual(h.core.searchIndex('新西兰'),[])
   assert.doesNotMatch(ui.prompt('我叫什么名字'),/梁秋/)
+})
+
+test('强度很低的受保护事实也按完整档陈述，激活难易不再改写详情或附加矛盾提示', t => {
+  const h = pipeline(t,{setup(args) { setup(args); decay(args.ctx,{}) }})
+  const text = '用户自称小玖'
+  const at = h.now()-12*86400000
+  const row = h.core.addFact({text,subject:'user',category:'person',salience:85,at})
+  h.ctx.get('ondra-memory-pool').reassign(row.id,'fact','长期事实',at)
+  const ui = view(h)
+  const hit = ui.search('我是谁')[0]
+  assert.ok(hit.strength<0.4)
+  assert.equal(hit.render,'F')
+  const line = ui.prompt('我是谁')
+  assert.match(line,/小玖/)
+  assert.doesNotMatch(line,/模糊|记不清|记不太清/)
 })
 
 test('检索可用原话措辞，沿明确事件关联找到后续，不能借无关的共现、已撤回或缓冲池越界', async t => {
@@ -227,4 +325,110 @@ test('检索可用原话措辞，沿明确事件关联找到后续，不能借�
   assert.ok(!ui.search('入围作品').some(r=>r.id===distinct.id))
   h.core.forget(b.id,'撤回后续',{confirm:'forget'})
   assert.doesNotMatch(ui.prompt('海风影展'),/答辩/)
+})
+
+test('问本人姓名时不带出宠物、角色和叫车，泛词与跨字段拼字不提供召回依据', t => {
+  const h = pipeline(t,{setup})
+  const {core,ctx} = h
+  const ui = view(h)
+  const me = core.addFact({text:'用户自称小玖',subject:'user',category:'person'})
+  const pet = core.addFact({text:'用户的猫名字叫小白',subject:'user',category:'person'})
+  core.addFact({text:'我叫小禾',subject:'self',category:'person'})
+  core.addFact({text:'用户叫了一辆出租车',subject:'user',category:'daily'})
+  core.addFact({text:'我的相机送去维修了',category:'event'})
+  core.addFact({text:'用户喜欢画星空',summary:'谷雨日画画',category:'daily'})
+  ctx.get('ondra-memory-graph').link({from:me.id,to:pet.id,relation:'same_topic'})
+  for (const name of ['我是谁？','你还记得我叫什么名字吗','我的昵称呢']) {
+    assert.deepEqual(ui.search(name).map(hit=>hit.id),[me.id])
+    assert.match(ui.prompt(name),/小玖/)
+    assert.doesNotMatch(ui.prompt(name),/小白|小禾|出租车/)
+  }
+  assert.match(ui.prompt('我的猫叫什么名字'),/小白/)
+  for (const other of ['我的快递呢','喜欢什么','我之前说过什么','空谷']) {
+    assert.deepEqual(ui.search(other),[],other)
+    assert.doesNotMatch(ui.prompt(other),/小玖|小白|出租车|相机|星空/)
+  }
+})
+
+test('依据具体原话补出别称，限当前版本和清晰度，不能拿相邻句、部分同名或私密材料补全', async t => {
+  const quote = '相机又坏了，我送去维修了'
+  const label = '小黑砖'
+  const fact = '用户把相机送去维修'
+  const run = async source => {
+    const h = pipeline(t,{setup,batchSize:1,complete:()=>({facts:[candidate(fact,quote,0,{salience:25})]})})
+    await h.say(source)
+    return h
+  }
+  const h = await run('小黑砖那台'+quote+'。维修店在柳溪街。')
+  const ui = view(h)
+  const [row] = h.core.listFacts()
+  assert.equal(row.text,fact)
+  assert.equal(row.evidence[0].quote,quote)
+  assert.match(ui.prompt('我的小黑砖呢'),/相机送去维修.*小黑砖那台相机/)
+  assert.doesNotMatch(ui.prompt(label),/柳溪街|又坏了/)
+  assert.doesNotMatch(ui.prompt('小黑猫呢'),/相机/)
+  assert.doesNotMatch(ui.prompt('相机呢'),/小黑砖/)
+  const faded = h.ctx.get('ondra-memory-recall').search({text:label,at:h.now()+8*86400000}).hits[0]
+  assert.ok(faded && faded.render!=='F')
+  assert.doesNotMatch(faded.rendered,/小黑砖/)
+  h.select('bob')
+  assert.deepEqual(ui.search(label),[])
+  h.select('alice')
+  h.core.revise(row.id,'相机已经换新')
+  assert.deepEqual(ui.search(label),[])
+  for (const original of [
+    '小黑砖是我的耳机。'+quote, '不是小黑砖那台'+quote, '小黑砖那台'+quote+'，手机13800138000',
+    '小黑砖那台相机是我的，另一台'+quote, '如果小黑砖那台'+quote+'呢？',
+  ]) {
+    const sample = await run(original)
+    assert.deepEqual(view(sample).search(label),[],original)
+  }
+})
+
+test('一条原话有多项事实，封存一项后不能再通过其他事实的长引文检索它', t => {
+  const {core,ctx} = pipeline(t,{setup})
+  const text = '小黑砖那台相机送修了。店在杨树巷。'
+  const raw = core.appendTurn({role:'user',turnId:'one',sessionId:'room',text})
+  const add = (body,quote) => core.addFact({category:'event',text:body,evidence:[{quote,source:'USER',rawId:raw.id}]})
+  add('用户送修相机',text)
+  const ref = add('维修店在杨树巷','店在杨树巷')
+  const ui = view({ctx})
+  assert.equal(ui.search('杨树巷').length,2)
+  core.seal(ref.id)
+  assert.deepEqual(ui.search('杨树巷'),[])
+  assert.doesNotMatch(ui.prompt('相机'),/杨树巷/)
+  assert.match(ui.prompt('送修相机'),/送修/)
+})
+
+test('明确追问经过时可沿同主题找到前后两跳，范围外的记录不能作为中间跳板', t => {
+  const {core,ctx} = pipeline(t,{setup})
+  const ui = view({ctx})
+  const graph = ctx.get('ondra-memory-graph')
+  const human = ctx.get('ondra-memory-humanlike')
+  const event = text => core.addFact({category:'event',kind:'episode',subject:'user',text})
+  const a = event('报名白榆湾影赛')
+  const b = event('作品入围决选')
+  const c = event('拿到了二等奖')
+  const d = event('午饭吃了炒面')
+  const e = event('餐馆在桂香路')
+  for (const [from,to,relation] of [[a,b],[b,c],[a,d,'cooccur'],[d,e]]) {
+    graph.link({from:from.id,to:to.id,relation:relation ?? 'same_topic',weight:0.9})
+  }
+  const ask = '上次白榆湾后来怎么样了'
+  for (const q of [ask,'拿二等奖那次从头说说']) {
+    const prompt = ui.prompt(q)
+    for (const row of [a,b,c]) assert.ok(prompt.includes(row.text),prompt)
+    assert.doesNotMatch(prompt,/炒面|桂香路/)
+  }
+  assert.doesNotMatch(ui.prompt('白榆湾'),/二等奖/)
+  ctx.get('ondra-memory-pool').reassign(b.id,'hippocampus','等待核实')
+  for (const legacy of [false,true]) {
+    if (legacy) {
+      const diffuse = graph.diffuse.bind(graph)
+      graph.diffuse = (seeds,opts) => diffuse(seeds,{maxRings:opts.maxRings,minWeight:0})
+    }
+    assert.deepEqual(ui.search(ask).map(hit=>hit.id),[a.id])
+    assert.doesNotMatch(ui.prompt(ask),/决选|二等奖|炒面|桂香路/)
+    assert.deepEqual(human.ripple(a.id,{maxRings:3,sameTopicOnly:true}).items,[])
+  }
 })

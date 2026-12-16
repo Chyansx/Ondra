@@ -165,6 +165,17 @@ update memory_fact set owner_key='@public', scope='public' where id='m-c97348d90
     expect((await recipient.load()).raws, 0);
   });
 
+  Future<void> runtime(TransferEngine instance, String mode) async {
+    await File(instance.dbPath).parent.create(recursive: true);
+    final run = await Process.run(
+      'node',
+      ['test/support/transfer_memory_runtime.mjs', mode, instance.dbPath],
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    );
+    expect(run.exitCode, 0, reason: '${run.stdout}\n${run.stderr}');
+  }
+
   test('完整迁移保留同文不同角色、历次修改和原话归属，原话撞号可重复导入', () async {
     await _sql(engine.dbPath, '''
 $upgradeMemoryFixtureDdl
@@ -191,9 +202,8 @@ values
         home: '${tmp.path}/restore-${format.name}',
         activePersona: () => 'alice',
       );
-      await _seedDb(target.dbPath, withRows: false);
+      await runtime(target, 'empty');
       await _sql(target.dbPath, '''
-$upgradeMemoryFixtureDdl
 insert into memory_raw (id,turn_id,role,text,created_at,meta) values
  ('r-1','t-1','user','改成周六',${DateTime(2026, 11, 17, 20).millisecondsSinceEpoch},'{"historyOwner":{"personaId":"bob"}}'),
  ('r-2','t-2','user','本机另一段话',150,'{"historyOwner":{"personaId":"alice"}}');
@@ -229,6 +239,55 @@ select kind,trust_score,source_raw_id=json_extract(evidence,'\$[0].rawId') from 
         'episode|0.75|1',
       ]);
     }
+  });
+
+  test('完整迁移不让待核实内容变成事实，不让过期心情复活，保留手工分池和历次原话', () async {
+    final source = TransferEngine(home: '${tmp.path}/source');
+    await runtime(source, 'seed');
+    for (final format in [TransferFormat.markdown, TransferFormat.json]) {
+      final saved = await source.exportMemory(tmp.path, format);
+      expect(saved.ok, isTrue, reason: saved.message);
+      final target = TransferEngine(home: '${tmp.path}/fresh-${format.name}');
+      await runtime(target, 'empty');
+      for (var i = 0; i < 2; i++) {
+        final imported = await target.importPath(saved.path!);
+        expect(imported.ok, isTrue, reason: imported.message);
+        expect(imported.count, i == 0 ? 3 : 0);
+        if (i == 0) {
+          await _sql(
+            target.dbPath,
+            "update memory_pool set note='本机手工备注' where fact_id='home';",
+          );
+        }
+      }
+      await runtime(target, 'check');
+      if (format == TransferFormat.json) {
+        final payload = await File(saved.path!).readAsString();
+        final bad = jsonDecode(payload) as Map;
+        (bad['facts'] as List).last['origin']['assignment']['pool'] = 'unknown';
+        final damaged = File('${tmp.path}/invalid-pool.json');
+        await damaged.writeAsString(jsonEncode(bad));
+        final blank = TransferEngine(home: '${tmp.path}/rollback');
+        await runtime(blank, 'empty');
+        final failed = await blank.importPath(damaged.path);
+        expect(failed.ok, isFalse);
+        expect(failed.message, contains('记忆池归属无效'));
+        final broken = jsonDecode(payload) as Map;
+        final home = (broken['facts'] as List).firstWhere(
+          (f) => f['id'] == 'home',
+        );
+        (home['origin']['versions'] as List).last['text'] = '和当前正文不符';
+        await damaged.writeAsString(jsonEncode(broken));
+        final mismatch = await blank.importPath(damaged.path);
+        expect(mismatch.ok, isFalse);
+        expect(mismatch.message, contains('记忆内容与修改记录不一致'));
+        await runtime(blank, 'empty');
+      }
+    }
+    await _sql(source.dbPath, 'drop view v_memory_pools;');
+    final partial = await source.exportMemory(tmp.path, TransferFormat.json);
+    expect(partial.ok, isFalse);
+    expect(partial.message, contains('丢失分池信息'));
   });
 
   test('分享只带选中的正文，复制两次也各自有独立目录', () async {

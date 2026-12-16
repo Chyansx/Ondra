@@ -19,6 +19,7 @@ import 'plugins/ondra-core/ondra-ui/ondra-settings/ondra-persona/ui/persona_clie
 import 'plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_client.dart';
 import 'plugins/ondra-core/ondra-ui/ondra-chat/ui/transport/stdio_transport.dart';
 import 'plugins/ondra-core/ondra-ui/ondra-plugins/ui/plugins_client.dart';
+import 'plugins/ondra-core/ondra-ui/ondra-memory/ui/memory_archive.dart';
 import 'plugins/ondra-core/ondra-ui/ondra-backup/ui/backup_engine.dart';
 import 'plugins/ondra-core/ondra-ui/ondra-settings/ui/settings_client.dart';
 
@@ -170,6 +171,7 @@ Future<void> main() async {
         // 与旧的启动绑定一样放在首帧之后，8 秒超时不挡界面。
         chatClient.useTransport(transport);
         pluginsClient.readRuntime = transport.readPluginStatus;
+        memoryArchiveRequest = transport.memoryArchive;
         final bootConfiguration = settingsClient.captureKernelConfiguration();
         final personaRevision = personaClient.configurationRevision;
         await chatClient.connect().timeout(

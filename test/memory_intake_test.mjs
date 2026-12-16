@@ -69,19 +69,38 @@ test('上游失败、截断、重启后仍按原会话继续，成功后不重�
   const text = '上周把白榆湾拍进了毕业短片'
   const h = pipeline(t, {complete:(_, n) => {
     if (n === 1) throw new Error('offline')
-    if (n === 2) return '{"facts":['
+    // JSON 里的引文包含旧格式标记。截断时不能把其中一行当完整结果结算。
+    if (n === 2) return '{"facts":[{"text":"用户拍过短片","evidence":[{"quote":"[USER]「白榆湾」'
     return {facts:[candidate('用户的毕业短片拍了白榆湾',text)]}
   }})
   const source = await h.say(text)
   assert.equal((await h.say('还有一句')).reason, 'extract-failed')
   h.boot()
   assert.equal((await h.say('继续聊上次')).reason, 'extract-failed')
+  assert.equal(h.core.countFacts(),0)
   h.boot()
   assert.equal((await h.say('继续', '', 'new')).reason, 'batched')
   assert.equal(h.requests.length, 2)
   assert.equal((await h.say('回来了', '', 'room', 1200000)).facts, 1, h.warnings.join('\n'))
   assert.equal(h.core.listFacts()[0].sourceRawId, source.rawId)
   assert.equal(h.requests.length, 3)
+})
+
+test('围栏内的半截 JSON 不作为行式数据结算，原有完整的行式和键值引文仍能核验', async t => {
+  const text = '我上周搬去了绍兴'
+  const outputs = [
+    '```json\n[{"text":"搬家","evidence":[{"quote":"[USER]「我上周搬去了绍兴」',
+    '- [place] 用户上周搬去了绍兴 | [USER]「我上周搬去了绍兴」',
+    'text: 用户上周搬去了绍兴\ncategory: place\nquote: 我上周搬去了绍兴',
+  ]
+  const h = pipeline(t,{complete:(_,n)=>outputs[n-1]})
+  for (const path of ['none','line','key-value']) {
+    const result = await h.extract.propose({turnId:path,messages:[{role:'user',text}]})
+    assert.equal(result.parsePath,path)
+    assert.equal(result.ok,path!=='none')
+    assert.equal(result.facts.length,path==='none'?0:1)
+    if (result.ok) assert.equal(result.facts[0].evidence[0].quote,text)
+  }
 })
 
 test('过长的批次在原预算内保住短句和长句首尾，不能引用未展示的长句中段', async t => {

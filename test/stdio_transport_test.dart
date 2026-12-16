@@ -61,7 +61,7 @@ void main() {
     client.dispose();
   });
 
-  test('按人设接续内核和界面，仅第一个角色继承旧聊天；只改身份不换会话', () async {
+  test('按人设隔离归档并接续聊天，首个角色继承旧聊天，只改身份不换会话', () async {
     final transport = fixture.transport(desktopProactive: true);
     final client = ChatClient(transport: transport, history: MemoryChatHistoryStore());
     addTearDown(client.dispose);
@@ -98,13 +98,22 @@ void main() {
       expect(await client.send(text), SendOutcome.sent, reason: client.offlineReason);
     }
 
+    const firstArchive = {'personaId': 'role-a', 'action': 'list'};
+    expect(await transport.memoryArchive(firstArchive), isNull);
     await open('role-a');
     expect(client.messages.single.text, '旧约定');
+    expect(transport.sessionId, oldId);
+    expect((await transport.memoryArchive(firstArchive))?['items'], isEmpty);
+    expect(fixture.requests('session/prompt'), isEmpty);
     expect(transport.sessionId, oldId);
     await say('history');
     expect(client.messages.last.text, '旧约定');
     await say('白猫');
     await open('role-b');
+    expect(await transport.memoryArchive({
+      'personaId': 'role-a', 'action': 'restore', 'confirm': 'restore-archive',
+    }), isNull);
+    expect(fixture.requests('ondra/memory/archive').single['params'], firstArchive);
     final b = transport.sessionId;
     expect(b, isNot(oldId));
     expect(client.messages, isEmpty);

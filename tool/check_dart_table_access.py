@@ -10,7 +10,7 @@
 1. **读基表**：`from memory_xxx` / `join memory_xxx` 里 `memory_xxx` 不是 `v_` 开头的视图 → FAIL。
 2. **写基表**：`insert into memory_xxx` / `update memory_xxx` / `delete from memory_xxx` → FAIL，
    除非命中下面的 `WRITE_EXEMPT`。
-3. **视图名拼错**：`from v_memory_*` 必须是确实存在的六张视图之一 → FAIL。
+3. **视图名拼错**：`from v_*` 必须指向已登记的运行时视图。
 
 ### 为什么写侧有豁免
 
@@ -38,7 +38,7 @@ WRITE_EXEMPT = {
     ('lib/plugins/ondra-core/ondra-ui/ondra-transfer/ui/transfer_engine_io.dart', 'memory_link'),
 }
 
-# 生产库实际存在的六张记忆视图（§6.1.3 + 本仓补的两张全列视图）。
+# 生产库的只读投影。恢复用的写入口由 check_write_owners 单独限制为导入器。
 # 不带 `memory_` 前缀的基表：靠前缀规则拦不住，必须显式列。
 # 加新表进这里的同时要给它建 `v_*` 视图，否则界面没有合规入口。
 EXTRA_BASE_TABLES = {
@@ -49,6 +49,10 @@ EXTRA_BASE_TABLES = {
 }
 KNOWN_VIEWS = {
     'v_memory_active',
+    'v_memory_owners',
+    'v_memory_versions',
+    'v_memory_sources',
+    'v_memory_pools',
     'v_emotion_current',
     'v_stats',
     'v_clue',

@@ -944,6 +944,27 @@ class TransferEngine {
         }
         byId[f.id] = key;
       }
+      // 在写入前确认目标插件能原样接收备份，不把缺少分池能力当作普通事实导入。
+      final requiredTriggers = <String>{
+        if (toWrite.any((f) => f.origin?['assignment'] != null))
+          'ondra_restore_memory_pool',
+        if (toWrite.any(
+          (f) => (f.origin?['versions'] as List?)?.isNotEmpty == true,
+        ))
+          'ondra_restore_memory_version',
+      };
+      if (requiredTriggers.isNotEmpty) {
+        final enabled = await _query(
+          "select name from sqlite_master where type='trigger' and name in "
+          "('ondra_restore_memory_pool','ondra_restore_memory_version')",
+        );
+        if (!enabled
+            .map((r) => r['name'])
+            .toSet()
+            .containsAll(requiredTriggers)) {
+          return const TransferResult.fail('请先启动新版内核，等记忆库和记忆池就绪后再导入。');
+        }
+      }
       final known = {
         ...existing.map((r) => _text(r['id'])),
         ...toWrite.map((f) => f.id),
@@ -1030,11 +1051,25 @@ class TransferEngine {
       "where f.text is not null and f.text <> '' order by f.created_at asc",
     );
     final versions = <String, List<Map<String, Object?>>>{};
+    final assignments = <String, Map<String, Object?>>{};
+    final pools = await _query(
+      "select name from sqlite_master where (type='table' and name='memory_pool') "
+      "or (type='view' and name='v_memory_pools')",
+    );
+    if (pools.isNotEmpty &&
+        (!scoped || !pools.any((r) => r['name'] == 'v_memory_pools'))) {
+      throw const FormatException('请先启动新版内核完成记忆池升级，以免导出时丢失分池信息。');
+    }
     if (scoped) {
       for (final row in await _query(
         'select * from v_memory_versions order by fact_id,version',
       )) {
         (versions[_text(row['fact_id'])] ??= []).add(row);
+      }
+      if (pools.isNotEmpty) {
+        for (final row in await _query('select * from v_memory_pools')) {
+          assignments[_text(row['fact_id'])] = row;
+        }
       }
     }
     return [
@@ -1049,7 +1084,11 @@ class TransferEngine {
             subject: _text(row['subject']),
             evidence: _text(row['evidence']),
             origin: scoped
-                ? _exportOrigin(row, versions[row['id']] ?? const [])
+                ? _exportOrigin(
+                    row,
+                    versions[row['id']] ?? const [],
+                    assignments[row['id']],
+                  )
                 : null,
             archived: _int(row['archived']) == 1,
             sealed: _int(row['sealed']) == 1,
@@ -1325,6 +1364,7 @@ class TransferEngine {
         )
         ..write(');\nupdate imported set facts = facts + changes();\n');
       _appendVersions(b, f);
+      _appendPoolAssignment(b, f);
     }
     // 目标库已有同文同人的事实时不插新行，但封存/修订/溯源与使用记录
     // 仍要由这份导出同步；否则两台都已用过的电脑永远停在各自旧状态。

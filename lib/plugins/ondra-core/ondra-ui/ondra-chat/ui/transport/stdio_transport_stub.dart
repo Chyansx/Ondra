@@ -69,4 +69,8 @@ class StdioDshTransport implements DshTransport, ResumableDshTransport {
   bool get isConnected => false;
 
   Future<Map<String, dynamic>?> readPluginStatus() async => null;
+
+  Future<Map<String, dynamic>?> memoryArchive(
+    Map<String, dynamic> params,
+  ) async => null;
 }
