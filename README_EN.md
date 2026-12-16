@@ -307,6 +307,10 @@ The Skill defines the persona's character and voice. Ondra uses the current conv
 
 Use **Persona → Relationship and nickname** to change the relationship and your display name. **Status → Relationship progress** shows the current stage, days logged, familiarity, affection, trust and intimacy for the selected persona. Older saves show only the values they contain.
 
+Story time and real time share the same relationship progress. Growth reflects how much you share, how long you actively chat, how often you return and the time you spend together. Splitting the same content into more messages over the same active time gives no extra credit. A gap of 20 minutes starts a new conversation segment. Ordinary conversations can take a persona through all five stages.
+
+Memory extraction can identify a heart-to-heart during a regular chat. Once verified, a heart-to-heart earns at least four times the ordinary gain for the same part of the conversation, summed across all four dimensions. Each dimension displays up to 100%. Ordinary progress continues when extraction is unavailable.
+
 Switching back to a persona resumes its last chat. On the first upgrade, the active persona inherits the unlabelled desktop conversation. The old files stay in place. Mixed histories cannot be split automatically. Long-term memory continues to use the existing store. For packs without `meta.json`, the content determines the persona ID, so editing and reimporting creates a new persona. To keep the same conversation, export the pack first and preserve its `meta.json` and original `slug` when editing.
 
 ---

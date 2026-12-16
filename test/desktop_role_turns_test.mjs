@@ -106,7 +106,9 @@ test('desktop completion belongs to the role at admission and stays idempotent a
     runtime.finish(first, 1);
     const relationship = runtime.get('ondra-relationship');
     assert.equal(relationship.read().interactions, 0);
+    assert.equal(relationship.read().knownDays, 0, '取消回复不记活跃日');
     assert.equal(relationship.read('owner:first-role').interactions, 1);
+    assert.equal(relationship.read('owner:first-role').knownDays, 1, '完成的来回记在收件角色名下');
     runtime.finish(first, 1);
     assert.equal(relationship.read('owner:first-role').interactions, 1);
     assert.equal(runtime.get('ondra-first-meet').snapshot().position, 0);
@@ -117,12 +119,16 @@ test('desktop completion belongs to the role at admission and stays idempotent a
     assert.doesNotMatch(imageTurn, /不许先要名字|倾诉时|用户近期的表达习惯/);
     runtime.finish(second, 2);
     assert.equal(relationship.read().interactions, 1);
+    assert.equal(relationship.read().segmentUnits, 8, '图片按一次简短分享计量，大小不参与');
+    assert.equal(relationship.read().knownDays, 1, '单独分享图片也算当天交流');
     assert.equal(runtime.get('ondra-lexicon').stats().samples, 0);
     assert.equal(runtime.get('ondra-first-meet').snapshot().position, 0);
     runtime.begin(second, 3, 'retry-id', text);
-    runtime.begin(second, 3, 'additional', '补充一句');
+    runtime.begin(second, 3, 'additional', '补充一句，嗯…？？🙂  ');
     runtime.finish(second, 3);
     assert.equal(relationship.read().interactions, 2);
+    assert.equal(relationship.read().segmentUnits, 8 + text.length - 1 + 6, '同批文字和表情相加，空格、标点和角色回复不计');
+    assert.equal(relationship.read('owner:first-role').segmentUnits, text.length - 1);
     runtime.close();
     runtime = host(directory, { 'auto-start': true });
     assert.equal(runtime.get('ondra-first-meet').snapshot().position, 1);

@@ -13,7 +13,8 @@ process.env.HOME = home;
 process.env.USERPROFILE = home;
 process.env.DSH_HOME = path.join(home, '.dsh');
 process.env.ONDRA_HOME = path.join(home, '.ondra');
-const sdk = process.env.ONDRA_TEST_DSH_ROOT || path.join(repo, 'runtime', `${process.platform === 'darwin' ? 'macos' : process.platform}-${process.arch}`, 'dsh');
+const platform = { darwin: 'macos', win32: 'windows' }[process.platform] ?? process.platform;
+const sdk = process.env.ONDRA_TEST_DSH_ROOT || path.join(repo, 'runtime', `${platform}-${process.arch}`, 'dsh');
 const require = createRequire(path.join(sdk, 'package.json'));
 const { Context } = require('@deepseek-ai/cordis');
 const { Loader } = require('@deepseek-ai/cordis-plugin-loader');
@@ -806,6 +807,77 @@ test('desktop tool continuation retains the same gated tools and turn when start
     assert.equal(filter.stats().runs, 1, 'tool-only response is not text-filtered');
     const results = handle.agent.session.snapshotEvents(0).filter(e => e.type === 'tool/result');
     assert.equal(results.length, 1);
+    await handle.dispose();
+});
+
+test('real agent batches give a heart-to-heart bonus only to completed user exchanges and keep it out of chat', async t => {
+    const h = await harness();
+    for (const name of ['dsh-agent', 'dsh-session', 'dsh-session-projection', 'dsh-system-prompt', 'dsh-tools', 'dsh-tool-executor-native', 'dsh-llm', 'dsh-agent-loop']) await h.core(name);
+    const previous = globalThis.__ondraIntakeQueue;
+    globalThis.__ondraIntakeQueue = { turns: [], loaded: true };
+    t.after(() => { globalThis.__ondraIntakeQueue = previous; });
+    const requests = [], extractions = [], errors = [];
+    const first = '我其实挺怕这次选不上。';
+    const last = '上回说我没天分的是我爸，我还想证明给他看。';
+    const parts = [{ messageIndex: 0, quote: '我其实挺怕这次选不上' }, { messageIndex: 2, quote: '我还想证明给他看' }];
+    const answers = [
+        { facts: [], heartTalks: [parts, parts] },
+        { facts: [], heartTalks: [[{ messageIndex: 1, quote: '我懂了' }, { messageIndex: 2, quote: '去吃饭' }]] },
+    ];
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    h.ctx.provide('magpie', { available: true, async complete(input) {
+        extractions.push(input);
+        if (extractions.length === 1) await pending;
+        return { text: JSON.stringify(answers.shift()) };
+    } });
+    await h.plugin('store-sqlite', { path: path.join(home, 'heart-talk.sqlite') });
+    await h.plugin('persona-loader');
+    await h.plugin('persona-core');
+    await h.plugin('memory-core');
+    await h.plugin('memory-extract');
+    await h.plugin('memory-dedupe');
+    const intake = await h.plugin('memory-intake', { batchSize: 2 });
+    const relationship = await h.plugin('relationship');
+    await h.plugin('dialogue');
+    class Fixture extends LlmAdapter {
+        stream(request) {
+            requests.push(request);
+            return textStream(requests.length === 1 ? '你很在乎这次机会？' : '我懂了。');
+        }
+    }
+    h.ctx.llm.registerAdapter(['fixture'], new Fixture());
+    h.ctx.on('agent/error', ({ error }) => errors.push(error));
+    const handle = await h.ctx.agents.create({ sessionId: 'real-talk-fixture', agentOptions: { provider: 'fixture', model: 'local-only' } });
+    const send = async text => {
+        handle.agent.send(user(text), 'next-turn', true);
+        await handle.agent.whenIdle();
+        await new Promise(resolve => setImmediate(resolve));
+    };
+    await send(first);
+    assert.equal(extractions.length, 0);
+    await send(last);
+    assert.equal(extractions.length, 1, JSON.stringify(intake.stats()));
+    assert.equal(extractions[0].purpose, 'memory-extract');
+    assert.match(extractions[0].system, /heartTalks/);
+    assert.ok(extractions[0].messages[0].content.includes(first));
+    const base = relationship.read();
+    assert.equal(base.interactions, 2);
+    assert.equal(base.heartTalks, 0);
+    finish();
+    await new Promise(resolve => setImmediate(resolve));
+    const awarded = relationship.read();
+    assert.equal(awarded.heartTalks, 1, JSON.stringify(intake.stats()));
+    assert.equal(awarded.interactions, 2);
+    assert.ok(awarded.intimacy > base.intimacy && awarded.trust > base.trust);
+    await send('现在有点饿。');
+    await send('去吃饭。');
+    assert.equal(relationship.read().heartTalks, 1, 'assistant text is not user evidence');
+    assert.equal(relationship.read().interactions, 4);
+    assert.equal(extractions.length, 2, 'reuse exactly one extraction per batch');
+    assert.equal(requests.length, 4);
+    assert.doesNotMatch(JSON.stringify(requests.map(r => r.messages)), /heartTalks|谈心奖励|关系加分/);
+    assert.deepEqual(errors, []);
     await handle.dispose();
 });
 

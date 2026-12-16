@@ -17,6 +17,7 @@ export declare class RelationshipService {
     private db?;
     private readonly rows;
     private readonly days;
+    private readonly receipts;
     private ownerPersona?;
     constructor(deps: ServiceDeps);
     private now;
@@ -28,15 +29,26 @@ export declare class RelationshipService {
     read(peer?: string): RelationRow;
     readDaily(peer: string, day: string): DailyRow;
     private writeDaily;
+    private writeRelation;
+    private receipt;
+    private writeReceipt;
     /** 日额、去重号、关系在同一事务提交。读取失败时绝不用默认数值覆盖存档。 */
-    touch(peer?: string, replyKey?: string, repliedToShare?: boolean): RelationRow;
-    recordExchange(personaId: string, replyKey: string, repliedToShare?: boolean): RelationRow | undefined;
+    touch(peer?: string, replyKey?: string, repliedToShare?: boolean, receivedAt?: number, expressionUnits?: number): RelationRow;
+    recordExchange(personaId: string, replyKey: string, repliedToShare?: boolean, receivedAt?: number, expressionUnits?: number): RelationRow | undefined;
+    get acceptsHeartTalks(): boolean;
+    /** 仅对已完成、同角色、尚未结算的原轮次补奖。提炼可能跨日、跨重启或晚于切换角色。 */
+    recordHeartTalk(personaId: string, replyKeys: readonly string[]): boolean;
     stage(peer?: string): number;
     snapshot(peer?: string): Readonly<{
         stageLabel: string;
         peerId: string;
         personaId: string;
         interactions: number;
+        contactDays: number;
+        lastActiveDay: number;
+        segmentUnits: number;
+        segmentActiveMs: number;
+        heartTalks: number;
         stage: number;
         knownDays: number;
         stageSince: number;

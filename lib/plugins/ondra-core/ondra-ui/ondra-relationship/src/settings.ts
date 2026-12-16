@@ -86,7 +86,7 @@ export function completeConfig(input: Partial<ConfigShape> = {}): ConfigShape {
     enable: input.enable ?? DEFAULT_CONFIG.enable,
     proactiveDailyCap: Math.trunc(num(input.proactiveDailyCap, 1, 0, 3)),
     cooldownMinutes: Math.trunc(num(input.cooldownMinutes, 180, 0, 1440)),
-    // 信任是 0…1 的数，每轮增量必须是小量：默认 0.01，一百轮才到 1.0。
+    // 保留旧配置键。0.01 对应默认成长速度，0 暂停数值成长。
     trustPerTurn: num(input.trustPerTurn, 0.01, 0, 0.05),
   }
 }

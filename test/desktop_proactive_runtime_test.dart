@@ -439,7 +439,7 @@ void main() {
               '-e',
               "import {DatabaseSync} from 'node:sqlite'; "
               "const db = new DatabaseSync(process.argv[1], {readOnly: true}); "
-              "console.log(JSON.stringify(db.prepare('select persona_id, stage, interactions, trust, affection from v_relationship').all()));",
+              "console.log(JSON.stringify(db.prepare('select persona_id, stage, interactions, trust, affection, intimacy, segment_units, segment_active_ms from relationship').all()));",
               '${home.path}/.ondra/user/ondra.db',
             ]);
             expect(relation.exitCode, 0, reason: relation.stderr.toString());
@@ -447,9 +447,13 @@ void main() {
             expect(row['persona_id'], 'oh-jingjing');
             expect(row['interactions'], 2);
             expect(row['stage'], 2);
-            expect(row['trust'], closeTo(0.32, 1e-8));
-            // The first reply follows a delivered share, the second is an ordinary turn.
-            expect(row['affection'], closeTo(0.116, 1e-8));
+            // Only the user's 后来呢 and 我到家了 contribute. The proactive
+            // opener, history restore, and long model replies add no volume.
+            expect(row['segment_units'], 7);
+            expect(row['segment_active_ms'], inInclusiveRange(0, 60000));
+            expect(row['trust'], closeTo(0.30, 0.0001));
+            expect(row['affection'], inExclusiveRange(0.10, 0.101));
+            expect(row['intimacy'], inInclusiveRange(0.0, 0.006));
             expect(systemText(requests.last), isNot(contains(replyCue)));
             expect(systemText(requests.last), isNot(contains(openingCue)));
             expect(chatCue.allMatches(jsonEncode(requests.last)), hasLength(1));

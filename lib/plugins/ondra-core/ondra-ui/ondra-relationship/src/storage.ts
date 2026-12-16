@@ -1,6 +1,6 @@
-import { STAGE_GATES, unit } from './progress.js'
+import { unit } from './progress.js'
 import {
-  DAY_MS, DEFAULT_PEER, STAGE_MAX, STAGE_ZH, TABLE_RELATIONSHIP, type RelationRow,
+  DAY_MS, DEFAULT_PEER, STAGE_MAX, STAGE_ZH, TABLE_RELATIONSHIP, localDayOf, type RelationRow,
 } from './types.js'
 
 type RecordRow = Record<string, unknown>
@@ -28,12 +28,29 @@ const LEGACY_STAGES = new Map([
   ['pathological', 4], ['sacrifice', 4], ['settled', 5],
 ])
 
+// 只用于给缺字段的旧存档补值，与新版关系统计和主动联系的判据分开。
+const LEGACY_MILESTONES = [
+  { familiarity: 0.15, affection: 0.10, intimacy: 0 },
+  { familiarity: 0.30, affection: 0.20, intimacy: 0.08 },
+  { familiarity: 0.55, affection: 0.40, intimacy: 0.20 },
+  { familiarity: 0.80, affection: 0.65, intimacy: 0.40 },
+]
+
+function nonnegative(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : 0
+}
+
 export function decode(peerId: string, row: RecordRow, now: number, legacy?: RecordRow): RelationRow {
   const stage = Math.min(STAGE_MAX, count(row.stage) || LEGACY_STAGES.get(String(legacy?.stage)) || 1)
-  const milestone = STAGE_GATES[stage - 2]
+  const milestone = LEGACY_MILESTONES[stage - 2]
   const firstSeenAt = count(row.first_seen_at) || count(legacy?.first_met_at)
     || now - count(row.known_days) * DAY_MS
   const interactions = count(row.interactions) || count(legacy?.interactions)
+  const knownDays = count(row.known_days ?? Math.floor((now - firstSeenAt) / DAY_MS))
+  const lastReplyAt = count(row.updated_at) || count(legacy?.updated_at)
+  // 旧档没有用户开口日期。用最后一次关系更新防止当天再领回访，不从离线间隔补天数。
+  const lastActiveDay = row.last_active_day == null && lastReplyAt && (interactions || knownDays)
+    ? localDayOf(lastReplyAt) : count(row.last_active_day)
   // 旧五阶的信任值在界面已展示，保留原值。七阶只补缺项，不覆盖零值。
   return {
     peerId,
@@ -43,11 +60,15 @@ export function decode(peerId: string, row: RecordRow, now: number, legacy?: Rec
     intimacy: unit(row.intimacy, unit(legacy?.intimacy, milestone?.intimacy ?? 0)),
     familiarity: unit(row.familiarity, Math.max(milestone?.familiarity ?? 0.05, unit(interactions / 5000))),
     interactions,
+    contactDays: nonnegative(row.contact_days), lastActiveDay,
+    segmentUnits: count(row.segment_units),
+    segmentActiveMs: count(row.segment_active_ms),
+    heartTalks: count(row.heart_talks),
     stage,
     stageSince: count(row.stage_since) || count(legacy?.stage_entered_at) || firstSeenAt,
-    knownDays: count(row.known_days ?? Math.floor((now - firstSeenAt) / DAY_MS)),
+    knownDays,
     firstSeenAt,
-    updatedAt: count(row.updated_at) || count(legacy?.updated_at) || firstSeenAt,
+    updatedAt: lastReplyAt || firstSeenAt,
   }
 }
 
@@ -60,6 +81,11 @@ export function encode(row: RelationRow) {
     intimacy: row.intimacy,
     familiarity: row.familiarity,
     interactions: row.interactions,
+    contact_days: row.contactDays,
+    last_active_day: row.lastActiveDay,
+    segment_units: row.segmentUnits,
+    segment_active_ms: row.segmentActiveMs,
+    heart_talks: row.heartTalks,
     stage: row.stage,
     stage_since: row.stageSince,
     known_days: row.knownDays,

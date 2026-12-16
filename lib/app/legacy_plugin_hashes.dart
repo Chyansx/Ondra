@@ -1,4 +1,4 @@
-// Official 1.0.1 / 1.0.2 / 1.0.4 plugin files and the upstream user API adapter.
+// Official 1.0.1 / 1.0.2 / 1.0.4, the local five-stage build (f627082) and the upstream user API adapter.
 // SHA-256 of their UTF-8 source with LF line endings.
 const legacyPluginHashes = <String, Set<String>>{
   'node_modules/@ondra/cordis-plugin-ondra-asr/lib/cloud.js': {
@@ -123,7 +123,20 @@ const legacyPluginHashes = <String, Set<String>>{
     '7c264953d6ca515c7ff3d701e1662269525302b5b22d2164f9fe9f98eb03d2f2',
     '90e7da2876d25c0902a2318d362271fa78e8c29fa7294fa8944d8b0283c599a6',
   },
+  'node_modules/@ondra/cordis-plugin-ondra-memory-extract/lib/parse.js': {
+    '6a796efad59de7e96b70c2df1f4d7f0eea465274af9fe7e3d5e70da3dadb3003',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-memory-extract/lib/prompt.js': {
+    '7f9175ee58a1f1de975a4ea1fe57b018fc1e042bde7ad1a3262c31061fd6bd01',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-memory-extract/lib/service.js': {
+    'd16b8d96aaaf97bd095e9d56c07bd71ba3c0aba8673201aadca837be290acbd5',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-memory-extract/lib/verify.js': {
+    'd0d86fa62495665ccc905126e0d5f728355c2a08ed9d11d8c1fd8999000e02b3',
+  },
   'node_modules/@ondra/cordis-plugin-ondra-memory-intake/lib/index.js': {
+    '468d3ebc743f3ad5861305eb1f2b5334ef9e5f242725dcd6b5eccdfddf6bfbbd',
     '1d858f36b0af7d32afe3600ad16a5b7d6cfcc67b1b3dfaeb49e230d5c901fbe7',
     'fb85eb4cbe14c79f3fc00f261845ef42ac759ee614ebfe646de9a5eb7f9a0ccb',
   },
@@ -173,6 +186,7 @@ const legacyPluginHashes = <String, Set<String>>{
     'c858e17d9e526d0bf01694ab79a44a642121e5cb6e8efdddc8b1ac6e6c407044',
   },
   'node_modules/@ondra/cordis-plugin-ondra-dialogue/lib/desktop_turn.js': {
+    'd6f4b630d282b3e91b97655273056571789b550697f3575c649500e9882c5a62',
     '0503cf791eb5c67b0a8cf22d263817ad0e5fadf3f0668596127a8ee183bd289b',
   },
   'node_modules/@ondra/cordis-plugin-ondra-filter-chain/lib/index.js': {
@@ -209,9 +223,20 @@ const legacyPluginHashes = <String, Set<String>>{
     'd58366a8d95eba714b4e01ba8c75234ec0b29471dc28d3c424b4236fbf9e2efc',
   },
   'node_modules/@ondra/cordis-plugin-ondra-relationship/lib/service.js': {
+    '76516afd0db4f5e088f25a31ac1d5cb9e5fa1316b9261e941530ca68c5f8efda',
     '09ff820d4cc0cba3478de723bae07f1889234a0dd8cb4f74241f9b0d64f7d6aa',
   },
+  'node_modules/@ondra/cordis-plugin-ondra-relationship/lib/progress.js': {
+    'a028e30a01745473a50c892774723c58a5b3ca706c0a19e6c6c4e5ef243d1a00',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-relationship/lib/settings.js': {
+    'd75e73ce8bb9d3df7feb60cfba99018c1d9e75410ec39afdbc35080bd6b860e0',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-relationship/lib/storage.js': {
+    '33a7660e9142c22c84572fcf8568204c9a352e217e105c793326df93ae28e68a',
+  },
   'node_modules/@ondra/cordis-plugin-ondra-relationship/lib/types.js': {
+    '684ba8d00b54200d9effef1457c11f69c3afa6b53d76285db8c72e9d16fc85bd',
     'c2409328cfcd4af88a1ccf01914dafd8e327984bd22f4147ecc6ed862ea5ef44',
   },
   'node_modules/@ondra/cordis-plugin-ondra-rhythm/lib/service.js': {
