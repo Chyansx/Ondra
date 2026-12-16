@@ -999,6 +999,17 @@ test('real agent refreshes a committed event from private extraction without inj
         assert.match(await send('那最后怎么样了？'),/银奖/);
         assert.match(await send('然后呢？'),/银奖/);
         assert.doesNotMatch(await send('有下文吗？'),/海风影展|银奖/);
+        const signup = core.listFacts().find(row=>row.text.includes('投稿'));
+        const forget = await h.plugin('forget-right');
+        const plan = forget.plan({kind:'fact',values:[signup.id],reason:'撤回投稿，保留获奖'});
+        forget.execute(plan,{confirm:'forget'});
+        ledger.releaseAll('compaction');
+        // 已发送的上下文也可能仍在会话里。连同新注入一起按出站规则检查。
+        assert.match(await send('还记得我的银奖吗？'),/银奖/);
+        const projected = core.projectModelRequest(requests.at(-1));
+        const outgoing = JSON.stringify(projected.messages.map(m=>m.content));
+        assert.doesNotMatch(outgoing,/海风影展|白榆湾|摄影比赛获奖/);
+        assert.match(outgoing,/拿到了银奖/);
         assert.equal(extractions.length,2);
         assert.equal(reminders,0,'精简宿主不应顺带开启可选的自动提醒');
         assert.ok(!JSON.stringify(requests).includes('额外提醒'));
