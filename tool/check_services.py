@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -205,7 +206,7 @@ else:
 # ── 6. TS 能编译 ────────────────────────────────────────────────────────
 import subprocess
 tsc = subprocess.run(
-    ['npx', '--yes', '-p', 'typescript@5', 'tsc', '--noEmit', '--skipLibCheck', '--target', 'es2022',
+    [shutil.which('npx') or 'npx', '--yes', '-p', 'typescript@5', 'tsc', '--noEmit', '--skipLibCheck', '--target', 'es2022',
      '--moduleResolution', 'bundler', '--module', 'esnext', str(SERVICES_TS)],
     capture_output=True, text=True, cwd=ROOT,
 )

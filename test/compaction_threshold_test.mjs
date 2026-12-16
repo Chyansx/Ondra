@@ -21,15 +21,15 @@
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
-
-import { BasicCompactionEngine } from '../runtime/macos-arm64/dsh/node_modules/@deepseek-ai/dsh-compaction-basic/lib/index.js'
+import { pathToFileURL } from 'node:url'
 
 const PATCH = new URL('../plugin-profile/cordis.patch.yml', import.meta.url)
-const ENGINE_LIB = new URL(
-  '../runtime/macos-arm64/dsh/node_modules/@deepseek-ai/dsh-compaction-basic/lib/index.js',
-  import.meta.url,
-)
+const platform = { darwin: 'macos', win32: 'windows' }[process.platform] ?? process.platform
+const sdk = process.env.ONDRA_TEST_DSH_ROOT || join(import.meta.dirname, '..', 'runtime', `${platform}-${process.arch}`, 'dsh')
+const ENGINE_LIB = pathToFileURL(join(sdk, 'node_modules/@deepseek-ai/dsh-compaction-basic/lib/index.js'))
+const { BasicCompactionEngine } = await import(ENGINE_LIB)
 
 /** 手册 §0B.3 的算式，一字不差地照着实现。 */
 function thresholdOf({ window: w, reserved, headroom, ratio }) {
