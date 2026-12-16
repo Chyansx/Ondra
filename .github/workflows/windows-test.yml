@@ -51,18 +51,24 @@ jobs:
           $env:ONDRA_ALLOW_NO_RUNTIME = '1'
           flutter build windows --debug
       # 记忆库、导入导出、状态面板的读数走 sqlite3 命令行。
-      # 发行版随包带一份；runner 上没有，装一个到 C:\ProgramData\chocolatey\bin
-      # （ondraSqliteCli 的平台候选里正好有这一条）。Windows 上属于正常缺省，
-      # 装上后这些「真库往返」测试才能在 Windows 真正跑起来，而不是被跳成 0/空。
+      # 残留 WAL 测试要强制停止 SQLite 本身。用 Chocolatey 的 bin 启动器时，
+      # 启动器退出后子进程还有机会正常关闭，导致扫描期间 WAL/SHM 消失。
       - name: 安装 sqlite3（记忆与导入导出测试依赖的命令行工具）
+        id: sqlite
         shell: pwsh
         run: |
           choco install sqlite -y --no-progress
-          $env:Path = "C:\ProgramData\chocolatey\bin;$env:Path"
-          sqlite3 --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $tools = Join-Path $env:ChocolateyInstall 'lib\SQLite\tools'
+          $cli = @(Get-ChildItem -LiteralPath $tools -Recurse -File -Filter sqlite3.exe)
+          if ($cli.Count -ne 1) { throw "Expected one SQLite executable under $tools" }
+          & $cli[0].FullName --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "exe=$($cli[0].FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
       - run: flutter test
         env:
           ONDRA_TEST_HEADLESS: '1'
+          ONDRA_SQLITE3: ${{ steps.sqlite.outputs.exe }}
       - name: 验证随包内核的模型路由与撤回保护
         shell: pwsh
         run: |
