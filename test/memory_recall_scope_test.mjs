@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { pipeline, candidate } from './support/memory_pipeline.mjs'
 import { apply as decay } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-decay/lib/index.js'
 import { apply as dedupe } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-inject-dedupe/lib/index.js'
+import { apply as forgetRight } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-forget-right/lib/index.js'
 import { apply as graph } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-graph/lib/index.js'
 import { apply as humanlike } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-humanlike/lib/index.js'
 import { apply as pool } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-pool/lib/index.js'
@@ -426,6 +427,65 @@ test('同一事件的投稿和结果同时命中也能追问，较长检索词�
   const more = query=>send(query,{conversationId:'separate'})
   assert.match(more('海风影展'),/另一届/)
   assert.doesNotMatch(more('那最后怎么样了？'),/银奖|海风影展/)
+})
+
+test('影展名称只来自投稿时，撤回、封存或改口后不经获奖正文、索引、别名或下次提炼带回', async t => {
+  const first = '我把在白榆湾拍的那组照片投给海风影展了。'
+  const next = '评委把名单发出来了，我拿到了银奖！'
+  for (const action of ['撤回','封存','更正','漏标关联','单独证实','仅详情']) {
+    const result = action === '单独证实' ? '我在海风影展拿到了银奖！' : next
+    const h = pipeline(t,{setup,batchSize:1,complete:(_,n)=>({facts:n===1 ?
+      [candidate('用户把在白榆湾拍的一组照片投给海风影展。',first,0,{purpose:'episode'})] : n===2 ?
+      [candidate(action==='仅详情'?'用户获银奖。':'评委公布名单，用户在海风影展拿到了银奖。',result,0,{
+        purpose:'episode',cues:['摄影比赛获奖','影展拿奖'],detail:'活动是海风影展。',
+        ...(action==='漏标关联'?{}:{related:{ref:'R1',mode:'continue'}}),
+      })] : []})})
+    const start = await h.say(first)
+    const later = await h.say(result,undefined,'room',3*86400000)
+    const rows = h.core.listFacts()
+    const entry = rows.find(row=>row.sourceRawId===start.rawId)
+    const win = rows.find(row=>row.sourceRawId===later.rawId)
+    assert.equal(rows.length,2,action)
+    assert.deepEqual(win.evidence.map(e=>e.rawId),[later.rawId])
+    if (action==='仅详情') assert.equal(win.text,'用户获银奖。')
+    const independent = action==='单独证实'
+    if (!independent) assert.doesNotMatch(win.text + win.summary,/海风影展|白榆湾/)
+    if (action!=='漏标关联') {
+      const before = view(h).prompt('上次的摄影比赛')
+      assert.match(before,/海风影展/,action)
+      assert.match(before,/银奖/,action)
+    }
+    if (action==='更正') h.core.revise(entry.id,'用户改投松涛影展。',h.now()+5)
+    else if (action==='封存') h.core.seal(entry.id)
+    else {
+      forgetRight(h.ctx,{})
+      const forget = h.ctx.get('ondra-forget-right')
+      const plan = forget.plan({kind:'fact',values:[entry.id],reason:'只撤回投稿'})
+      forget.execute(plan,{confirm:'forget'})
+    }
+    for (const restart of [false,true]) {
+      if (restart) h.boot()
+      const ui = view(h)
+      const request = h.core.projectModelRequest({messages:[{role:'user',content:ui.prompt('银奖')}]})
+      const delivered = request.messages[0].content
+      assert.match(delivered,/银奖/,action)
+      assert.equal(delivered.includes('海风影展'),independent,action)
+      if (!independent) {
+        assert.doesNotMatch(delivered,/松涛|白榆湾/)
+        assert.deepEqual(ui.search('摄影比赛'),[],action)
+        assert.ok(!h.core.searchIndex('海风影展').some(hit=>hit.id===win.id))
+        assert.doesNotMatch(ui.recognition.indexBlock().text,/海风影展/)
+        const history = h.ctx.get('ondra-memory-recall').historyRows('current',10,{personaId:'alice',sessionId:'room'})
+        assert.doesNotMatch(JSON.stringify(history),/海风影展/)
+      }
+      h.select('bob')
+      assert.doesNotMatch(ui.prompt('银奖'),/银奖|海风/)
+      h.select('alice')
+    }
+    await h.say('那银奖的事后面再说。')
+    if (!independent) assert.doesNotMatch(h.requests[2].messages[0].content,/海风影展/)
+    assert.equal(h.requests.length,3)
+  }
 })
 
 test('换种说法只用完整线索查找原记忆和进展，重启后仍能用，聊天、历史和下一次提炼都不带别名', async t => {

@@ -125,7 +125,7 @@ test('明确更正、之后的变化与复述分开落库，版本各有时间�
   assert.equal(h.core.factAt(rows[0].id, versions[1].replaced_at).text, '用户住在宁波江北区')
 })
 
-test('跨批事件可关联，旧话用作补充证据，只有旧话不能再次写入', async t => {
+test('跨批事件保留两端独立的证据，旧话只用于核对前情，忘掉后续不能连带撤回报名', async t => {
   const start = '我和小禾报名参加白榆湾短片节'
   const next = '后来我们入围了'
   const h = pipeline(t, {setup, batchSize:1, complete:(_,n) => ({facts:n===1 ?
@@ -141,10 +141,18 @@ test('跨批事件可关联，旧话用作补充证据，只有旧话不能再�
   assert.equal(rows.length, 2, JSON.stringify(h.warnings))
   const progress = rows.find(row => row.text.includes('入围'))
   assert.equal(progress.sourceRawId, last.rawId)
-  assert.deepEqual(progress.evidence.map(e=>e.rawId),[last.rawId,first.rawId])
+  const signup = rows.find(row => row.sourceRawId === first.rawId)
+  assert.deepEqual(progress.evidence.map(e=>e.rawId),[last.rawId])
+  assert.deepEqual(signup.evidence.map(e=>e.rawId),[first.rawId])
+  assert.doesNotMatch(progress.text,/白榆湾/)
   assert.ok(!rows.some(row => row.text.includes('重抄')))
   const map = h.ctx.get('ondra-memory-graph')
-  assert.equal(map.neighbors(progress.id).some(e=>e.relation==='same_topic'), true)
+  assert.ok(map.edgeOf(signup.id,progress.id,'continuation'))
+  h.core.forget(progress.id,'只撤回入围',{confirm:'forget',withdrawal:true})
+  h.boot()
+  assert.equal(h.core.getRaw(first.rawId).text,start)
+  assert.equal(h.core.canRecall(h.core.getFact(signup.id)),true)
+  assert.equal(h.core.getRaw(last.rawId),undefined)
 })
 
 test('模型建议不能越权改别的主体、已修改的旧版本或未入选的记忆', async t => {
