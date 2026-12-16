@@ -1,12 +1,51 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { candidate, pipeline } from './support/memory_pipeline.mjs'
+import { SENSITIVE_RULES } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-core/lib/sensitive.js'
 import { apply as openPool } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-pool/lib/index.js'
 import { dreamFacts } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-dream/lib/branches/material.js'
 
 const setup = ({ctx}) => openPool(ctx, {})
 const content = h => h.requests.at(-1).messages[0].content
 const day = 86400000
+
+test('同一批原话和检索词不重复判敏，替换原话、修改摘要及封存仍即时生效', t => {
+  const h = pipeline(t)
+  const rule = SENSITIVE_RULES.find(r => r.name === 'phone')
+  const check = t.mock.method(rule.re, 'test').mock
+  const quote = '参加了海风影展'
+  const raw = h.core.appendTurn({turnId:'turn', role:'user', text:'我' + quote, sessionId:'room'})
+  const fact = h.core.addFact({text:'用户参加海风影展', category:'event', rawId:raw.id, by:'model',
+    evidence:[{source:'USER',quote}], structure:{purpose:'episode',cues:['摄影比赛']}})
+  const search = () => {
+    const searchSources = new Map()
+    h.core.recallableIds(h.core.listFacts(), h.now(), {searchSources})
+    return searchSources.get(fact.id)
+  }
+  const written = check.callCount()
+  assert.ok(written > 0)
+  assert.deepEqual(search()?.cues, ['摄影比赛'])
+  assert.equal(h.core.readingReceiptOf('turn').parts[0].id, fact.id)
+  assert.equal(check.callCount(), written)
+  h.boot()
+  assert.deepEqual(search()?.quotes, [quote])
+  const cold = check.callCount()
+  assert.ok(cold > written)
+  assert.deepEqual(search()?.cues, ['摄影比赛'])
+  assert.equal(check.callCount(), cold)
+  h.store.update('memory_raw', {id:raw.id}, {text:raw.text + '，电话是13800138000'})
+  assert.equal(search(), undefined)
+  assert.ok(check.callCount() > cold)
+  h.store.update('memory_raw', {id:raw.id}, {text:raw.text})
+  assert.deepEqual(search()?.quotes, [quote])
+  h.core.revise(fact.id, fact.text, h.now(), {summary:'电话是13800138000'})
+  assert.equal(h.core.getFact(fact.id).trustScore, 0.4)
+  assert.equal(h.core.canRecall(h.core.getFact(fact.id)), false)
+  assert.equal(h.core.releaseTrust(fact.id, '仅为示例').released, true)
+  assert.equal(h.core.canRecall(h.core.getFact(fact.id)), true)
+  h.core.seal(fact.id)
+  assert.equal(h.core.canRecall(h.core.getFact(fact.id)), false)
+})
 
 test('跨批提炼只读取当下仍能引用的资料，原话与旧记忆不能互相绕过权限', async t => {
   for (const action of ['正常','未提炼','封存','海马体','已归档','改口','撤回','换角色','换会话','电话','仅引文含电话']) {
