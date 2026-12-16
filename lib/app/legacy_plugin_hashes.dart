@@ -498,4 +498,7 @@ const legacyPluginHashes = <String, Set<String>>{
     '5c0f8a1ff421beb7fc91e277ee90965fa49ce86c764787198142255ee3341b5a',
     'ff4c1afae58640f3582ce383018b95d27f2a2a12434e08d18abab3e4e2f2f1df',
   },
+  'node_modules/@ondra/cordis-plugin-ondra-memory-core/lib/sensitive.js': {
+    '0793def456ba32ed4420a46490814dacd50280cc6e379adc8686fc9ea7ecd72c',
+  },
 };
