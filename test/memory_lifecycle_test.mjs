@@ -51,6 +51,29 @@ test('活跃位、候选清单和实际归档按同一时刻到期，只有未�
   assert.equal(h.core.factAt('f45',base).text,'归档演练的独立记忆 f45')
 })
 
+test('保留 1.0.6 的单条分池接口时，召回、最新心情和到期归档与批量读取一致', t => {
+  const h = pipeline(t,{setup})
+  const pool = h.ctx.get('ondra-memory-pool')
+  const at = h.now()
+  const prior = add(h,'prior','emotion')
+  const now = add(h,'current','emotion')
+  pool.reassign(now.id,'emotion','后来的心情',at+1)
+  const pending = add(h,'review','hippocampus')
+  const fact = add(h,'longterm','fact')
+  const records = [prior,now,pending,fact]
+  const visible = () => [...h.core.recallableIds(records,at+2)]
+  const due = () => pool.dueForArchive(undefined,at+4*day)
+  assert.deepEqual(visible(),[now.id,fact.id])
+  const expected = due()
+  assert.deepEqual(expected.map(r=>r.factId),[prior.id,now.id])
+  pool.poolStore.byIds = undefined
+  pool.poolStore.recentAssignments = undefined
+  assert.deepEqual(visible(),[now.id,fact.id])
+  assert.deepEqual(due(),expected)
+  h.core.seal(now.id)
+  assert.deepEqual([...h.core.recallableIds(h.core.listFacts(),at+3)],[fact.id])
+})
+
 test('分页不会被长寿记录占满，归档跳过已合并、钉住、封存、撤回和其他角色的事', t => {
   const h = pipeline(t,{setup,memoryOptions:{maxSelectRows:2}})
   const pool = h.ctx.get('ondra-memory-pool')
