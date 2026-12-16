@@ -189,6 +189,53 @@ void main() {
       expect(seedRuntimeProfile(dshHome: tempHome.path).outcome, RuntimeSeedOutcome.alreadyPresent);
     });
 
+    test('手改过旧关系算法时保留依赖它的模块，恢复出厂文件后可整体升级', () {
+      if (runtime == null) {
+        markTestSkipped('没有 runtime/ 产物');
+        return;
+      }
+      final target = '${tempHome.path}/profiles/$ondraRuntimeProfileName';
+      const plugin = 'node_modules/@ondra/cordis-plugin-ondra-relationship/lib';
+      final manifest = File('$target/.ondra-seed.json');
+      RuntimeSeedOutcome upgrade() => seedRuntimeProfile(dshHome: tempHome.path).outcome;
+      expect(upgrade(), RuntimeSeedOutcome.seeded);
+      final baseline = jsonDecode(manifest.readAsStringSync());
+      final files = baseline['files'] as Map;
+      const old = {
+        'types.js': 'export const DAILY_CAP = 6;',
+        'progress.js': "export { DAILY_CAP } from './types.js';",
+        'service.js': "export { DAILY_CAP } from './progress.js';",
+        'storage.js': "export { DAILY_CAP } from './types.js';",
+        'settings.js': 'export const settings = {};',
+      };
+      for (final entry in old.entries) {
+        final path = '$plugin/${entry.key}';
+        File('$target/$path').writeAsStringSync(entry.value);
+        files[path] = sha256.convert(utf8.encode(entry.value)).toString();
+      }
+      manifest.writeAsStringSync(jsonEncode(baseline));
+      final custom = File('$target/$plugin/progress.js');
+      final local = '${old['progress.js']}\n// 本机调整';
+      custom.writeAsStringSync(local);
+      expect(upgrade(), RuntimeSeedOutcome.seeded);
+      String bundled(String name) => File('${runtime.profileDir}/$plugin/$name').readAsStringSync();
+      for (final name in old.keys) {
+        final expected = switch (name) {
+          'progress.js' => local,
+          'settings.js' => bundled(name),
+          _ => old[name],
+        };
+        expect(File('$target/$plugin/$name').readAsStringSync(), expected);
+      }
+      expect(upgrade(), RuntimeSeedOutcome.alreadyPresent);
+      custom.writeAsStringSync(old['progress.js']!);
+      expect(upgrade(), RuntimeSeedOutcome.seeded);
+      for (final name in old.keys) {
+        expect(File('$target/$plugin/$name').readAsStringSync(), bundled(name));
+      }
+      expect(upgrade(), RuntimeSeedOutcome.alreadyPresent);
+    });
+
     test('空目录里铺一次，得到完整的 profile', () {
       if (runtime == null) {
         markTestSkipped('没有 runtime/ 产物');

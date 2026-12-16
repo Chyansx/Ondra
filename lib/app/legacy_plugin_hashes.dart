@@ -380,6 +380,7 @@ const legacyPluginHashes = <String, Set<String>>{
   'node_modules/@ondra/cordis-plugin-ondra-memory-pool/lib/service.js': {
     'e48593e867a52c18f5406a7cc174734b851f0ba40e966cd5b298110687a6d1a0',
     '2b2227a1a52334b368f0412573883652866d667e92523d884b46fa44924febae',
+    'ccdb506d16cb5e41246dd54b76219253b5bcb833e2d4498ed81878c7bb7eb964',
   },
   'node_modules/@ondra/cordis-plugin-ondra-memory-pool/lib/store.js': {
     'a8e584177f03ad70dc69b3c8f8a4d5ee000a43a46b3c5ff575f2a7cdb62d8641',
