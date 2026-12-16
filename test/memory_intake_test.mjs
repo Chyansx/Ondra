@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { pipeline, candidate } from './support/memory_pipeline.mjs'
 
@@ -186,4 +188,86 @@ test('提炼期间撤回原话时，其他消息各自按证据判断', async t 
   pause.resolve()
   assert.equal((await live).facts, 1)
   assert.deepEqual(h.core.listFacts({state:'active'}).map(f => f.text), ['用户准备学习小提琴'])
+})
+
+test('单条写库失败重启后只在原会话补写，保留原出处，正常项和谈心不重放，也不追加调用', async t => {
+  for (const direct of [false,true]) {
+    let talks = 0
+    const first = '我在青藤书店挑了一本画册'
+    const second = '我想把它送给刚搬家的朋友'
+    const h = pipeline(t,{direct,setup({ctx}) {
+      ctx.provide('ondra-relationship',{acceptsHeartTalks:true, recordHeartTalk(){talks++}})
+    },complete:(_,n) => n===1 ? {
+      facts:[candidate('用户在青藤书店买了画册。',first,0,{purpose:'episode',cues:['美术书']}),
+        candidate('用户打算给朋友准备乔迁礼物。',second,1,{purpose:'episode'}),
+        candidate('错误引文不能进入补写队列','没有这样的原话')],
+      heartTalks:[[{messageIndex:0,quote:first},{messageIndex:1,quote:second}]],
+    } : {facts:[]}})
+    const send = (text,n) => h.intake.ingest({turnId:'book-'+n,at:h.now(),lines:[{role:'user',text}],
+      exchange:{personaId:'alice',sessionId:'room',messageId:'book-'+n}},5000)
+    const start = await send(first,0)
+    h.db.exec("CREATE TEMP TRIGGER block_book BEFORE INSERT ON memory_fact WHEN instr(NEW.text,'青藤书店')>0 BEGIN SELECT RAISE(FAIL,'test write failure'); END")
+    assert.equal((await send(second,1)).facts,1)
+    assert.equal(talks,1)
+    const file = join(h.root,'extract-queue.json')
+    const interrupted = readFileSync(file,'utf8')
+    assert.equal(JSON.parse(interrupted).writes.length,1)
+    assert.doesNotMatch(interrupted,/乔迁礼物|错误引文/)
+    h.boot()
+    await h.say('同一会话依然写不进去')
+    h.db.exec('DROP TRIGGER block_book')
+    h.boot()
+    h.select('bob')
+    await h.say('换角色的第一句话')
+    assert.equal(h.core.countFacts(),0)
+    h.select('alice')
+    await h.say('同角色的另一段会话',undefined,'other')
+    assert.equal(h.core.countFacts(),1)
+    assert.equal(h.requests.length,1)
+    await h.say('现在重新聊一件事')
+    assert.equal(h.requests.length,2)
+    assert.doesNotMatch(h.requests[1].messages[0].content.split('以下是旧资料')[0],/青藤|搬家/)
+    const book = h.core.listFacts().find(row=>row.sourceRawId===start.rawId)
+    assert.deepEqual(h.core.structureOf(book).cues,['美术书'])
+    assert.equal(book.createdAt,h.core.getRaw(start.rawId).createdAt)
+    assert.equal(h.core.countFacts(),2)
+    assert.equal(JSON.parse(readFileSync(file,'utf8')).writes,undefined)
+    // 模拟提交成功、清理队列前断电。
+    writeFileSync(file,interrupted)
+    h.boot()
+    await h.say('重启后继续')
+    assert.equal(h.core.countFacts(),2)
+    assert.equal(h.core.getFact(book.id).timesSaid,0)
+    assert.equal(h.requests.length,2)
+    assert.equal(talks,1)
+  }
+})
+
+test('补写前重新核对来源和更正目标，不能复活撤回原话或覆盖期间的手动编辑', async t => {
+  for (const stop of ['允许更正','手动编辑','撤回来源']) {
+    const old = '我住在宁波海曙区'
+    const update = '上次说错了，我住在宁波江北区'
+    const h = pipeline(t,{batchSize:1,complete:(_,n) => ({facts:n>2 ? [] : [
+      candidate(n===1?'用户住在宁波海曙区':'用户住在宁波江北区',n===1?old:update,0,
+        {kind:'fact',category:'place',...(n===2?{related:{ref:'R1',mode:'correct'}}:{})}),
+    ]})})
+    await h.say(old)
+    const original = h.core.listFacts()[0]
+    h.db.exec("CREATE TEMP TRIGGER block_change BEFORE UPDATE OF text ON memory_fact BEGIN SELECT RAISE(FAIL,'test revise failure'); END")
+    const failed = await h.say(update)
+    h.db.exec('DROP TRIGGER block_change')
+    assert.equal(h.core.getFact(original.id).revisions,0)
+    if (stop==='手动编辑') h.core.revise(original.id,'由用户自己确认的地址')
+    if (stop==='撤回来源') {
+      const source = h.core.addFact({text:update,rawId:failed.rawId})
+      h.core.forget(source.id,'撤回',{confirm:'forget',withdrawal:true})
+    }
+    h.boot()
+    await h.say('明天想去散步')
+    const rows = h.core.listFacts({state:'active'})
+    assert.equal(rows.length,1)
+    assert.equal(rows[0].text,stop==='手动编辑'?'由用户自己确认的地址':stop==='允许更正'?'用户住在宁波江北区':original.text)
+    assert.equal(h.core.factAt(original.id,original.createdAt).text,original.text)
+    assert.equal(h.requests.length,3)
+  }
 })
