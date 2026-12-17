@@ -246,13 +246,16 @@ select kind,trust_score,source_raw_id=json_extract(evidence,'\$[0].rawId') from 
     }
   });
 
+  // 两种格式往返都要启动真实的 Node 和 SQLite 进程，Windows CI 上可能超过 30 秒。
   test('完整迁移不让待核实内容变成事实，不让过期心情复活，保留手工分池和历次原话', () async {
-    final source = TransferEngine(home: '${tmp.path}/source');
+    // 超时不会取消已经启动的异步操作，不能让它们读到下一项 setUp 创建的目录。
+    final root = tmp.path;
+    final source = TransferEngine(home: '$root/source');
     await runtime(source, 'seed');
     for (final format in [TransferFormat.markdown, TransferFormat.json]) {
-      final saved = await source.exportMemory(tmp.path, format);
+      final saved = await source.exportMemory(root, format);
       expect(saved.ok, isTrue, reason: saved.message);
-      final target = TransferEngine(home: '${tmp.path}/fresh-${format.name}');
+      final target = TransferEngine(home: '$root/fresh-${format.name}');
       await runtime(target, 'empty');
       for (var i = 0; i < 2; i++) {
         final imported = await target.importPath(saved.path!);
@@ -270,9 +273,9 @@ select kind,trust_score,source_raw_id=json_extract(evidence,'\$[0].rawId') from 
         final payload = await File(saved.path!).readAsString();
         final bad = jsonDecode(payload) as Map;
         (bad['facts'] as List).last['origin']['assignment']['pool'] = 'unknown';
-        final damaged = File('${tmp.path}/invalid-pool.json');
+        final damaged = File('$root/invalid-pool.json');
         await damaged.writeAsString(jsonEncode(bad));
-        final blank = TransferEngine(home: '${tmp.path}/rollback');
+        final blank = TransferEngine(home: '$root/rollback');
         await runtime(blank, 'empty');
         final failed = await blank.importPath(damaged.path);
         expect(failed.ok, isFalse);
@@ -290,10 +293,10 @@ select kind,trust_score,source_raw_id=json_extract(evidence,'\$[0].rawId') from 
       }
     }
     await _sql(source.dbPath, 'drop view v_memory_pools;');
-    final partial = await source.exportMemory(tmp.path, TransferFormat.json);
+    final partial = await source.exportMemory(root, TransferFormat.json);
     expect(partial.ok, isFalse);
     expect(partial.message, contains('丢失分池信息'));
-  });
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('分享只带选中的正文，复制两次也各自有独立目录', () async {
     final output = await Directory('${tmp.path}/share').create();
