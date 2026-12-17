@@ -178,7 +178,9 @@ Future<bool> pickAvatar([String? directory]) async {
       }
       return true;
     }
-    final changed = await _channel.invokeMethod<bool>('pick');
+    final changed = await _channel.invokeMethod<bool>('pick', {
+      if (Platform.isAndroid) 'directory': ondraUserDataRoot,
+    });
     return changed ?? false;
   } catch (_) {
     // 通道建好但仍失败（面板被系统策略拒绝等）：同上，false 即取消/失败。

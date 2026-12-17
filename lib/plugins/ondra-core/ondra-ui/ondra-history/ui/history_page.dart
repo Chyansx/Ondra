@@ -1,5 +1,10 @@
 import 'package:material_ui/material_ui.dart' hide Text;
+
+import '../../../../../app/i18n.dart';
+import '../../../../../design/form_factor.dart';
 import '../../../../../design/text_i18n.dart';
+import '../../ondra-settings/ui/settings_client.dart';
+import '../../ondra-chat/ui/message_bubble.dart';
 
 import '../../../../../design/glyph.dart';
 import '../../../../../design/motion.dart';
@@ -33,11 +38,14 @@ class HistoryPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const OndraPage(
+    return OndraPage(
       title: '历史对话',
-      subtitle: '已保存的会话',
+      subtitle: ondraIsMobile ? null : '已保存的会话',
+      padding: ondraIsMobile
+          ? EdgeInsets.zero
+          : const EdgeInsets.fromLTRB(20, 0, 20, 20),
       scroll: false,
-      child: _HistoryList(),
+      child: const _HistoryList(),
     );
   }
 }
@@ -125,6 +133,131 @@ class _HistoryListState extends State<_RoleHistory> {
 
   /// 悬停到第几行；-1 表示没有。
   int _hover = -1;
+  final _search = TextEditingController();
+  bool _opening = false;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Widget _mobileList(OndraSkin s) {
+    final query = _search.text.trim().toLowerCase();
+    final matches = query.isEmpty
+        ? _items
+        : _items
+              .where((item) => item.title.toLowerCase().contains(query))
+              .toList();
+    return Column(
+      children: [
+        if (_items.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+            child: TextField(
+              controller: _search,
+              textInputAction: TextInputAction.search,
+              onChanged: (_) => setState(() {}),
+              style: ondraText(16, color: s.ink),
+              cursorColor: s.ink,
+              decoration: InputDecoration(
+                hintText: t('搜索对话标题'),
+                hintStyle: ondraText(15, color: s.ink60),
+                filled: true,
+                fillColor: s.fillFaint,
+                isDense: true,
+                prefixIcon: Icon(Icons.search, color: s.ink60),
+                suffixIcon: _search.text.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.close),
+                        tooltip: t('清除搜索'),
+                        onPressed: () => setState(_search.clear),
+                      ),
+                border: OutlineInputBorder(
+                  borderSide: BorderSide.none,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+            ),
+          ),
+        Expanded(
+          child: RefreshIndicator(
+            color: s.ink,
+            backgroundColor: s.surface,
+            onRefresh: _load,
+            child: ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 20),
+              itemCount: matches.isEmpty ? 1 : matches.length,
+              itemBuilder: (context, i) {
+                if (matches.isEmpty) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 56,
+                    ),
+                    child: Text(
+                      _loading
+                          ? '正在读会话库'
+                          : query.isNotEmpty
+                          ? '没有匹配的对话'
+                          : '还没有对话记录。发出第一条消息后，可以在这里回看。',
+                      textAlign: TextAlign.center,
+                      style: ondraText(15, color: s.ink60, height: 1.6),
+                    ),
+                  );
+                }
+                final item = matches[i];
+                return OndraPressable(
+                  onTap: () => _openSession(item),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 16,
+                    ),
+                    decoration: BoxDecoration(
+                      border: Border(bottom: BorderSide(color: s.lineSoft)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: ondraText(
+                                  16,
+                                  weight: 500,
+                                  color: s.ink,
+                                  height: 1.4,
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                _when(item.updatedAt.toLocal()),
+                                style: ondraText(13, color: s.ink60),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Glyph(Glyphs.chevronRight, size: 18, color: s.ink45),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
   @override
   void initState() {
@@ -144,6 +277,7 @@ class _HistoryListState extends State<_RoleHistory> {
   @override
   Widget build(BuildContext context) {
     final s = OndraSkin.of(context);
+    if (ondraIsMobile) return _mobileList(s);
     return OndraScroll(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -222,11 +356,28 @@ class _HistoryListState extends State<_RoleHistory> {
   /// 坏了。看历史是历史页的本职，读文件就够，不需要动右栏的活会话。
   Future<void> _openSession(SessionSummary item) async {
     final owner = chatClient;
-    final entries = await readSessionMessages(
-      item.id,
-      sourcePath: item.sourcePath,
-    );
+    if (_opening) return;
+    if (ondraIsMobile) FocusManager.instance.primaryFocus?.unfocus();
+    _opening = true;
+    final List<HistoryEntry> entries;
+    try {
+      entries = await readSessionMessages(
+        item.id,
+        sourcePath: item.sourcePath,
+      );
+    } finally {
+      _opening = false;
+    }
     if (!mounted || !identical(owner, chatClient)) return;
+    if (ondraIsMobile) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              _SessionDetailOverlay(title: item.title, entries: entries),
+        ),
+      );
+      return;
+    }
     await Navigator.of(context).push(
       PageRouteBuilder<void>(
         opaque: false,
@@ -282,6 +433,62 @@ class _SessionDetailOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = OndraSkin.of(context);
+    if (ondraIsMobile) {
+      return Material(
+        color: s.surface,
+        child: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 4, 18, 4),
+                child: Row(
+                  children: [
+                    GlyphButton(
+                      glyph: Glyphs.chevronLeft,
+                      hitSize: 48,
+                      glyphSize: 22,
+                      color: s.ink,
+                      tooltip: t('返回历史对话'),
+                      onTap: () => Navigator.of(context).pop(),
+                    ),
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: ondraText(17, weight: 600, color: s.ink),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: entries.isEmpty
+                    ? Center(
+                        child: Text(
+                          '读不到这份会话的正文',
+                          style: ondraText(15, color: s.ink60),
+                        ),
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+                        itemCount: entries.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 14),
+                        itemBuilder: (context, i) => OndraMessageBubble(
+                          mine: entries[i].role == 'user',
+                          text: entries[i].displayText,
+                          fontSize:
+                              settingsClient.number('general.fontSize') *
+                              16 /
+                              14,
+                        ),
+                      ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return Center(
       child: GestureDetector(
         // 拦住点在卡片上的那一下，别让它穿透到遮罩把详情关掉。

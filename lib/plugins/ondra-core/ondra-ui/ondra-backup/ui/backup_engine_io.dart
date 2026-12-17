@@ -507,7 +507,9 @@ class BackupEngine {
         stdoutEncoding: utf8,
         stderrEncoding: utf8,
       );
-      if (check.exitCode != 0 || '${check.stdout}'.trim() != 'delete\nok') {
+      // Windows 的 sqlite3 用 CRLF。两条检查的输出仍须逐行完全匹配。
+      final resultLines = '${check.stdout}'.trim().replaceAll('\r\n', '\n');
+      if (check.exitCode != 0 || resultLines != 'delete\nok') {
         throw StateError('SQLite 副本完整性检查失败：${check.stderr} ${check.stdout}');
       }
       return await snapshot.readAsBytes();
@@ -757,6 +759,12 @@ class BackupEngine {
     );
   }
 
+  // cordis-plugin-ondra-snapshot 也使用 backups/snapshots。它单独轮转
+  // 数据库和隔离的损坏副本，不能把它们当作界面清单或参与清理。
+  static final _kernelSnapshot = RegExp(
+    r'^ondra-\d{8}T\d{6}Z-\d{2}\.(?:db(?:-journal|-wal|-shm)?|corrupt)$',
+  );
+
   Future<List<BackupSnapshot>> _readAllManifests(_Boundary boundary) async {
     final dir = Directory(
       await boundary.check('backups/snapshots', directory: true),
@@ -764,6 +772,10 @@ class BackupEngine {
     if (!await dir.exists()) return [];
     final out = <BackupSnapshot>[];
     await for (final entity in dir.list(followLinks: false)) {
+      if (entity is File &&
+          _kernelSnapshot.hasMatch(entity.uri.pathSegments.last)) {
+        continue;
+      }
       if (entity is! Directory) {
         throw FileSystemException('快照目录中有异常条目', entity.path);
       }
@@ -855,7 +867,7 @@ class BackupEngine {
       await file.rename(target.path);
       // 原子替换之后收紧权限：新建文件走 umask 是 644，同机其它用户可读。
       // 备份里可能包含对话日志、密钥配置等敏感内容，权限必须收紧。
-      await tightenFilePermissions(target);
+      tightenFilePermissions(target);
       // zip 条目带着快照时的 mtime；恢复后必须还给文件，否则旧会话在
       // 历史列表里被排到「今天」。只对备份/恢复链路传这个参数，普通
       // 配置写入不该被改时间。

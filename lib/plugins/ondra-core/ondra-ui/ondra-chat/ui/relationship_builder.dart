@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../../../app/i18n.dart';
+import '../../../../../app/kernel_status.dart';
 import '../../ondra-settings/ondra-persona/ui/persona_client.dart';
 import './chat_client.dart';
 import './relationship_reading.dart';
@@ -21,6 +22,9 @@ class RelationshipBuilder extends StatelessWidget {
 
   static final _source = _RelationshipSource();
 
+  /// 内核也会在一轮对话结束后异步写入关系，沿用同一份共享读数。
+  static void refresh() => _source.refresh();
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _source,
@@ -35,6 +39,10 @@ class _RelationshipSource extends ChangeNotifier {
   late bool _busy;
   late bool _connected;
   int _request = 0;
+
+  void refresh() {
+    if (hasListeners) _load();
+  }
 
   @override
   void addListener(VoidCallback listener) {
@@ -74,7 +82,7 @@ class _RelationshipSource extends ChangeNotifier {
     final connected = !_connected && chatClient.connected;
     _busy = chatClient.busy;
     _connected = chatClient.connected;
-    if (completed || connected) _load();
+    if (!kernelStatus.available && (completed || connected)) _load();
   }
 
   void _onPersonaChanged() {

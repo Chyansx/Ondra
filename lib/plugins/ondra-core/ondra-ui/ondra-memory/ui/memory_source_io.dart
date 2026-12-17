@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../../../../../app/android_native_io.dart' show tryAndroidReadings;
 import '../../../../../app/sqlite_cli.dart';
 import '../../ondra-chat/ui/chat_client.dart';
 import 'memory_types.dart';
@@ -185,6 +186,10 @@ String get _memoryPath =>
 /// 记忆库」）。此时退回 URI 只读——宁可少一条刚落盘的，也不显示成
 /// 「读不到记忆库」。
 Future<List<Map<String, dynamic>>> _query(String dbPath, String sql) async {
+  if (Platform.isAndroid) {
+    final rows = await tryAndroidReadings(dbPath, sql);
+    if (rows != null) return rows;
+  }
   var result = await Process.run(
     _sqlite,
     ['-readonly', '-json', dbPath, sql],

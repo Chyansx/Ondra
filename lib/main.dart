@@ -4,6 +4,7 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:material_ui/material_ui.dart' hide Text;
 
 import 'design/text_i18n.dart';
+import 'design/form_factor.dart';
 
 import 'app/crash_log.dart';
 import 'app/background_startup.dart';
@@ -11,11 +12,13 @@ import 'app/data_maintenance.dart';
 import 'app/bundled_runtime.dart';
 import 'app/home_dir.dart';
 import 'app/independent_chat.dart';
+import 'app/kernel_status.dart';
 import 'app/model_warmup.dart';
 import 'app/ondra_app.dart';
 import 'app/runtime_seed.dart';
 import 'app/window_geometry.dart';
 import 'plugins/ondra-core/ondra-ui/ondra-settings/ondra-persona/ui/persona_client.dart';
+import 'plugins/ondra-core/ondra-ui/ondra-chat/ui/android_persona_switch.dart';
 import 'plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_client.dart';
 import 'plugins/ondra-core/ondra-ui/ondra-chat/ui/desktop_sessions.dart';
 import 'plugins/ondra-core/ondra-ui/ondra-chat/ui/transport/stdio_transport.dart';
@@ -95,8 +98,12 @@ Future<void> main() async {
   // 再重排，肉眼能看见一次抖。文件只有几百字节，同步读不会拖慢启动。
   settingsClient.load();
 
+  String? boundPersonaId;
   final transport = StdioDshTransport(
     desktopProactive: true,
+    boundPersonaId: ondraIsAndroid ? () => boundPersonaId : null,
+    statusEvents: ondraIsAndroid ? kernelStatus : null,
+    onDisconnected: ondraIsAndroid ? chatClient.onTransportDisconnected : null,
     onReady: (connected, connectionId) {
       unawaited(
         modelWarmup.start(
@@ -127,12 +134,25 @@ Future<void> main() async {
       reloadHistory = false;
       return;
     }
+    // 任何一步失败时，包括冷启动分步容错和手动重连，都不能复用旧角色的会话。
+    boundPersonaId = null;
+    if (ondraIsAndroid && reloadHistory) {
+      await personaClient.reloadAfterMaintenance();
+    }
     final history = transport.preparePersona(
       personaClient.active.id,
       reload: reloadHistory,
     );
-    await chatClient.usePersonaHistory(history);
-    personaClient.bindChat(transport.chatPersonaId);
+    await chatClient.usePersonaHistory(
+      history,
+      personaId: ondraIsMobile ? transport.chatPersonaId : null,
+      reload: reloadHistory,
+    );
+    personaClient.bindChat(
+      transport.chatPersonaId,
+      identifyUnlisted: ondraIsAndroid,
+    );
+    boundPersonaId = personaClient.chatPersona.id;
     reloadHistory = false;
   }
 
@@ -141,12 +161,20 @@ Future<void> main() async {
   // 客户端的停机协调接进 DataMaintenance。alpha.10 Windows 审查第 2 项：
   // 未注册时这些入口全部被「未接入内核停机协调」拦下。
   dataMaintenance
-    ..pause = desktop?.pause ?? chatClient.pauseKernel
+    ..pause = desktop?.pause ?? () async {
+      if (ondraIsAndroid &&
+          (mobileStartupPending.value || personaClient.selecting)) {
+        throw StateError('正在准备或保存角色资料，请稍后重试。');
+      }
+      await chatClient.pauseKernel(graceful: ondraIsAndroid);
+    }
     ..closeTransport = desktop?.closeTransports ?? chatClient.closeTransport
     ..resume = () async {
       final revision = personaClient.configurationRevision;
       final configuration = settingsClient.captureKernelConfiguration();
       await restorePersonaChat();
+      // 读历史期间又改选了角色时，直接交回轮盘处理最新选择。
+      if (ondraIsAndroid && androidPersonaSwitch.superseded) return;
       await chatClient.resumeKernel();
       desktop?.beginScheduling();
       if (chatClient.connected) {
@@ -159,11 +187,11 @@ Future<void> main() async {
       await pluginsClient.load();
     };
 
+  mobileStartupPending.value = ondraIsMobile;
   runApp(const OndraApp());
 
   // 首帧已经交出去了，下面这些才可以慢。`initAndroidRuntimeAssets` 在
-  // 安卓首启要解压内核闭包；`seedRuntimeProfile` 要铺插件树；内核连接
-  // 最长等 8 秒。任何一个都可能是数秒级，绝不能挡在首帧前面。
+  // 安卓首启要解压内核闭包、铺插件树，随后等待内核连接。
   final startup = BackgroundStartup(
     onError: (name, error, stack) => _logCrash('main/init:$name', error, stack),
     steps: [
@@ -172,7 +200,7 @@ Future<void> main() async {
       // 插件清单读的是 `~/.ondra/dsh/profiles/ondra`，所以种子必须先铺。
       // 装在包里的是首次运行的种子：目录已存在就原样不动，用户自己更新过
       // 的插件不会被包里的旧快照盖掉（见 lib/app/runtime_seed.dart）。
-      StartupStep('seedRuntimeProfile', () async => seedRuntimeProfile()),
+      StartupStep('seedRuntimeProfile', () async => prepareRuntimeProfile()),
       StartupStep('pluginsClient.load', pluginsClient.load),
       // 离线也能先展示当前角色的历史：这一步只读磁盘上的 JSONL，不依赖内核。
       // 独立成步而不是塞进 runtime.start，是为了让「历史已还原」与「内核已连接」
@@ -192,10 +220,17 @@ Future<void> main() async {
         }
         final bootConfiguration = settingsClient.captureKernelConfiguration();
         final personaRevision = personaClient.configurationRevision;
-        await chatClient.connect().timeout(
-          const Duration(seconds: 8),
-          onTimeout: () {},
-        );
+        final connecting = chatClient.connect();
+        if (ondraIsMobile) {
+          mobileStartupPending.value = false;
+          // 冷启动由传输层限时。提前结束等待会漏掉后续的配置确认。
+          await connecting;
+        } else {
+          await connecting.timeout(
+            const Duration(seconds: 8),
+            onTimeout: () {},
+          );
+        }
         if (chatClient.connected) {
           settingsClient.markKernelApplied(bootConfiguration);
           personaClient.markKernelApplied(personaRevision);
@@ -205,7 +240,11 @@ Future<void> main() async {
     ],
   );
   // 不 await：主壳已经可以绘制，内核稍后接通或如实显示失败原因。
-  unawaited(startup.startAfterFirstFrame());
+  unawaited(
+    startup.startAfterFirstFrame().whenComplete(() {
+      mobileStartupPending.value = false;
+    }),
+  );
 
   // 自动备份在首帧之后才开始：开机第一秒不该和首帧抢磁盘。
   // 它只在应用活着的时候工作——空谷不常驻后台，见 `BackupScheduler` 的注释。

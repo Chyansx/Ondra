@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart' show ChangeNotifier, ValueNotifier;
+import 'package:flutter/foundation.dart' show ChangeNotifier, ValueListenable, ValueNotifier;
 
 import '../../../../../app/data_maintenance.dart';
 import '../../../../../app/demo_flag.dart';
@@ -131,6 +131,16 @@ class ChatClient extends ChangeNotifier {
   /// 已经结束的对话落在这里。**只记结束了的**：正在生成的那一轮不算事实。
   ChatHistoryStore _history;
 
+  // 手机切回原对话时恢复本次运行的用量和待发内容。已发送的消息只从历史读。
+  String? _historyOwner;
+  final _inactiveChats = <String, ({
+    ChatUsage usage,
+    List<ChatAttachment> attachments,
+    List<SendDraft> queued,
+  })>{};
+  final _wipeRevision = ValueNotifier(0);
+  ValueListenable<int> get wipeRevision => _wipeRevision;
+
   /// 这次读历史时丢掉了几行坏数据。界面可以据此说一句「有 N 行读不出来」。
   int _historyDropped = 0;
   int get historyDropped => _historyDropped;
@@ -175,19 +185,41 @@ class ChatClient extends ChangeNotifier {
 
   /// 在旧连接退出之后，同时切换气泡记录和主动消息去重范围。
   /// 同一实例表示人设未变，改关系、称呼等均沿用当前对话。
-  Future<void> usePersonaHistory(ChatHistoryStore? history) async {
-    if (history == null || identical(history, _history)) {
+  Future<void> usePersonaHistory(
+    ChatHistoryStore? history, {
+    String? personaId,
+    bool reload = false,
+  }) async {
+    if (history == null || (!reload && identical(history, _history))) {
       return restoreHistory();
     }
     if (_busy) throw StateError('当前回复尚未完成。');
     await _historyRestore;
     await lastPersist;
+    final previous = _historyOwner;
+    if (reload || personaId == null) {
+      // 备份恢复、迁移或清空后，不能把旧数据放回新的会话。
+      _inactiveChats.clear();
+    } else if (previous != null && previous != personaId) {
+      _inactiveChats[previous] = (
+        usage: _usage,
+        attachments: List.of(_attachments),
+        queued: List.of(_queued),
+      );
+    }
+    _historyOwner = personaId;
     _history = history;
     _historyRestore = null;
     _historyLoaded = false;
     _historyDropped = 0;
     _deliveries.clear();
     _resetConversation();
+    final saved = _inactiveChats.remove(personaId);
+    if (saved != null) {
+      _usage = saved.usage;
+      _attachments.addAll(saved.attachments);
+      _queued.addAll(saved.queued);
+    }
     await restoreHistory();
   }
 
@@ -260,6 +292,8 @@ class ChatClient extends ChangeNotifier {
   /// 见 [_sendNow] 的说明。
   int _generation = 0;
   int _connectionGeneration = 0;
+  int? _connectingGeneration;
+  bool get connecting => _connectingGeneration == _connectionGeneration;
 
   String? _offlineReason;
   bool _withdrawalSourceUnavailable = false;
@@ -297,7 +331,7 @@ class ChatClient extends ChangeNotifier {
   }
 
   /// 正在生成时用户又发来的话。`queue` 策略下攒在这里，这一轮结束后依次发出。
-  final List<({String text, List<ChatAttachment> attachments})> _queued = [];
+  final _queued = <SendDraft>[];
 
   List<String> get queued =>
       List.unmodifiable(_queued.map((item) => item.text));
@@ -370,6 +404,16 @@ class ChatClient extends ChangeNotifier {
 
   bool get hasConversation => _messages.isNotEmpty;
 
+  /// 空闲时内核也可能退出，此时没有正在等待结果的 send 或 connect。
+  void onTransportDisconnected(DshTransport source, String reason) {
+    if (!identical(_transport, source) || !_connected || source.isConnected) {
+      return;
+    }
+    _connected = false;
+    _offlineReason = reason;
+    notifyListeners();
+  }
+
   /// 换传输层（装配时调用）。接上内核后调用方只需传一个实现进来。
   void useTransport(DshTransport transport) {
     if (identical(_transport, transport)) return;
@@ -415,6 +459,8 @@ class ChatClient extends ChangeNotifier {
   Future<void> connect({bool duringMaintenance = false}) async {
     if (dataMaintenance.locked && !duringMaintenance) return;
     final generation = ++_connectionGeneration;
+    _connectingGeneration = generation;
+    notifyListeners();
     try {
       await _transport.connect();
       if (generation != _connectionGeneration) return;
@@ -434,6 +480,7 @@ class ChatClient extends ChangeNotifier {
       _connected = false;
       _offlineReason = '$e';
     }
+    _connectingGeneration = null;
     notifyListeners();
   }
 
@@ -469,7 +516,7 @@ class ChatClient extends ChangeNotifier {
         // 不冒充内核级插话；界面文案沿用设置里的「插话发送」。
         stop();
       } else {
-        _queued.add((text: trimmed, attachments: attachments));
+        _queued.add(SendDraft(text: trimmed, attachments: attachments));
         notifyListeners();
         return SendOutcome.queued;
       }
@@ -761,14 +808,15 @@ class ChatClient extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 数据维护用的「内核停机协调」：彻底杀掉内核进程（sqlite 独占锁随
-  /// 进程释放），resume 时重连。DataMaintenance 在桌面启动序列里把这两
-  /// 个闭包接上——alpha.10 Windows 审查第 2 项：未注册时恢复/清空/导出
-  /// 全部被「未接入内核停机协调」拦下。
-  Future<void> pauseKernel() async {
+  /// 维护锁已阻止新消息。安卓保留正在生成的回复，空闲时交由紧接着的
+  /// closeTransport 正常关闭内核，让会话落盘。未就绪的握手仍可直接取消。
+  Future<void> pauseKernel({bool graceful = false}) async {
+    if (graceful && _busy) {
+      throw StateError('请等当前回复结束后再操作，未更改数据。');
+    }
     _generation += 1;
     _connectionGeneration += 1;
-    _transport.dispose();
+    if (!graceful) _transport.dispose();
     _transport.stop();
     _connected = false;
     _busy = false;
@@ -776,10 +824,7 @@ class ChatClient extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 数据维护写入前等待当前内核进程真正退出。
-  ///
-  /// `pauseKernel` 只做同步 dispose/stop；StdioDshTransport 的子进程在
-  /// 后台收敛，数据库和会话文件可能仍被占用。这里调用可选的可等待关闭。
+  /// 数据维护写入前等待当前内核进程真正退出，并等待界面历史写完。
   Future<void> closeTransport() async {
     await _transport.close();
     await lastPersist;
@@ -802,6 +847,7 @@ class ChatClient extends ChangeNotifier {
     _proactiveSub = null;
     _transport.dispose();
     _transport.stop();
+    _wipeRevision.dispose();
     super.dispose();
   }
 
@@ -822,6 +868,16 @@ class ChatClient extends ChangeNotifier {
     _deliveries.clear();
     _historyLoaded = true;
     _historyDropped = 0;
+    notifyListeners();
+  }
+
+  /// 磁盘清空已提交。即使后续重连失败，也不能在后台页面留下旧消息和草稿。
+  void discardAfterWipe() {
+    _inactiveChats.clear();
+    _deliveries.clear();
+    _historyDropped = 0;
+    _resetConversation();
+    _wipeRevision.value++;
     notifyListeners();
   }
 
@@ -876,7 +932,7 @@ enum SendOutcome {
   superseded,
 }
 
-/// 失败时要还给输入框的原文与附件。
+/// 排队或发送失败时保留的原文与附件。
 class SendDraft {
   const SendDraft({required this.text, required this.attachments});
 

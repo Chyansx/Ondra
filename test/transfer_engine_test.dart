@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/memory_views.dart';
@@ -9,6 +10,10 @@ import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-memory/ui/memory_source_
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-backup/ui/backup_actions.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-backup/ui/backup_model.dart';
 import 'package:ondra/app/sqlite_cli.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/transport/stdio_transport_io.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ondra-persona/ui/persona_client.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ui/maintenance_io.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ui/profile_config_io.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-transfer/ui/transfer_engine_io.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-transfer/ui/transfer_model.dart';
 
@@ -831,6 +836,107 @@ select kind,trust_score,source_raw_id=json_extract(evidence,'\$[0].rawId') from 
         'settings.general.fontSize': '14',
       },
     );
+  });
+
+  test('全部数据只在记忆库完整时替换，坏包不能动原库和会话', () async {
+    final previous = debugDefaultTargetPlatformOverride;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = previous);
+    final old = File('${engine.dataRoot}/sessions/example.jsonl')
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('旧会话');
+    final source = TransferEngine(home: '${tmp.path}/source');
+    await _seedDb(source.dbPath, withRows: false);
+    File('${source.dataRoot}/sessions/example.jsonl')
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('迁入会话');
+    final maintenance = OndraMaintenance(
+      home: source.dataRoot,
+      dataIsOffline: () => true,
+    );
+    final exported = await maintenance.exportAll(tmp.path);
+    expect(exported.ok, isTrue, reason: exported.message);
+    File(source.dbPath).writeAsStringSync('invalid');
+    final out = await Directory('${tmp.path}/another').create();
+    expect((await maintenance.exportAll(out.path)).ok, isFalse);
+    expect(out.listSync(), isEmpty);
+    final dir = exported.path!;
+    final db = File('$dir/user/ondra.db');
+    final clean = db.readAsBytesSync();
+    final descriptor = File('$dir/ondra-export.json');
+    final description = descriptor.readAsStringSync();
+
+    Future<void> reject() async {
+      final result = await engine.importPath(dir);
+      expect(result.ok, isFalse, reason: result.message);
+      expect((await engine.load()).facts, 3);
+      expect(old.readAsStringSync(), '旧会话');
+    }
+
+    db.writeAsBytesSync(clean.take(128).toList());
+    await reject();
+    db.deleteSync();
+    await reject();
+    await _sql(db.path, 'create table unrelated(id integer);');
+    await reject();
+    db.writeAsBytesSync(clean);
+    descriptor.writeAsStringSync('{}');
+    await reject();
+    descriptor.writeAsStringSync(description);
+    final prefs = File('$dir/prefs.json')..writeAsStringSync('[');
+    await reject();
+    prefs.writeAsStringSync('{"language":"zh"}');
+    final result = await engine.importPath(dir);
+    expect(result.ok, isTrue, reason: result.message);
+    expect((await engine.load()).facts, 0);
+    expect(old.readAsStringSync(), '迁入会话');
+  });
+
+  test('换机导入后聊天头像、设置与会话归属一致，重选仍写入新配置的目录', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final other = TransferEngine(home: '${tmp.path}/recipient');
+    final client = PersonaClient(
+      home: other.dataRoot,
+      configReader: (section, key) =>
+          readPluginConfigField('ondra-$section', key, dshHome: other.dshHome),
+      configWriter: (_, _, _) => true,
+    );
+    addTearDown(client.dispose);
+    final transport = StdioDshTransport(environment: {'HOME': other.home});
+    await client.load();
+    expect(client.active.id, 'oh-jingjing', reason: client.error);
+    transport.preparePersona(client.active.id);
+    client.bindChat(transport.chatPersonaId);
+
+    final pack = Directory('${engine.dataRoot}/personas/hero')
+      ..createSync(recursive: true);
+    File('${pack.path}/SKILL.md').writeAsStringSync('# Hero');
+    File('${pack.path}/meta.json')
+        .writeAsStringSync('{"slug":"hero","name":"Hero"}');
+    final config = File('${engine.dshHome}/profiles/ondra/cordis.patch.yml');
+    config.parent.createSync(recursive: true);
+    config.writeAsStringSync('''
+- insert:
+    - id: ondra-persona-loader
+      name: '@ondra/cordis-plugin-ondra-persona-loader'
+      config:
+        active-persona: hero
+        user-subdir: custom
+''');
+    final exported = await engine.exportBundle(tmp.path);
+    expect(exported.ok, isTrue, reason: exported.message);
+    final result = await other.importPath(exported.path!);
+    expect(result.ok, isTrue, reason: result.message);
+    await client.reloadAfterMaintenance();
+    expect(client.chatPersona.id, 'oh-jingjing');
+    transport.preparePersona(client.active.id, reload: true);
+    client.bindChat(transport.chatPersonaId, identifyUnlisted: true);
+    expect(transport.chatPersonaId, 'hero');
+    expect(client.chatPersona.id, transport.chatPersonaId);
+    expect(client.active.id, 'hero');
+    expect((await client.switchTo('hero')).ok, isTrue);
+    expect(File('${other.dataRoot}/user/custom/hero.skill.zip').existsSync(), isTrue);
+    expect(File('${other.dataRoot}/user/personas/hero.skill.zip').existsSync(), isFalse);
   });
 
   test('人设包、头像、配置和偏好完整往返且保留其他插件', () async {

@@ -8,6 +8,8 @@ import 'package:ondra/app/sqlite_cli.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/ambient_rail.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/relationship_reading.dart';
 
+import 'support/form_factor.dart';
+
 /// 右栏「关系到第几阶」读数的真库测试。
 ///
 /// 断言的是「屏幕上的数字就是库里的那一行」——这一条的整个价值在于它说真话，
@@ -154,7 +156,7 @@ insert into relationship (peer_id, persona_id, trust, stage, known_days, updated
     // 信任按百分比显示：0.32 是 32%，不是「0.32」。
     expect(find.text('信任 32%'), findsOneWidget);
     expect(find.byTooltip('熟悉 50% · 好感 43% · 信任 32% · 亲密 15%'), findsOneWidget);
-  });
+  }, variant: desktopFormFactor);
 
   testWidgets('读不到关系时说「还没记下」，不虚构阶段', (tester) async {
     final original = relationshipLoader;
@@ -175,7 +177,7 @@ insert into relationship (peer_id, persona_id, trust, stage, known_days, updated
 
     expect(find.textContaining('还没记下关系'), findsOneWidget);
     expect(find.textContaining('初识'), findsNothing);
-  });
+  }, variant: desktopFormFactor);
 }
 
 String get _sqliteCli =>

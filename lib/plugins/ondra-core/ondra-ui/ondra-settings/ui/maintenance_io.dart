@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart'
 import '../../../../../app/desktop_picker.dart';
 import '../../../../../app/home_dir.dart';
 import '../../../../../app/platform_capabilities.dart';
+import '../../../../../app/sqlite_cli.dart';
 import 'profile_config.dart';
 
 /// 应用级维护动作：导出全部数据、清空全部数据、清缓存、查系统权限。
@@ -225,6 +226,12 @@ class OndraMaintenance {
         bytes += await dest.length();
       }
 
+      if (ondraCapabilities.androidDocuments) {
+        await verifyExportDatabase(
+          out,
+          mustExist: File('$home/user/ondra.db').existsSync(),
+        );
+      }
       await File('${out.path}/ondra-export.json').writeAsString(
         const JsonEncoder.withIndent('  ').convert({
           'version': 1,
@@ -262,6 +269,41 @@ class OndraMaintenance {
           partial.deleteSync(recursive: true);
         } catch (_) {}
       }
+    }
+  }
+
+  /// 只检查已经复制到暂存目录的数据库，保留其 WAL 一起读取。
+  /// SQLite 会把空文件视为合法空库，所以还需识别空谷的业务表。
+  static Future<void> verifyExportDatabase(
+    Directory staged, {
+    required bool mustExist,
+  }) async {
+    final db = File('${staged.path}/user/ondra.db');
+    if (!db.existsSync()) {
+      if (mustExist || File('${db.path}-wal').existsSync()) {
+        throw const FormatException('整包缺少记忆库，未替换已有数据。');
+      }
+      return;
+    }
+    final cli = ondraSqliteCli;
+    if (cli == null) throw StateError(ondraSqliteMissingHint);
+    final check = await Process.run(
+      cli,
+      [
+        '-batch',
+        '-bail',
+        '-readonly',
+        db.path,
+        'PRAGMA integrity_check(1); '
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' "
+            "AND name IN ('memory_raw','memory_fact','emotion_state','relationship') LIMIT 1;",
+      ],
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    );
+    if (check.exitCode != 0 ||
+        '${check.stdout}'.replaceAll('\r', '').trim() != 'ok\n1') {
+      throw const FormatException('记忆库损坏或不属于空谷，请使用完整备份。');
     }
   }
 

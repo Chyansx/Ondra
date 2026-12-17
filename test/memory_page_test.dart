@@ -11,9 +11,12 @@ import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-memory/ui/memory_archive
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-memory/ui/memory_scope.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ondra-persona/ui/persona_client.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:ondra/app/kernel_status.dart';
 import 'package:ondra/design/theme.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-memory/ui/memory_page.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-memory/ui/memory_types.dart';
+
+import 'support/form_factor.dart';
 
 ChatClient _role(String id) {
   final client = ChatClient(
@@ -29,7 +32,7 @@ ChatClient _role(String id) {
   return client;
 }
 
-/// 星图停留时的自动重读：新增记忆即使页面一直开着，也会在下一轮点亮。
+/// 桌面保留定时重读，安卓只在记忆变化后更新。
 void main() {
   MemorySnapshot first = const MemorySnapshot(
     facts: [
@@ -132,7 +135,7 @@ void main() {
     expect(find.text('旧记忆。'), findsNothing);
     expect(find.text('刚新增的记忆。'), findsWidgets);
     expect(tester.takeException(), isNull);
-  });
+  }, variant: desktopFormFactor);
 
   testWidgets('定时读取后新增高分记忆，保留原来的选中项', (tester) async {
     tester.view.physicalSize = const Size(960, 660);
@@ -163,7 +166,7 @@ void main() {
     expect(find.text('2 个记忆点'), findsOneWidget);
     expect(find.textContaining('旧记忆'), findsWidgets);
     expect(tester.takeException(), isNull);
-  });
+  }, variant: desktopFormFactor);
 
   testWidgets('来源与变更显示每次修改和原话时间，窄窗口也可返回', (tester) async {
     final originalHistory = memoryHistoryLoader;
@@ -291,7 +294,7 @@ void main() {
     await tester.tap(find.text('关闭'));
     await tester.pump();
     expect(find.text('首次记录'), findsNothing);
-  });
+  }, variant: desktopFormFactor);
 
   testWidgets('无活跃记忆也可查看归档，过往情绪只读，逐条恢复要确认并核对原版本', (tester) async {
     final original = memoryArchiveRequest;
@@ -417,4 +420,42 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('记忆归档'), findsNothing);
   });
+
+  testWidgets('安卓星图空闲和情绪变化时不读库，记忆提交后才读一次', (tester) async {
+    kernelStatus.setAvailable(true);
+    addTearDown(() => kernelStatus.setAvailable(false));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ondraTheme(Brightness.light),
+        home: const Material(child: MemoryPage()),
+      ),
+    );
+    await tester.pump();
+    expect(calls, 1);
+    kernelStatus.receive(['emotion', 'relationship']);
+    await tester.pump(const Duration(minutes: 1));
+    expect(calls, 1);
+    kernelStatus.receive(['memory']);
+    kernelStatus.receive(['memory']);
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump();
+    expect(calls, 2);
+    // 和桌面一样，新增分数更高的记忆时不把正在查看的卡片换走。
+    expect(find.text('2 个记忆点'), findsOneWidget);
+    expect(find.textContaining('旧记忆'), findsWidgets);
+    final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+    lifecycle(AppLifecycleState.inactive);
+    lifecycle(AppLifecycleState.hidden);
+    lifecycle(AppLifecycleState.paused);
+    kernelStatus.receive(['memory']);
+    kernelStatus.receive(['memory']);
+    await tester.pump(const Duration(seconds: 30));
+    expect(calls, 2);
+    lifecycle(AppLifecycleState.hidden);
+    lifecycle(AppLifecycleState.inactive);
+    lifecycle(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(calls, 3);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

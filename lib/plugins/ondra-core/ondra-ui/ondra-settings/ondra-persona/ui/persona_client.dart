@@ -38,6 +38,7 @@ class PersonaClient extends ChangeNotifier {
        _writeConfig =
            configWriter ??
            (home != null || store != null ? _noWrite : writeProfileConfigField),
+       _injectedStore = store != null,
        _store =
            store ??
            PersonaStore(
@@ -62,7 +63,8 @@ class PersonaClient extends ChangeNotifier {
   static bool _noWrite(String section, String key, Object? value) => false;
 
   final String indexPath;
-  final PersonaStore _store;
+  final bool _injectedStore;
+  PersonaStore _store;
   final AssetBundle _bundle;
   final PersonaConfigWriter _writeConfig;
   final PersonaConfigReader _readConfig;
@@ -146,7 +148,8 @@ class PersonaClient extends ChangeNotifier {
 
   // 人设设置展示下一次启动的选择，聊天栏始终显示当前气泡的主人。
   OndraPersona? _chatPersona;
-  String get displayName => (_chatPersona ?? active).name;
+  OndraPersona get chatPersona => _chatPersona ?? active;
+  String get displayName => chatPersona.name;
 
   // Keep the selected role and existing slots on refresh. The order of files
   // in a restored catalog must never displace a live conversation.
@@ -175,8 +178,22 @@ class PersonaClient extends ChangeNotifier {
     return previous;
   }
 
-  void bindChat(String? personaId) {
-    final owner = _packs.where((p) => p.id == personaId).firstOrNull;
+  void bindChat(String? personaId, {bool identifyUnlisted = false}) {
+    var owner = _packs.where((p) => p.id == personaId).firstOrNull;
+    // 内核可以有只安装了 ZIP 的角色。核对身份前也不能让它借用别人的头像和草稿。
+    if (owner == null && personaId != null && identifyUnlisted) {
+      owner = OndraPersona(
+        id: personaId,
+        name: personaId,
+        displayName: personaId,
+        version: '-',
+        tagline: '',
+        traits: const [],
+        triggers: const [],
+        assetDir: '',
+        builtIn: false,
+      );
+    }
     if (supportsHotSwitch && owner != null) _activeId = owner.id;
     if (identical(_chatPersona, owner)) return;
     _chatPersona = owner;
@@ -186,6 +203,23 @@ class PersonaClient extends ChangeNotifier {
   Future<void> load() =>
       _loadFuture ??= Future<void>.microtask(_load)
           .whenComplete(() => _loadFuture = null);
+
+  /// 维护会替换 profile 和包目录，不能沿用普通刷新时保留的本地选择。
+  Future<void> reloadAfterMaintenance() async {
+    await _loadFuture;
+    if (!_injectedStore) {
+      final subdir = _configuredUserSubdir(_readConfig);
+      if (subdir != _store.userSubdir) {
+        _store = PersonaStore(home: _store.home, userSubdir: subdir);
+      }
+    }
+    _installed = _packs = const [];
+    _activeId = null;
+    // 聊天标题和头像继续跟随旧会话，直到恢复历史后由 bindChat 切换。
+    _selectionStatus = null;
+    await load();
+    if (_error != null) throw StateError('无法重新读取角色资料：$_error');
+  }
 
   Future<void> _load() async {
     _loading = true;
@@ -221,16 +255,6 @@ class PersonaClient extends ChangeNotifier {
 
   /// 只重读本地投影，不代表运行中的内核已经重载包。
   Future<void> reload() => load();
-
-  /// A restored backup may point at a different role than the old profile.
-  Future<void> loadSaved() async {
-    await _loadFuture;
-    _installed = _packs = const [];
-    _activeId = null;
-    _chatPersona = null;
-    await load();
-    if (_error != null) throw StateError(_error!);
-  }
 
   /// 保存失败时保留原选择。运行中的旧会话和新会话拥有各自的内核绑定。
   Future<PersonaSelectionResult> switchTo(String id) async {

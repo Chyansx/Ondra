@@ -210,6 +210,17 @@ void main() {
     expect(readPref('settings.voice.tts'), 'false');
   });
 
+  test('无系统登录项的平台启动和重置不会误报，也不会覆盖桌面偏好', () async {
+    seed();
+    PlatformActions.probe = const PlatformActionsProbe(canAutoLaunch: false);
+    writePref('settings.general.launchAtLogin', 'true');
+    client.load();
+    expect(await client.applyPending(), isTrue);
+    expect(await client.resetAll(), isTrue);
+    expect(readPref('settings.general.launchAtLogin'), 'true');
+    expect(client.errorFor('general.launchAtLogin'), isNull);
+  });
+
   test('平台 false/异常可见，失败不会标成 applied', () async {
     PlatformActions.probe = PlatformActionsProbe(
       setAutoLaunch: (_) async => false,

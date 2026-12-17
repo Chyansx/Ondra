@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ondra/app/notifier.dart';
 import 'package:ondra/app/prefs.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_client.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_history_stub.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ui/settings_client.dart';
 
 import 'support/isolated_chat.dart';
@@ -276,10 +277,13 @@ void main() {
     expect(client.hasCompletedTurn, isFalse);
   });
 
-  test('构造时传入的传输层也接收用量', () async {
+  test('角色切换保留各自的用量和待发内容，新对话和恢复备份后不沿用旧值', () async {
     final transport = _UsageTransport();
     final client = isolatedChat(transport: transport);
     addTearDown(transport.steps.close);
+    final first = MemoryChatHistoryStore();
+    final second = MemoryChatHistoryStore();
+    await client.usePersonaHistory(first, personaId: 'first');
     transport.steps.add(
       const StepUsage(
         tokens: TokenUsage(inputTokens: 5, outputTokens: 3),
@@ -289,17 +293,52 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(client.usage.totalTokens, 8);
     expect(client.usage.tps, 3);
+
+    final gate = Completer<void>();
+    client.useTransport(_GatedTransport(gate));
+    final sending = client.send('正在回复');
+    await Future<void>.delayed(Duration.zero);
+    await client.send('稍后再发');
+    client.stop();
+    gate.complete();
+    await sending;
+    final attachment = ChatAttachment.fromPath('/tmp/draft.png');
+    client.attach(attachment);
+
+    await client.usePersonaHistory(second, personaId: 'second');
+    expect(client.usage.totalTokens, 0);
+    expect(client.attachments, isEmpty);
+    expect(client.queued, isEmpty);
+    client.attach(ChatAttachment.fromPath('/tmp/second.png'));
+    await client.usePersonaHistory(first, personaId: 'first');
+    expect(client.usage.totalTokens, 8);
+    expect(client.attachments, [attachment]);
+    expect(client.queued, ['稍后再发']);
+
+    await client.newConversation();
+    await client.usePersonaHistory(second, personaId: 'second');
+    expect(client.attachments.single.name, 'second.png');
+    await client.usePersonaHistory(first, personaId: 'first');
+    expect(client.usage.totalTokens, 0);
+    expect(client.attachments, isEmpty);
+    expect(client.queued, isEmpty);
+    await client.usePersonaHistory(first, personaId: 'first', reload: true);
+    await client.usePersonaHistory(second, personaId: 'second');
+    expect(client.attachments, isEmpty);
   });
 
   test('旧连接完成不能覆盖新连接的失败原因', () async {
     final gate = Completer<void>();
     final client = isolatedChat(transport: _ConnectingTransport(gate));
     final old = client.connect();
+    expect(client.connecting, isTrue);
     client.useTransport(const UnavailableTransport());
+    expect(client.connecting, isFalse);
     await client.connect();
     final reason = client.offlineReason;
     gate.complete();
     await old;
+    expect(client.connecting, isFalse);
     expect(client.offlineReason, reason);
     expect(reason, isNotNull);
   });

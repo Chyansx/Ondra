@@ -157,8 +157,12 @@ String _emotionMeta(EmotionReading e) {
 /// 状态面板的取数入口。测试把它换成空实现，页面就能在 `fake_async` 里跑完
 /// ——`initState` 里起子进程会让测试卡在「Timer is still pending」。
 StatusSnapshotLoader statusSnapshotLoader = loadStatus;
+Stream<StatusRevision> Function() statusRevisions = watchStatusRevisions;
 
-typedef StatusSnapshotLoader = Future<StatusSnapshot> Function();
+typedef StatusSnapshotLoader = Future<StatusSnapshot> Function({
+  StatusRevision? revision,
+  StatusSnapshot? previous,
+});
 
 /// 表头接入状态与对话客户端保持一致。
 class StatusLivePill extends StatelessWidget {

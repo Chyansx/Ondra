@@ -1,3 +1,4 @@
+import '../../../../../../app/kernel_status.dart';
 import '../chat_client.dart';
 import '../chat_history.dart';
 
@@ -18,6 +19,9 @@ class StdioDshTransport implements DshTransport, ResumableDshTransport {
     this.modelId = 'group/ntars',
     this.provider = 'magpie',
     String? binary,
+    String? Function()? boundPersonaId,
+    KernelStatus? statusEvents,
+    void Function(DshTransport, String)? onDisconnected,
     void Function(StdioDshTransport, int)? onReady,
     Map<String, String>? environment,
     List<String> binaryArgs = const [],

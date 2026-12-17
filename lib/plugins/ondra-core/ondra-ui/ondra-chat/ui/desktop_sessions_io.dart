@@ -241,7 +241,7 @@ class DesktopChats implements DesktopSessions {
       }
       _roster = null;
       inbox.reset();
-      await personas.loadSaved();
+      await personas.reloadAfterMaintenance();
     }
     final chat = _get(personas.desktopStartId(previousPersona?.call()));
     if (_roster == null) {

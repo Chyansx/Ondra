@@ -47,6 +47,9 @@ void main() {
   });
 
   Future<void> pumpRail(WidgetTester tester) async {
+    // 和真机一样，换传输层后先完成握手，再测试发送和失败恢复。
+    await chatClient.connect();
+    expect(chatClient.connected, isTrue);
     tester.view.physicalSize = const Size(320, 700);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -93,7 +96,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('打开独立聊天？'), findsOneWidget);
     await tester.tap(find.text('取消'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('打开独立聊天？'), findsNothing);
     final composer = tester.widget<TextField>(find.byType(TextField));
     expect(composer.controller!.text, '保留这一句');
@@ -249,6 +252,7 @@ void main() {
     await tester.enterText(find.byType(TextField), '失败的句子');
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await tester.pump();
+    expect(chatClient.busy, isTrue);
     await tester.enterText(find.byType(TextField), '后来补的内容');
     failing.error.complete();
     await tester.pump();

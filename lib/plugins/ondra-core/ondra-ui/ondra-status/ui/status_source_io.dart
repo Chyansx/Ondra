@@ -1,12 +1,17 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../../../../../app/android_native_io.dart' show tryAndroidReadings;
 import '../../../../../app/sqlite_cli.dart';
 import '../../ondra-backup/ui/backup_actions.dart' show backupOverviewLoader;
 import '../../ondra-chat/ui/chat_client.dart' show chatClient;
 import '../../ondra-memory/ui/memory_scope.dart' show memoryViewsSql;
 import 'status_types.dart';
 import '../../../../../app/home_dir.dart';
+import '../../../../../app/kernel_status.dart';
+
+part 'status_watch_io.dart';
 
 /// 本机的 `sqlite3` 命令行。解析交给 `app/sqlite_cli.dart`：
 /// 从前这里写死 `/usr/bin/sqlite3`，Windows 上那个路径不存在，
@@ -28,6 +33,8 @@ String get _sqlite {
 /// 任何一项读失败都只影响它自己：状态面板的职责是把**知道的部分**如实呈现，
 /// 不是「一条读不到就整页报错」。
 Future<StatusSnapshot> loadStatus({
+  StatusRevision? revision,
+  StatusSnapshot? previous,
   DateTime Function()? now,
   String? home,
 }) async {
@@ -42,49 +49,106 @@ Future<StatusSnapshot> loadStatus({
   final desktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
   final emotionDb =
       role?.emotionDatabase ?? (home == null && desktop ? null : db.path);
-  final queryErrors = <String>[];
-  Future<int> count(String sql) async {
-    try {
-      final rows = await _query(db.path, sql);
-      return rows.isEmpty ? 0 : _int(rows.first.values.first);
-    } catch (e) {
-      queryErrors.add('$e');
-      return 0;
-    }
-  }
-
-  final backups = await _backupStats();
-  final boot = await _bootDigest(root);
+  final old = previous?.revision;
+  final reusable = role == null && previous != null && old != null && revision != null;
+  final sameFiles = reusable && old.files == revision.files;
+  final sameDb =
+      reusable && old.database == revision.database && previous.note.isEmpty;
+  final sameMemory = sameDb && old.memory == revision.memory;
+  final sameEmotion = sameDb && old.emotion == revision.emotion;
+  final backups = reusable && old.backups == revision.backups
+      ? (previous.backupCount, previous.backupBytes)
+      : await _backupStats();
+  final boot = sameFiles
+      ? (previous.bootWarnings, previous.bootErrors, previous.bootIssues)
+      : await _bootDigest(root);
   final dshHome = home == null
       ? (Platform.environment['ONDRA_DSH_HOME'] ?? '$root/dsh')
       : '$root/dsh';
-  final sessions = _sessionCount('$dshHome/sessions');
-  final plugins = _pluginCount('$dshHome/profiles/ondra/cordis.patch.yml');
+  final sessions = revision?.sessions ?? _sessionCount('$dshHome/sessions');
+  final plugins = sameFiles
+      ? previous.plugins
+      : _pluginCount('$dshHome/profiles/ondra/cordis.patch.yml');
   final kernelOnline = client.connected;
   final kernelDetail =
       client.offlineReason ?? (kernelOnline ? '对话内核已连接' : '对话内核未连接');
 
+  final memory = sameMemory ? null : await _readMemory(db, clock);
+  final raws = memory?.raws ?? previous!.raws;
+  final rawAt = memory != null
+      ? memory.rawAt
+      : previous!.sources.firstOrNull?.lastAt;
+  final emotion = emotionDb == null
+      ? null
+      : sameEmotion
+      ? previous.emotion
+      : await _readEmotion(emotionDb);
+
+  return StatusSnapshot(
+    revision: revision,
+    facts: memory?.facts ?? previous!.facts,
+    raws: raws,
+    links: memory?.links ?? previous!.links,
+    archived: memory?.archived ?? previous!.archived,
+    rawsLastDay: memory?.rawsLastDay ?? previous!.rawsLastDay,
+    note: memory?.note ?? previous!.note,
+    sessions: sessions,
+    plugins: plugins,
+    dbBytes: _fileSize(db.path) + _fileSize('${db.path}-wal'),
+    backupCount: backups.$1,
+    backupBytes: backups.$2,
+    sources: _sources(
+      root,
+      raws: raws,
+      rawAt: rawAt,
+      now: clock(),
+      cachedLogs: sameFiles ? previous.sources : null,
+    ),
+    metrics: memory?.metrics ?? previous!.metrics,
+    emotion: emotion,
+    kernelOnline: kernelOnline,
+    kernelDetail: kernelDetail,
+    bootIssues: boot.$3,
+    bootWarnings: boot.$1,
+    bootErrors: boot.$2,
+  );
+}
+
+Future<
+  ({
+    int facts,
+    int raws,
+    int links,
+    int archived,
+    int rawsLastDay,
+    DateTime? rawAt,
+    List<MetricReading> metrics,
+    String note,
+  })
+>
+_readMemory(File db, DateTime Function() clock) async {
   if (!db.existsSync()) {
-    return StatusSnapshot(
+    return (
       facts: 0,
       raws: 0,
       links: 0,
       archived: 0,
       rawsLastDay: 0,
-      sessions: sessions,
-      plugins: plugins,
-      dbBytes: 0,
-      backupCount: backups.$1,
-      backupBytes: backups.$2,
-      sources: _sources(root, raws: 0, rawAt: null, now: clock()),
-      metrics: const [],
-      bootIssues: boot.$3,
-      bootWarnings: boot.$1,
-      bootErrors: boot.$2,
-      kernelOnline: kernelOnline,
-      kernelDetail: kernelDetail,
+      rawAt: null,
+      metrics: const <MetricReading>[],
       note: '还没有记忆库。跟空谷说过话之后，这里会开始有读数。',
     );
+  }
+  // 快速切换角色时，上一次读取可能还没结束。错误只属于本次读数。
+  final errors = <String>[];
+  Future<int> count(String sql) async {
+    try {
+      final rows = await _query(db.path, sql);
+      return rows.isEmpty ? 0 : _int(rows.first.values.first);
+    } catch (e) {
+      errors.add('$e');
+      return 0;
+    }
   }
 
   final facts = await count('select count(*) from v_fact_all');
@@ -109,8 +173,6 @@ Future<StatusSnapshot> loadStatus({
   );
   final rawAt = await _lastTime(db.path);
 
-  final emotion = emotionDb == null ? null : await _readEmotion(emotionDb);
-
   // 一条事实可能同时引用几句话，修改前也有来源。同一原话在多个版本中只算一次。
   final coveredRaws = await count(
     scoped ? _coveredRawsSql : 'select count(distinct source_raw_id) from v_fact_all where source_raw_id is not null',
@@ -118,9 +180,9 @@ Future<StatusSnapshot> loadStatus({
   final sinkRatio = raws <= 0 ? 0.0 : (coveredRaws / raws).clamp(0.0, 1.0);
   // 缺 sqlite3 时上面每一条都降级成了 0。0 看上去和「真的没有记忆」一样，
   // 所以这里必须换一句话说清楚——否则用户会以为库是空的。
-  final sqliteMissing = ondraSqliteCli == null;
+  final sqliteMissing = errors.isNotEmpty && ondraSqliteCli == null;
 
-  return StatusSnapshot(
+  return (
     facts: facts,
     raws: raws,
     links: links,
@@ -128,16 +190,11 @@ Future<StatusSnapshot> loadStatus({
     rawsLastDay: rawsLastDay,
     note: sqliteMissing
         ? ondraSqliteMissingHint
-        : queryErrors.isEmpty
+        : errors.isEmpty
         ? ''
         : '数据库读取异常（以下读数可能不是真实数据）：'
-              '${queryErrors.take(3).join('；')}',
-    sessions: sessions,
-    plugins: plugins,
-    dbBytes: _fileSize(db.path) + _fileSize('${db.path}-wal'),
-    backupCount: backups.$1,
-    backupBytes: backups.$2,
-    sources: _sources(root, raws: raws, rawAt: rawAt, now: clock()),
+              '${errors.take(3).join('；')}',
+    rawAt: rawAt,
     metrics: [
       MetricReading(
         label: '记忆',
@@ -171,12 +228,6 @@ Future<StatusSnapshot> loadStatus({
         ratio: sinkRatio,
       ),
     ],
-    emotion: emotion,
-    kernelOnline: kernelOnline,
-    kernelDetail: kernelDetail,
-    bootIssues: boot.$3,
-    bootWarnings: boot.$1,
-    bootErrors: boot.$2,
   );
 }
 
@@ -267,6 +318,7 @@ List<StatusSource> _sources(
   required int raws,
   DateTime? rawAt,
   required DateTime now,
+  List<StatusSource>? cachedLogs,
 }) {
   StatusSource fromLog(String label, String detail, String name) {
     final f = File('$root/logs/$name');
@@ -292,8 +344,12 @@ List<StatusSource> _sources(
       lastAt: rawAt,
       online: rawAt != null && now.difference(rawAt).inHours < 24,
     ),
-    fromLog('插件事件', '插件调用与返回', 'ondra-code.log'),
-    fromLog('系统事件', '宿主与运行状态', 'window.log'),
+    if (cachedLogs != null && cachedLogs.length == 3)
+      ...cachedLogs.skip(1)
+    else ...[
+      fromLog('插件事件', '插件调用与返回', 'ondra-code.log'),
+      fromLog('系统事件', '宿主与运行状态', 'window.log'),
+    ],
   ];
 }
 
@@ -461,6 +517,10 @@ Future<DateTime?> _lastTime(String dbPath) async {
 }
 
 Future<List<Map<String, dynamic>>> _query(String dbPath, String sql) async {
+  if (Platform.isAndroid) {
+    final rows = await tryAndroidReadings(dbPath, sql);
+    if (rows != null) return rows;
+  }
   var r = await Process.run(
     _sqlite,
     ['-readonly', '-json', dbPath, sql],

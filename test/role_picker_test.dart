@@ -17,6 +17,7 @@ import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/role_inbox.dart'
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/role_picker.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ondra-persona/ui/persona_client.dart';
 
+import 'support/form_factor.dart';
 import 'support/role_bundle.dart';
 
 class _DropConnection extends UnavailableTransport {
@@ -211,6 +212,7 @@ void main() {
           expect(find.text('one.txt'), findsNothing);
         }
       },
+      variant: desktopFormFactor,
     );
   }
 }

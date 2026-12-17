@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../../../../../app/android_native_io.dart' show tryAndroidReadings;
 import '../../../../../app/home_dir.dart';
 import '../../../../../app/sqlite_cli.dart';
 import '../../ondra-settings/ondra-persona/ui/persona_client.dart';
@@ -88,12 +89,9 @@ Future<RelationshipReading?> loadRelationship({
 }) async {
   final path = dbPath ?? _defaultDbPath();
   if (!File(path).existsSync()) return null;
-  final cli = ondraSqliteCli;
-  if (cli == null) return null;
 
   try {
     final rows = await _query(
-      cli,
       path,
       // 旧视图没有 persona_id 和 stage_label。用相同查询兼容两个版本，
       // 角色标识只在 Dart 中比较，不拼接到 SQL。
@@ -154,11 +152,13 @@ String _defaultDbPath() {
   return '$expanded/user/ondra.db';
 }
 
-Future<List<Map<String, dynamic>>> _query(
-  String cli,
-  String dbPath,
-  String sql,
-) async {
+Future<List<Map<String, dynamic>>> _query(String dbPath, String sql) async {
+  if (Platform.isAndroid) {
+    final rows = await tryAndroidReadings(dbPath, sql);
+    if (rows != null) return rows;
+  }
+  final cli = ondraSqliteCli;
+  if (cli == null) return const [];
   var r = await Process.run(
     cli,
     ['-readonly', '-json', dbPath, sql],

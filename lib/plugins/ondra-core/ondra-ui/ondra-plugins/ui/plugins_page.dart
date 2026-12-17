@@ -13,6 +13,7 @@ import './plugins_client.dart';
 import './profile_plugins.dart';
 import '../../../../../design/dialog.dart';
 import '../../../../../design/glyph.dart';
+import '../../../../../design/form_factor.dart';
 import '../../../../../design/motion.dart';
 import '../../../../../design/page_frame.dart';
 import '../../../../../design/primitives.dart';
@@ -160,12 +161,14 @@ class _PluginsPageState extends State<PluginsPage> {
             children: [
               if (plugins.entries.isNotEmpty)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(28, 0, 28, 14),
+                  padding: ondraIsMobile
+                      ? const EdgeInsets.fromLTRB(16, 0, 16, 14)
+                      : const EdgeInsets.fromLTRB(28, 0, 28, 14),
                   child: OndraField(
                     controller: _search,
                     hint: '搜索插件',
-                    height: 40,
-                    fontSize: 13,
+                    height: ondraIsMobile ? 48 : 40,
+                    fontSize: ondraIsMobile ? 16 : 13,
                     prefixIcon: Glyph(Glyphs.search, size: 16, color: s.ink40),
                     onChanged: (text) {
                       if (_listScroll.hasClients) _listScroll.jumpTo(0);
@@ -315,11 +318,15 @@ class _GroupHeader extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
-          Text(
-            group.path,
-            style: ondraText(10, color: s.ink25, height: 14 / 10),
+          Expanded(
+            child: Text(
+              group.path,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: ondraText(10, color: s.ink25, height: 14 / 10),
+            ),
           ),
-          const Spacer(),
+          const SizedBox(width: 6),
           Text(
             '$count 项',
             style: ondraText(10, color: s.ink25, height: 14 / 10),
@@ -339,7 +346,7 @@ class _InsetHairline extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(left: 50),
+      padding: EdgeInsets.only(left: ondraIsMobile ? 8 : 50),
       child: OndraHairline(color: color),
     );
   }
@@ -426,6 +433,74 @@ class _PluginRowState extends State<_PluginRow> {
     final e = widget.entry;
     final name = pluginDisplayName(e.id, e.name);
 
+    if (ondraIsMobile) {
+      final state = switch (e.runtime) {
+        PluginRuntimeState.running => '内核已启动',
+        PluginRuntimeState.stopped => '内核未启动',
+        PluginRuntimeState.policyBlocked => '平台策略已关闭',
+        PluginRuntimeState.unknown =>
+          e.profileBacked ? (e.enabled ? '已启用' : '已禁用') : '随包声明',
+      };
+      return OndraPressable(
+        onTap: _showDescription,
+        scale: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      name,
+                      style: ondraText(16, weight: 500, color: s.ink),
+                    ),
+                  ),
+                  if (e.switchable)
+                    Semantics(
+                      label: name,
+                      child: OndraSwitch(
+                        value: e.enabled,
+                        onChanged: widget.onChanged,
+                      ),
+                    ),
+                ],
+              ),
+              if (e.desc.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  e.desc,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: ondraText(14, color: s.ink80, height: 1.5),
+                ),
+              ],
+              const SizedBox(height: 7),
+              Wrap(
+                spacing: 10,
+                runSpacing: 4,
+                children: [
+                  Text(state, style: ondraText(12, color: s.ink60)),
+                  if (e.version != '-')
+                    Text('v${e.version}', style: ondraText(12, color: s.ink60)),
+                  if (e.blockedReason != null)
+                    Text(
+                      e.blockedReason!,
+                      style: ondraText(12, color: s.ink60),
+                    ),
+                ],
+              ),
+              if (widget.onConfigure != null)
+                TextButton(
+                  onPressed: widget.onConfigure,
+                  child: const Text('配置'),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
     return InkWell(
       onTap: _showDescription,
       onHover: (hover) => setState(() => _hover = hover),
