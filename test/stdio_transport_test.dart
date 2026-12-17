@@ -232,6 +232,7 @@ void main() {
     String? owner;
     final transport = fixture.transport(
       scenario: 'persona',
+      activePersona: 'hero',
       boundPersonaId: () => owner,
     );
     await expectLater(transport.connect(), throwsA(stateError('未能确认聊天记录')));
@@ -252,8 +253,9 @@ void main() {
 
   test('手机不开桌面主动消息，关闭进程后仍能续聊和按角色新建', () async {
     Future<StdioDshTransport> open(String persona) async {
-      final transport = fixture.transport();
+      final transport = fixture.transport(activePersona: persona);
       transport.preparePersona(persona);
+      expect(transport.chatPersonaId, persona);
       await transport.connect();
       return transport;
     }
@@ -817,7 +819,7 @@ void main() {
   });
 
   test('安卓维护不会中断回复，完成后先正常停机再写入并续聊', () async {
-    final transport = fixture.transport();
+    final transport = fixture.transport(activePersona: 'hero');
     transport.preparePersona('hero');
     final client = ChatClient(transport: transport, history: MemoryChatHistoryStore());
     addTearDown(client.dispose);
@@ -910,6 +912,7 @@ class _Fixture {
   StdioDshTransport? _transport;
 
   StdioDshTransport transport({
+    String? activePersona,
     String? Function()? boundPersonaId,
     KernelStatus? statusEvents,
     void Function(DshTransport, String)? onDisconnected,
@@ -927,8 +930,19 @@ class _Fixture {
     String? workingDirectory,
   }) {
     final kernelHome = dshHome ?? '${home.path}/.ondra/dsh';
-    // 预建隔离 profile，fixture 不加载真实内核或触发种子复制的权限操作。
-    Directory('$kernelHome/profiles/ondra').createSync(recursive: true);
+    final profile = Directory('$kernelHome/profiles/ondra')
+      ..createSync(recursive: true);
+    // 模拟设置页先保存选择，再停机绑定。否则随包种子会补入默认角色，
+    // 导致连接在握手前就因资料与会话不匹配而被正确拦下。
+    if (activePersona != null) {
+      File('${profile.path}/cordis.patch.yml').writeAsStringSync('''
+- insert:
+    - id: ondra-persona-loader
+      name: '@ondra/cordis-plugin-ondra-persona-loader'
+      config:
+        active-persona: $activePersona
+''');
+    }
     return _transport = StdioDshTransport(
       boundPersonaId: boundPersonaId,
       statusEvents: statusEvents,

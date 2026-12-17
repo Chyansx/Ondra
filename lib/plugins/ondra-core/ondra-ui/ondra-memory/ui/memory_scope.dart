@@ -1,19 +1,15 @@
-import 'package:flutter/foundation.dart' show Listenable;
+import 'package:flutter/foundation.dart' show Listenable, kIsWeb;
 
 import '../../ondra-chat/ui/chat_client.dart';
-import '../../ondra-chat/ui/transport/stdio_transport.dart';
 import '../../ondra-settings/ondra-persona/ui/persona_client.dart';
 
-final memoryScopeChanges = Listenable.merge([foregroundChat, personaClient]);
+final memoryScopeChanges = Listenable.merge([foregroundHistory, personaClient]);
 
 /// During startup and restore the saved preference may name a different role
-/// from the one that owns the session. Wait for its binding on desktop.
+/// from the one that owns the session. Wait for the actual chat binding.
 String? get currentMemoryPersona {
   if (personaClient.pendingPackChange || personaClient.packs.isEmpty) return null;
-  final role = chatClient.desktopScope;
-  if (role != null) return role.id;
-  if (StdioDshTransport.supportsDesktopSessions) return null;
-  return personaClient.active.id;
+  return kIsWeb ? personaClient.chatPersona.id : chatClient.historyPersonaId;
 }
 
 /// 记忆星图和分享选择器用同一可见集，排序、计数和截断都在筛选之后。

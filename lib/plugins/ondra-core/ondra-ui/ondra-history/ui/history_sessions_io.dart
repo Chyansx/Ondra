@@ -19,12 +19,12 @@ String sessionsHome({String? dshHome}) =>
     Platform.environment['ONDRA_DSH_HOME'] ??
     '$ondraUserHome/.ondra/dsh';
 
-// An explicit fixture root can use the legacy generic DSH reader. A bound
-// desktop client always wins, even if a stale details page supplies a path.
+// 只有显式指定的独立会话库可以无角色读取。应用内未绑定、归属不明或
+// 归属表损坏时都不读，旧详情页传入路径也不能绕过当前角色的归属。
 Set<String>? _owned(String? home) {
-  final read = chatClient.desktopScope?.sessions;
+  final read = chatClient.historySessions;
   if (read == null) {
-    if (home != null || Platform.isAndroid || Platform.isIOS) return null;
+    if (home != null && chatClient.historyPersonaId == null) return null;
     return const {};
   }
   try {
@@ -63,7 +63,7 @@ Iterable<File> _sessionFiles(Directory root, Set<String>? owned) sync* {
 }
 
 Future<List<SessionSummary>> readSessions({String? dshHome}) async {
-  final client = chatClient;
+  final binding = foregroundHistory.value;
   final owned = _owned(dshHome);
   final root = _sessionsRoot(dshHome);
   if (root == null || owned?.isEmpty == true) return const [];
@@ -71,7 +71,7 @@ Future<List<SessionSummary>> readSessions({String? dshHome}) async {
   final out = <SessionSummary>[];
   for (final file in _sessionFiles(root, owned)) {
     final summary = await _readOne(file);
-    if (!identical(client, chatClient)) return const [];
+    if (binding != foregroundHistory.value) return const [];
     if (summary == null || _isWarmupSession(summary.id)) continue;
     if (owned == null || summary.id == _folderId(file.parent)) out.add(summary);
   }
@@ -278,7 +278,7 @@ Future<List<HistoryEntry>> readSessionMessages(
   String? sourcePath,
 }) async {
   if (_isWarmupSession(sessionId)) return const [];
-  final client = chatClient;
+  final binding = foregroundHistory.value;
   final owned = _owned(dshHome);
   if (owned != null && !owned.contains(sessionId)) return const [];
   final file = await _findSessionFile(
@@ -287,7 +287,7 @@ Future<List<HistoryEntry>> readSessionMessages(
     sourcePath: sourcePath,
     scoped: owned != null,
   );
-  if (file == null) return const [];
+  if (file == null || binding != foregroundHistory.value) return const [];
 
   final out = <HistoryEntry>[];
   final reader = _MessageReader();
@@ -303,7 +303,7 @@ Future<List<HistoryEntry>> readSessionMessages(
   } catch (_) {
     // 半截文件只返回已读到的部分。
   }
-  return identical(client, chatClient) ? out : const [];
+  return binding == foregroundHistory.value ? out : const [];
 }
 
 /// content 是字符串直接用；是块列表就拼出 text 段。

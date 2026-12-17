@@ -70,11 +70,42 @@ check('浏览器有内存实现（同一接口）', read('lib/plugins/ondra-core
 check('条件导出', /if \(dart\.library\.io\) 'chat_history_io\.dart'/.test(read('lib/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_history_store.dart')), '没有');
 const restore = main.search(/StartupStep\('chatClient\.restoreHistory',\s*restorePersonaChat\)/);
 const start = main.indexOf("StartupStep('runtime.start'");
-check('按当前角色选历史，再交给聊天客户端',
-  /Future<void> restorePersonaChat\(\) async \{[^}]*transport\.preparePersona\(\s*personaClient\.active\.id[^}]*await chatClient\.usePersonaHistory\(history\)/.test(main),
-  '角色与聊天记录未绑定');
+// 手机在同一个客户端上换会话，桌面每个角色各有一个客户端。限定到各自的方法，
+// 不能让重连或数据维护里的另一次调用替冷启动通过检查。
+const binding = main.match(/Future<void> restorePersonaChat\(\) async \{.*?^  \}/ms)?.[0] ?? '';
+const sessions = read('lib/plugins/ondra-core/ondra-ui/ondra-chat/ui/desktop_sessions_io.dart');
+const prepare = sessions.match(/Future<void> prepare\(.*?^  \}\);/ms)?.[0] ?? '';
+const open = sessions.match(/Future<void> _open\(.*?^  \}\r?$/ms)?.[0] ?? '';
+const startup = main.slice(start).split(/^      \}\),/m)[0];
+function inOrder(source, ...steps) {
+  const code = source.replace(/\s+/g, '');
+  let offset = 0;
+  for (const step of steps) {
+    const token = step.replace(/\s+/g, '');
+    const found = code.indexOf(token, offset);
+    if (found < 0) return false;
+    offset = found + token.length;
+  }
+  return true;
+}
+check('手机先确定角色，再一起绑定历史和会话目录',
+  inOrder(binding, 'final history = transport.preparePersona(personaClient.active.id,',
+    'await chatClient.usePersonaHistory(history,',
+    'personaId: ondraIsMobile ? transport.chatPersonaId : null,',
+    'sessions: ondraIsMobile ? transport.ownedSessions : null,',
+    'personaClient.bindChat(transport.chatPersonaId,'),
+  '角色与聊天记录或会话目录未绑定');
+check('桌面启动先还原当前角色历史，再选中并绑定',
+  inOrder(binding, 'if (desktop != null)', 'await desktop.prepare(reload: reloadHistory);', 'return;') &&
+  inOrder(prepare, '_get(personas.desktopStartId(', 'await chat.client.restoreHistory();',
+    '_select(chat);', 'personas.bindChat(chat.id);'),
+  '没有按启动角色还原及绑定聊天记录');
+check('桌面唤醒角色时先还原历史，再连接',
+  inOrder(open, 'await chat.client.restoreHistory();', 'await chat.client.connect();'),
+  '没有恢复历史或顺序不对');
 check('离线还原独立于内核启动，且先于连接', restore >= 0 && start > restore &&
-  main.indexOf('await chatClient.connect()', start) > start, '没有还原、连接或顺序不对');
+  inOrder(startup, 'final connecting = chatClient.connect();', 'await connecting;', 'await connecting.timeout('),
+  '没有还原、连接或顺序不对');
 
 // ── §7 单测在位 ─────────────────────────────────────────────────────────
 check('单测存在', test.includes('JSONL 落盘（W01 前置）'), '没有');

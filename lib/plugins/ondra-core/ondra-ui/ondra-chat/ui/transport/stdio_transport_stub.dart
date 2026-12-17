@@ -44,6 +44,7 @@ class StdioDshTransport implements DshTransport, ResumableDshTransport {
   final String provider;
 
   String? get chatPersonaId => null;
+  Set<String> ownedSessions() => const {};
   ChatHistoryStore? preparePersona(String fallbackId, {bool reload = false}) =>
       null;
 

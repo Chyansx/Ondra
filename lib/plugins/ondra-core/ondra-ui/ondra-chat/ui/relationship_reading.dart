@@ -67,12 +67,10 @@ Future<RelationshipReading?> _loadForRail() async {
     return null;
   }
   final role = chatClient.desktopScope;
-  if (role == null &&
-      (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
-    return null;
-  }
+  final owner = chatClient.historyPersonaId;
+  if (owner == null) return null;
   return loadRelationship(
-    personaId: role?.id ?? personaClient.active.id,
+    personaId: owner,
     dbPath: role?.database,
     allowLegacy: role?.original ?? true,
   );

@@ -136,6 +136,7 @@ const legacyPluginHashes = <String, Set<String>>{
     '6f9147f492365234e4fe765376347890d5b5bef1f18bf7c7e79733fb5b329e5e',
   },
   'node_modules/@ondra/cordis-plugin-ondra-memory-core/lib/repository.js': {
+    '76f3206d40957a52c37e6f6fd37dc50828c53982794f9cdcf7097e1b62121522',
     '158724a77ada881da2934b83c5d5423fe316be85b470dc4994982acf179f34fb',
     '4b96d920f519b1048e59184971d1d1f6561bb428acd83d6ac950bd1657fb33cd',
     'c7baf792d4802a34713f41af7aa2b4e38f46956294d43ec10055941de28ee8d3',
@@ -213,6 +214,7 @@ const legacyPluginHashes = <String, Set<String>>{
     'f495646465f041f9185ab7fbd64e7c3ef2e5cf34b1b84576bbff2c908606f41d',
   },
   'node_modules/@ondra/cordis-plugin-ondra-memory-prospective/lib/service.js': {
+    'fe5a8c85ee9a5d8ebf77426e208b1618c7f45fb3a9b8041d3cffb4e26b13417e',
     'c289c0ce285285c31af226a8b667fd4ea195af7ec0cefbde97e65f44750d3ca0',
     'c716374a599e0637dd328704793f34e743ff9c202bdbebd465d3e3a6e26cc163',
     '2bd8b9e6c92efdad6424919ff968bd9eca1395169408eb0e7d0d0504f11b023b',
@@ -335,6 +337,7 @@ const legacyPluginHashes = <String, Set<String>>{
     'eaf75afcf0483842f8fa4b78341c331e7c2454a95505fe077d0d9f6e864742a8',
   },
   'node_modules/@ondra/cordis-plugin-ondra-persona-core/lib/index.js': {
+    '7ad591b92982fff8d53c539987d795a04766f4b0c06e92457a2e197aa255c679',
     '6e74b360138435c7691ac3721d47263c2b8a6026173554ad5f2ebabdbeaad74c',
     '58f2d26d4a5f6dea1b20d0d859c948a4a487f8f004b3ba6a6c9372a24c6eff47',
   },
@@ -385,6 +388,7 @@ const legacyPluginHashes = <String, Set<String>>{
     '289cbc4687eb73874e26151eddedb3219448a7975ebbdacabbd3c012361dea52',
   },
   'node_modules/@ondra/cordis-plugin-ondra-drive-gap/lib/service.js': {
+    'b153af1c5368cea47eabce56582d20f1919f3307b1ebfbd6d3dc15f1d461fc33',
     '556f6ffd005ed0cc823976d29606fd0be288c545377d9dd9fa2e6f9a267ea534',
   },
   'node_modules/@ondra/cordis-plugin-ondra-drive-gap/lib/store.js': {
@@ -401,6 +405,9 @@ const legacyPluginHashes = <String, Set<String>>{
   'node_modules/@ondra/cordis-plugin-ondra-memory-core/lib/stability.js': {
     '1ce926e450da26ca02e266715d64c9e8cb8bbb719fa87bd58bb3d4845ef329e9',
     '77ede26fbd94be94f1bb09db43a0746b72996bcc8710fd53564e0d3bd3c3f6c4',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-memory-dedupe/lib/log.js': {
+    '1bc2761e5dc711cd27618777c4e064dbbdc1e254742300f40aad5cd390f5c4b9',
   },
   'node_modules/@ondra/cordis-plugin-ondra-memory-dedupe/lib/service.js': {
     '08656ce3a8bdc9daa5ed3ae07978454ff5e451dd506cd9e7434a83e90300ef01',
@@ -450,6 +457,7 @@ const legacyPluginHashes = <String, Set<String>>{
     'ab88b268e1c9bbc34bd92e639e795d1d51928571c6b5b94a8737aa49396ff115',
   },
   'node_modules/@ondra/cordis-plugin-ondra-memory-prospective/lib/store.js': {
+    '6269a511cb0d7bab7fa88274d414b924ac20d03f0f9bc19a49be2a59773c54cf',
     'af6d4d0a526ac728037832b2856c0918c7d5df428a065a7faa73f306ef35d621',
     '9e469b86731d7c271535ad670d1ba375496fe0c37b80b47f862a33dc8e0287a9',
     '541d96f77a8d61b4b3a582c094a74fd56e393912ed31e4165674974bef102fbd',

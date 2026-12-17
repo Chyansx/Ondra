@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_client.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/transport/desktop_session_io.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/transport/stdio_transport_io.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-history/ui/history_sessions.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-history/ui/history_sessions_stub.dart'
     as stub;
@@ -135,6 +136,67 @@ void main() {
         project: 'work', directoryId: current);
     expect(await titles(), ['旧日']);
     expect(await messages(current), isEmpty);
+  });
+
+  test('手机复用一个连接切换角色时，列表、旧详情和迟到的读取都遵守会话归属', () async {
+    final previous = chatClient;
+    final transport = StdioDshTransport(
+      environment: {'HOME': temp.path, 'ONDRA_DSH_HOME': dshHome},
+    );
+    final client = ChatClient(transport: transport);
+    addTearDown(() {
+      foregroundChat.value = previous;
+      client.dispose();
+    });
+    foregroundChat.value = client;
+    DesktopSession role(String id) => DesktopSession.forPersona(
+      home: dshHome,
+      workspace: temp.path,
+      personaId: id,
+      dataRoot: '${temp.path}/.ondra',
+    );
+    Future<void> bind(String id) async {
+      final history = transport.preparePersona(id);
+      await client.usePersonaHistory(
+        history,
+        personaId: transport.chatPersonaId,
+        sessions: transport.ownedSessions,
+      );
+    }
+
+    const first = 'ondra-10-1', second = 'ondra-20-2', fresh = 'ondra-30-3';
+    await bind('role-a');
+    final readFirst = client.historySessions!;
+    final a = role('role-a')..select(first);
+    role('role-b').select(second);
+    Future<File> record(String id, String text) =>
+        writeSession(id, [_event('user/message', _message('user', text))]);
+    final old = await record(first, '甲的约定');
+    await record(second, '乙的约定');
+    await record('ondra-40-4', '无归属');
+    Future<Iterable<String>> titles() async =>
+        (await readSessions(dshHome: dshHome)).map((item) => item.title);
+    expect(await titles(), ['甲的约定']);
+    final lateList = titles();
+    final lateDetail = messages(first);
+    await bind('role-b');
+    expect(await lateList, isEmpty);
+    expect(await lateDetail, isEmpty);
+    expect(readFirst(), {first});
+    expect(await titles(), ['乙的约定']);
+    expect(await messages(second), [('user', '乙的约定')]);
+    expect(
+      await readSessionMessages(first, dshHome: dshHome, sourcePath: old.path),
+      isEmpty,
+    );
+    await bind('role-a');
+    a.select(fresh);
+    await record(fresh, '甲的新对话');
+    expect(await titles(), unorderedEquals(['甲的约定', '甲的新对话']));
+    final owners = File('${a.pointer.parent.parent.path}/owners.json');
+    await owners.writeAsString('{');
+    expect(await titles(), isEmpty);
+    expect(await messages(first), isEmpty);
   });
 
   test('真实 v4：inbox 用户、user/message 投影和助手正文按追加顺序读取', () async {

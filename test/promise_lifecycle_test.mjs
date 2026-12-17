@@ -444,6 +444,8 @@ test('两份约定并存时，用户拒绝其中一份提醒立即生效，重�
   await say(photos)
   const at = Date.parse('2026-12-17T15:00:00+08:00')
   const ref = plans().dueDeadlines(at).find(p=>p.promise.text===photos).deadline
+  const wake = () => h.db.prepare('select * from v_promise_deadlines').all()
+  assert.equal(wake().length,2)
   await say('照片的事不用提醒我了')
   assert.equal(plans().verifyDeadline(ref,'alice',at),undefined)
   h.boot()
@@ -451,6 +453,11 @@ test('两份约定并存时，用户拒绝其中一份提醒立即生效，重�
   h.boot()
   assert.deepEqual(plans().dueDeadlines(at).map(p=>p.promise.text),[book])
   assert.deepEqual(plans().dueForReminder(at).map(p=>p.promise.text),[book])
+  // 桌面只需要唤醒还书的角色，不能从调度视图读到任何一份约定的原文。
+  const deadline = plans().dueDeadlines(at)[0].promise
+  assert.deepEqual(wake().map(row=>({...row})),[
+    {owner_key:'alice', due_at:at, expires_at:Math.max(at + 60000, deadline.graceUntil)},
+  ])
   assert.equal(plans().promiseOf(ref.id).remindedAt,0)
   assert.equal(plans().promiseOf(ref.id).state,'open')
   assert.equal(h.db.prepare('select count(*) as n from relationship_promise').get().n,0)

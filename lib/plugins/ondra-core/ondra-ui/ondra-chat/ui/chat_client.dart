@@ -133,6 +133,11 @@ class ChatClient extends ChangeNotifier {
 
   // 手机切回原对话时恢复本次运行的用量和待发内容。已发送的消息只从历史读。
   String? _historyOwner;
+  Set<String> Function()? _historySessions;
+  String? get historyPersonaId => desktopScope?.id ?? _historyOwner;
+  Set<String> Function()? get historySessions =>
+      desktopScope?.sessions ?? _historySessions;
+
   final _inactiveChats = <String, ({
     ChatUsage usage,
     List<ChatAttachment> attachments,
@@ -188,6 +193,7 @@ class ChatClient extends ChangeNotifier {
   Future<void> usePersonaHistory(
     ChatHistoryStore? history, {
     String? personaId,
+    Set<String> Function()? sessions,
     bool reload = false,
   }) async {
     if (history == null || (!reload && identical(history, _history))) {
@@ -208,6 +214,7 @@ class ChatClient extends ChangeNotifier {
       );
     }
     _historyOwner = personaId;
+    _historySessions = personaId == null ? null : sessions;
     _history = history;
     _historyRestore = null;
     _historyLoaded = false;
@@ -220,6 +227,7 @@ class ChatClient extends ChangeNotifier {
       _attachments.addAll(saved.attachments);
       _queued.addAll(saved.queued);
     }
+    if (identical(this, chatClient)) _foregroundHistory.value = Object();
     await restoreHistory();
   }
 
@@ -878,6 +886,7 @@ class ChatClient extends ChangeNotifier {
     _historyDropped = 0;
     _resetConversation();
     _wipeRevision.value++;
+    if (identical(this, chatClient)) _foregroundHistory.value = Object();
     notifyListeners();
   }
 
@@ -1224,8 +1233,14 @@ class UnavailableTransport implements DshTransport {
 final foregroundChat = _foreground();
 ChatClient get chatClient => foregroundChat.value;
 
+/// 桌面切换客户端，手机在同一客户端上换历史。切回原角色或恢复备份时，
+/// 旧的异步读取也不能继续交给新页面。
+final _foregroundHistory = ValueNotifier<Object>(Object());
+ValueListenable<Object> get foregroundHistory => _foregroundHistory;
+
 ValueNotifier<ChatClient> _foreground() {
   final selection = ValueNotifier(ChatClient(speakReplies: settingsClient.boolean('voice.tts')));
+  selection.addListener(() => _foregroundHistory.value = Object());
   settingsClient.addListener(() {
     selection.value.speakReplies = settingsClient.boolean('voice.tts');
   });

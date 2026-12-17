@@ -272,7 +272,8 @@ class StdioDshTransport
       _connection?.pending.isNotEmpty == true;
   Directory get roleDirectory => _desktop.pointer.parent;
   String get avatarDirectory => _role!.original ? '$_home/.ondra' : _role!.root;
-  Set<String> ownedSessions() => _desktop.ownedSessions();
+  // 保存方法引用时固定这次绑定，手机复用连接后不能跟到下一个角色。
+  Set<String> Function() get ownedSessions => _desktop.ownedSessions;
 
   bool _allowProactive = false;
   void Function()? onUnexpectedClose;

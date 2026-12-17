@@ -146,6 +146,7 @@ Future<void> main() async {
     await chatClient.usePersonaHistory(
       history,
       personaId: ondraIsMobile ? transport.chatPersonaId : null,
+      sessions: ondraIsMobile ? transport.ownedSessions : null,
       reload: reloadHistory,
     );
     personaClient.bindChat(

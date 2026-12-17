@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_client.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_history_stub.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-memory/ui/memory_history.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-memory/ui/memory_archive.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-memory/ui/memory_scope.dart';
@@ -77,6 +78,46 @@ void main() {
   });
 
   tearDown(() => memorySnapshotLoader = originalLoader);
+
+  testWidgets('手机记忆跟随绑定的聊天，固定人设与偏好不同时也不显示其他人的记忆', (tester) async {
+    await tester.runAsync(personaClient.load);
+    kernelStatus.setAvailable(true);
+    addTearDown(() => kernelStatus.setAvailable(false));
+    final previous = chatClient;
+    final client = ChatClient(history: MemoryChatHistoryStore());
+    foregroundChat.value = client;
+    addTearDown(() {
+      foregroundChat.value = previous;
+      client.dispose();
+    });
+    final selected = personaClient.active.id;
+    const pinned = 'fixed-role';
+    expect(selected, isNot(pinned));
+    final lateRead = Completer<MemorySnapshot>();
+    memorySnapshotLoader = () async {
+      calls++;
+      if (currentMemoryPersona == pinned) return lateRead.future;
+      return MemorySnapshot(facts: [second.facts.last], links: const []);
+    };
+    await client.usePersonaHistory(MemoryChatHistoryStore(), personaId: pinned);
+    expect(currentMemoryPersona, pinned);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ondraTheme(Brightness.light),
+        home: const Material(child: MemoryPage()),
+      ),
+    );
+    await tester.pump();
+    expect(calls, 1);
+    await client.usePersonaHistory(MemoryChatHistoryStore(), personaId: selected);
+    expect(currentMemoryPersona, selected);
+    lateRead.complete(first);
+    await tester.pump();
+    await tester.pump();
+    expect(calls, 2);
+    expect(find.text('旧记忆。'), findsNothing);
+    expect(find.text('刚新增的记忆。'), findsWidgets);
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
 
   testWidgets('桌面恢复未绑定时隐藏旧记忆，切换会话关闭来源且不接收迟到的结果', (tester) async {
     await tester.runAsync(personaClient.load);

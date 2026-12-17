@@ -169,10 +169,12 @@ void main() {
         expect(prompt, isNot(contains('【$other】')));
       }
       // 提炼只接收同一角色的引文和前情，不包含聊天用的人设名牌。
+      // 按提炼接口的事实和证据结构识别请求，避免依赖提示词开头的措辞。
+      final system = messages.first['content'].toString();
       if (messages.first['role'] == 'system' &&
-          messages.first['content'].toString().startsWith(
-            '只输出紧凑 JSON，空数组也可以。挑出以后有用的记忆',
-          )) {
+          system.contains('"facts"') &&
+          system.contains('"messageIndex"') &&
+          system.contains('"evidence"')) {
         expect(prompt, contains('[0] USER: ${_note(id, 1)}'));
         expect(prompt, contains(_reply(id, 1)));
         extractions.add(id);

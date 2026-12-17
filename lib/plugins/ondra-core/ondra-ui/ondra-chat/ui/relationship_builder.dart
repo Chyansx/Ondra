@@ -50,7 +50,7 @@ class _RelationshipSource extends ChangeNotifier {
     super.addListener(listener);
     if (!first) return;
     personaClient.addListener(_onPersonaChanged);
-    foregroundChat.addListener(_bind);
+    foregroundHistory.addListener(_bind);
     _bind();
   }
 
@@ -59,7 +59,7 @@ class _RelationshipSource extends ChangeNotifier {
     super.removeListener(listener);
     if (hasListeners) return;
     personaClient.removeListener(_onPersonaChanged);
-    foregroundChat.removeListener(_bind);
+    foregroundHistory.removeListener(_bind);
     _client?.removeListener(_onChatChanged);
     _client = null;
     _request++;

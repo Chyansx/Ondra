@@ -79,9 +79,8 @@ class DesktopRoster {
     final stamp = now.millisecondsSinceEpoch;
     final horizon = stamp + const Duration(minutes: 2).inMilliseconds;
     final query =
-        """select owner_key from memory_promise
-      where state='open' and reminded_at=0 and due_at>0 and due_at<=$horizon
-      and max(grace_until,due_at+60000)>$stamp
+        """select owner_key from v_promise_deadlines
+      where due_at<=$horizon and expires_at>$stamp
       group by owner_key order by min(due_at)""";
     try {
       final result = await Process.run(cli, [

@@ -22,13 +22,14 @@ class DailyLifePane extends StatelessWidget {
   final String? setupPersona;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<ChatClient>(
-    valueListenable: foregroundChat,
-    builder: (context, client, _) {
-      final owner = client.desktopScope?.id;
+  Widget build(BuildContext context) => ValueListenableBuilder<Object>(
+    valueListenable: foregroundHistory,
+    builder: (context, binding, _) {
+      final client = chatClient;
+      final owner = client.historyPersonaId;
       final setup = owner == null || setupPersona == owner ? setupPersona : null;
       return _RoleLife(
-        key: ValueKey((client, setup)),
+        key: ValueKey((binding, setup)),
         client: client,
         desktopSettings: desktopSettings,
         setupPersona: setup,
@@ -683,13 +684,14 @@ Future<void> _showLifeDiary(
   ChatClient client, {
   LifeRecord? week,
 }) async {
+  final binding = foregroundHistory.value;
   final load = week == null ? client.dailyLife({'action': 'week'}) : null;
   await OndraDialog.show<void>(
     context,
-    ValueListenableBuilder<ChatClient>(
-      valueListenable: foregroundChat,
+    ValueListenableBuilder<Object>(
+      valueListenable: foregroundHistory,
       builder: (context, current, _) {
-        if (!identical(current, client)) {
+        if (current != binding || !identical(client, chatClient)) {
           return const OndraDialog(
             title: '日记',
             body: '角色已经切换，请重新打开日记。',
@@ -724,11 +726,11 @@ class DailyLifeSwitch extends StatelessWidget {
   final ValueChanged<String> onSetup;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<ChatClient>(
-    valueListenable: foregroundChat,
-    builder: (context, client, _) => _RoleLifeSwitch(
-      key: ObjectKey(client),
-      client: client,
+  Widget build(BuildContext context) => ValueListenableBuilder<Object>(
+    valueListenable: foregroundHistory,
+    builder: (context, binding, _) => _RoleLifeSwitch(
+      key: ObjectKey(binding),
+      client: chatClient,
       onSetup: onSetup,
     ),
   );
