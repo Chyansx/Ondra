@@ -156,6 +156,17 @@ const List<OndraSettingSpec> ondraSettingSpecs = [
     defaultValue: true,
   ),
   OndraSettingSpec(
+    key: 'memory.assistedRecall',
+    label: '自主回忆',
+    description: '需开启「引用记忆」。每轮最多补查一次，只用还记得的内容，可能额外收费。',
+    kind: OndraSettingKind.choice,
+    defaultValue: 'off',
+    options: [
+      OndraSettingOption('off', '不补查'),
+      OndraSettingOption('search', '仅记忆'),
+    ],
+  ),
+  OndraSettingSpec(
     key: 'dialog.inferPreference',
     label: '从记忆里推断偏好',
     description: '把反复出现的做法沉成偏好，不必每次重说',

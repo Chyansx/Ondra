@@ -13,8 +13,10 @@ function configure(plugin, values) {
     const name = "      name: '@ondra/cordis-plugin-ondra-" + plugin + "'\n";
     yaml = yaml.replace(name, name + '      config:\n' + values.map(v => '        ' + v + '\n').join(''));
 }
-configure('proactive-gate', ['idleMinutes: 0']);
-configure('proactive-quota', ['giveUpRate: 0']);
+const deadline = mode.startsWith('deadline');
+configure('proactive-gate', deadline ? ['idleMinutes: 25','dailyQuota: 0',
+    ...(mode === 'deadline-quiet' ? ["quietStart: '13:00'","quietEnd: '13:06'"] : [])] : ['idleMinutes: 0']);
+configure('proactive-quota', [deadline ? 'giveUpRate: 1' : 'giveUpRate: 0']);
 if (mode === 'daily-extension-off') {
     const line = "      name: '@ondra/cordis-plugin-ondra-daily-life'\n";
     yaml = yaml.replace(line, line + '      disabled: true\n');
@@ -25,6 +27,12 @@ fs.writeFileSync(path.join(profile, 'desktop-model.patch.yml'), '[]\n');
 const user = path.join(home, '.ondra/user');
 fs.mkdirSync(user, { recursive: true });
 const now = Date.parse(mode === 'quiet' ? '2026-12-07T18:00:00Z' : '2026-12-08T05:00:00Z');
+if (deadline) {
+    fs.writeFileSync(path.join(user,'proactive-state.json'),JSON.stringify({
+        version:1, dayKey:'2026-12-08', dayCount:3, daySent:3, lastUserAt:now-3600000,
+        mutedUntil:mode === 'deadline-muted' ? now + 6 * 60000 : 0,
+    }));
+}
 if (mode === 'cooling') {
     fs.writeFileSync(path.join(user, 'proactive-reason.json'), JSON.stringify({
         version: 1, entries: ['local-ticket', 'local-hardware'].map(id =>
@@ -33,9 +41,10 @@ if (mode === 'cooling') {
 }
 const db = new DatabaseSync(path.join(user, 'ondra.db'));
 db.exec("CREATE TABLE relationship (peer_id TEXT PRIMARY KEY NOT NULL, trust REAL NOT NULL DEFAULT 0.05, stage INTEGER NOT NULL DEFAULT 1, known_days INTEGER NOT NULL DEFAULT 0, stage_since INTEGER NOT NULL DEFAULT 0, first_seen_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0) STRICT");
-db.prepare('INSERT INTO relationship VALUES(?, ?, ?, 12, ?, ?, ?)').run('owner', 0.3, mode === 'stranger' ? 1 : 2, now-8*86400000, now-12*86400000, now-86400000);
+db.prepare('INSERT INTO relationship VALUES(?, ?, ?, 12, ?, ?, ?)').run('owner', 0.3, mode === 'stranger' || deadline ? 1 : 2, now-8*86400000, now-12*86400000, now-86400000);
 db.close();
-const notes = ['empty', 'daily-life', 'daily-flow', 'daily-share', 'daily-extension-off', 'paused-reminder'].includes(mode) ? [] : [
+const notes = ['empty', 'daily-life', 'daily-flow', 'daily-share', 'daily-extension-off',
+    'paused-reminder', 'self-reminder', 'settled-while-drafting'].includes(mode) ? [] : [
     { id: 'local-hardware', kind: 'read', label: '旧硬件', at: now-3600000, text: '翻过旧硬件的资料。' },
     { id: 'local-ticket', kind: 'read', label: '旧书', at: now-60000, text: '收旧书时掉出一张蓝色车票，背面画了一只没画完的鸭子。' },
     { id: 'local-tomorrow', kind: 'read', label: '还书', at: now+86400000, text: '明天准备还书。' }];

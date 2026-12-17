@@ -41,6 +41,14 @@ void main() {
     'daily-share',
     'daily-extension-off',
     'paused-reminder',
+    'self-reminder',
+    'settled-while-drafting',
+    'deadline',
+    'deadline-plan',
+    'deadline-quiet',
+    'deadline-muted',
+    'deadline-cancel',
+    'deadline-decline',
   ]) {
     test(
       'desktop proactive / $mode',
@@ -73,9 +81,14 @@ void main() {
                 .where((m) => m['role'] == 'user')
                 .map((m) => m['content'].toString())
                 .join('\n');
-            final isHuman = last.contains('后来呢') || last.contains('我到家了') || last.contains('书还了吗');
+            final isHuman = last.contains('后来呢') || last.contains('我到家了') ||
+                last.contains('书还了吗') || last.contains('面试材料不用提醒我了') ||
+                (mode.startsWith('deadline') && requests.length == 1);
             if (!drafting.isCompleted && !isHuman) drafting.complete();
-            if (!isHuman && mode == 'interrupt') await release.future;
+            if (!isHuman && (mode == 'interrupt' || mode == 'settled-while-drafting' ||
+                mode == 'deadline-cancel')) {
+              await release.future;
+            }
             if (mode == 'failure') {
               request.response.statusCode = 503;
               request.response.write(
@@ -84,7 +97,9 @@ void main() {
               await request.response.close();
               return;
             }
-            final response = mode == 'daily-share'
+            final response = mode.startsWith('deadline')
+                ? (isHuman ? '好，等你发。' : '对了，面试材料现在方便发吗？')
+                : mode == 'daily-share'
                 ? jsonEncode({
                     'action': 'send',
                     'id': RegExp('"id":"([^"]+)"').firstMatch(last)![1],
@@ -100,6 +115,8 @@ void main() {
                   })
                 : last.contains('书还了吗')
                 ? '还没，本来想今天去的。'
+                : last.contains('替你选照片')
+                ? '把候选的几张发我吧。'
                 : last.contains('记得带面试材料')
                 ? '面试材料记得带。'
                 : isHuman
@@ -193,7 +210,98 @@ void main() {
           final failedWrite = Directory('${ledger.path}.tmp');
           if (mode == 'delivery-retry') await failedWrite.create();
           await open();
-          if (mode == 'daily-extension-off') {
+          if (mode.startsWith('deadline')) {
+            final advance = File('${home.path}/.ondra/fixture-minutes');
+            final quota = File('${home.path}/.ondra/user/proactive-quota.json');
+            Future<Map<String, dynamic>> snapshot({bool cancel = false}) async {
+              final result = await Process.run(exe, [
+                '--input-type=module', '-e',
+                "import {DatabaseSync} from 'node:sqlite'; const db=new DatabaseSync(process.argv[1]); "
+                "if(process.argv[2]==='cancel') db.exec(\"UPDATE memory_promise SET state='cancelled'\"); "
+                "const row=db.prepare('SELECT due_at, reminded_at, state FROM memory_promise').get(); "
+                "const used=db.prepare('SELECT sum(proactive_used) AS n FROM relationship_daily').get().n; "
+                "console.log(JSON.stringify({...row, used:used??0}));",
+                '${home.path}/.ondra/user/ondra.db', cancel ? 'cancel' : 'read',
+              ]);
+              expect(result.exitCode, 0, reason: result.stderr.toString());
+              return jsonDecode(result.stdout as String) as Map<String, dynamic>;
+            }
+            final promise = mode == 'deadline-plan'
+                ? '我答应我妈今天13:01去买菜'
+                : '我答应你今天13:01把面试材料发给你';
+            expect(await client!.send(promise), SendOutcome.sent);
+            await Future<void>.delayed(const Duration(seconds: 3));
+            expect(requests, hasLength(1));
+            final before = await snapshot();
+            if (mode == 'deadline-plan') {
+              expect(before['state'], isNull);
+              await advance.writeAsString('2');
+              await Future<void>.delayed(const Duration(seconds: 3));
+              final after = await snapshot();
+              expect(after['state'], isNull);
+              expect(after['used'], before['used']);
+              expect(requests, hasLength(1));
+              expect((await history.load()).records, hasLength(2));
+              evidence = true;
+              return;
+            }
+            final due = DateTime.parse('2026-12-08T05:01:00Z').millisecondsSinceEpoch;
+            expect(before['due_at'], due);
+            expect(before['reminded_at'], 0);
+            final budgetBefore = quota.existsSync() ? quota.readAsStringSync() : null;
+            final gateBefore = jsonDecode(ledger.readAsStringSync());
+            if (mode == 'deadline-decline') {
+              expect(await client!.send('面试材料不用提醒我了'), SendOutcome.sent);
+              await advance.writeAsString('2');
+              await Future<void>.delayed(const Duration(seconds: 4));
+              expect(requests, hasLength(2));
+              expect((await snapshot())['reminded_at'], 0);
+              expect((await snapshot())['state'], 'open');
+              expect((await history.load()).records.where((r) => r.deliveryId != null), isEmpty);
+              evidence = true;
+              return;
+            }
+            await advance.writeAsString('1');
+            if (mode == 'deadline-muted' || mode == 'deadline-quiet') {
+              await Future<void>.delayed(const Duration(seconds: 3));
+              expect(requests, hasLength(1));
+              expect((await snapshot())['reminded_at'], 0);
+              await advance.writeAsString('7');
+            }
+            await drafting.future.timeout(const Duration(seconds: 15));
+            expect(jsonEncode(requests.last), contains('2026-12-08 13:01'));
+            expect(systemText(requests.last), contains('提醒时说清惦记的具体事项'));
+            if (mode == 'deadline-cancel') {
+              await snapshot(cancel: true);
+              release.complete();
+              await Future<void>.delayed(const Duration(seconds: 3));
+              expect(client!.messages, hasLength(2));
+              expect((await snapshot())['reminded_at'], 0);
+              expect((await history.load()).records, hasLength(2));
+            } else {
+              await until(() => client!.messages.length == 3);
+              expect(client!.messages.last.text, '对了，面试材料现在方便发吗？');
+              final after = await snapshot();
+              expect(after['state'], 'open');
+              expect(after['reminded_at'], greaterThanOrEqualTo(due));
+              expect(after['used'], before['used']);
+              final gateAfter = jsonDecode(ledger.readAsStringSync());
+              expect(gateAfter['dayCount'], 3);
+              expect(gateAfter['lastUserAt'], gateBefore['lastUserAt']);
+              expect(gateAfter['daySent'], 4);
+              expect((gateAfter['outbox'] as List).single['key'], endsWith('|due:$due'));
+              expect(quota.existsSync() ? quota.readAsStringSync() : null, budgetBefore);
+              if (mode == 'deadline') {
+                await transport!.close();
+                client!.dispose();
+                await open();
+                await Future<void>.delayed(const Duration(seconds: 4));
+                expect(client!.messages, hasLength(3));
+                expect((await history.load()).records.where((r) => r.deliveryId != null), hasLength(1));
+              }
+            }
+            expect(requests, hasLength(2));
+          } else if (mode == 'daily-extension-off') {
             await expectLater(
               client!.dailyLife({'action': 'view'}),
               throwsA(isA<StateError>().having((error) => error.message, 'message', contains('每日生活'))),
@@ -259,14 +367,16 @@ void main() {
             expect(jsonEncode(requests.last), contains('postponed'));
             expect(client!.messages.last.text, '还没，本来想今天去的。');
             expect(requests, hasLength(2));
-          } else if (mode == 'daily-life' || mode == 'paused-reminder') {
+          } else if (['daily-life', 'paused-reminder', 'self-reminder', 'settled-while-drafting'].contains(mode)) {
             final config = await client!.dailyLife({'action': 'view'});
             expect(config['mode'], 'legacy');
             final paused = await client!.dailyLife({
               'action': 'enable', 'revision': config['revision'], 'enabled': false,
             });
             expect(paused['mode'], 'paused');
-            if (mode == 'paused-reminder') {
+            if (mode != 'daily-life') {
+              final self = mode == 'self-reminder';
+              final promise = self ? '我答应今晚替你选照片' : '记得带面试材料';
               final seeded = await Process.run(exe, [
                 '--input-type=module',
                 '-e',
@@ -274,17 +384,37 @@ void main() {
                 "const at=Date.parse('2026-12-08T05:00:00Z'); "
                 // A reminder is visible only while its matching fact is available to this role.
                 "db.prepare('insert into memory_fact (id,owner_key,kind,category,channel,subject,text,created_at,last_seen_at) "
-                "values (?, ?, ?, ?, ?, ?, ?, ?, ?)').run('fact','oh-jingjing','fact','promise','fact','user','记得带面试材料',at-120000,at-120000); "
-                "db.prepare('insert into memory_promise (id,owner_key,fact_id,text,due_at,remind_at,grace_until,state,created_at,settled_at,reminded_at,time_word) "
-                "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run('test-promise','oh-jingjing','fact','记得带面试材料',at+60000,at-60000,at+120000,'open',at-120000,0,0,'今天');",
+                "values (?, ?, ?, ?, ?, ?, ?, ?, ?)').run('fact','oh-jingjing','fact','promise','fact',process.argv[2],process.argv[3],at-120000,at-120000); "
+                "db.prepare('insert into memory_promise (id,owner_key,fact_id,party,text,due_at,remind_at,grace_until,state,created_at,settled_at,reminded_at,time_word) "
+                "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run('test-promise','oh-jingjing','fact',process.argv[2],process.argv[3],at+60000,at-60000,at+120000,'open',at-120000,0,0,'今天');",
                 '${home.path}/.ondra/user/ondra.db',
+                self ? 'self' : 'user',
+                promise,
               ]);
               expect(seeded.exitCode, 0, reason: seeded.stderr.toString());
+              if (mode == 'settled-while-drafting') {
+                await drafting.future.timeout(const Duration(seconds: 15));
+                final closed = await Process.run(exe, [
+                  '--input-type=module', '-e',
+                  "import {DatabaseSync} from 'node:sqlite'; const db=new DatabaseSync(process.argv[1]); "
+                  "db.prepare(\"UPDATE memory_promise SET state='kept' WHERE id='test-promise'\").run();",
+                  '${home.path}/.ondra/user/ondra.db',
+                ]);
+                expect(closed.exitCode, 0, reason: closed.stderr.toString());
+                release.complete();
+                await Future<void>.delayed(const Duration(seconds: 3));
+                expect(requests, hasLength(1));
+                expect(client!.messages, isEmpty);
+                expect((await history.load()).records, isEmpty);
+                evidence = true;
+                return;
+              }
               await until(() => client!.messages.isNotEmpty);
-              expect(client!.messages.single.text, '面试材料记得带。');
+              expect(client!.messages.single.text, self ? '把候选的几张发我吧。' : '面试材料记得带。');
               expect(requests, hasLength(1));
               final reminder = systemText(requests.single);
-              expect(reminder, contains('提醒时说清惦记的具体事项'));
+              expect(reminder, contains(self ? '这是你自己答应的事' : '提醒时说清惦记的具体事项'));
+              expect(jsonEncode(requests.single), contains(self ? '你答应用户的事' : '用户答应的事'));
               expect(reminder, isNot(contains(shareCue)));
               expect(reminder, isNot(contains(chatCue)));
               final current = await client!.dailyLife({'action': 'view'});

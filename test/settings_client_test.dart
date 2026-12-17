@@ -51,6 +51,46 @@ void main() {
     tmp.deleteSync(recursive: true);
   });
 
+  test('自主回忆单独授权，保存、重载和收回都不改自动引用与旧窗口', () async {
+    patch.writeAsStringSync(
+      '- insert:\n'
+      '    - id: ondra-memory-recall\n'
+      '      name: recall\n'
+      '      config:\n'
+      '        enable: true\n'
+      '        history-window: false\n',
+    );
+    const key = 'memory.assistedRecall';
+    client.load();
+    expect(client.choice(key), 'off');
+    for (final mode in ['search', 'off']) {
+      expect(await client.set(key, mode), isTrue);
+      expect(readProfileConfigField('memory-recall', 'assisted-recall'), mode);
+      expect(readProfileConfigField('memory-recall', 'enable'), 'true');
+      expect(readProfileConfigField('memory-recall', 'history-window'), 'false');
+      await client.reloadFromDisk();
+      expect(client.choice(key), mode);
+    }
+    expect(await client.set(key, 'verify'), isFalse);
+    expect(readProfileConfigField('memory-recall', 'assisted-recall'), 'off');
+  });
+
+  test('旧含原话偏好只保留查记忆的权限，重载和手动关闭均保持一致', () async {
+    seed();
+    const key = 'memory.assistedRecall';
+    writePref('settings.$key', 'verify');
+    client.load();
+    expect(client.choice(key), 'search');
+    expect(client.errorFor(key), isNull);
+    expect(readProfileConfigField('memory-recall', 'assisted-recall'), 'search');
+    await client.reloadFromDisk();
+    expect(client.choice(key), 'search');
+    expect(await client.set(key, 'off'), isTrue);
+    await client.reloadFromDisk();
+    expect(client.choice(key), 'off');
+    expect(readProfileConfigField('memory-recall', 'assisted-recall'), 'off');
+  });
+
   test('恢复替换偏好文件后重读，不将内存旧值写回', () async {
     seed();
     client.load();

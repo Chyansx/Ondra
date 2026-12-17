@@ -83,7 +83,8 @@ void main() {
     // 先确认当前是中文。侧栏与页面标题都会写这四个字，所以是多个。
     expect(find.text('状态面板'), findsWidgets);
 
-    await OndraI18n.instance.load('en');
+    // 语言包超过 50 KiB 后由 Flutter 异步解码，不能等在组件测试的模拟时钟里。
+    await tester.runAsync(() => OndraI18n.instance.load('en'));
     await tester.pump(const Duration(milliseconds: 400));
 
     // 侧栏：分组标题与模块名都翻了。
@@ -131,6 +132,10 @@ void main() {
     expect(inSettings('我的界面昵称'), findsOneWidget);
     expect(inSettings('相处进展'), findsNothing);
     expect(inSettings('日常互动'), findsNothing);
+    expect(inSettings('自主回忆'), findsOneWidget);
+    expect(inSettings('仅记忆'), findsOneWidget);
+    expect(inSettings('不补查'), findsOneWidget);
+    expect(inSettings('含原话'), findsNothing);
     await tester.tap(inSettings('我的界面昵称'));
     await tester.pumpAndSettle();
     expect(find.text('保存'), findsOneWidget);

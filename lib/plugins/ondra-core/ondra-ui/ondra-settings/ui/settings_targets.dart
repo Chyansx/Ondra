@@ -81,6 +81,9 @@ final Map<String, List<OndraSettingTarget>> ondraSettingTargets = {
   'dialog.citeMemory': [
     const OndraSettingTarget(section: 'memory-recall', key: 'enable'),
   ],
+  'memory.assistedRecall': [
+    const OndraSettingTarget(section: 'memory-recall', key: 'assisted-recall'),
+  ],
   // 「从记忆里推断偏好」比「记住」更窄：只关掉偏好的沉淀，事实照记。
   // 内核没有单独的偏好段，最接近的是梦境归纳（`memory-dream`）——
   // 它负责在夜巡时把零散对话收成卡片。关掉它，事实仍由 extract 落地，

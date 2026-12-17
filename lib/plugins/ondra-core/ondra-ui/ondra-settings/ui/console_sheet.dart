@@ -363,7 +363,7 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
   ///
   /// 每行都带一句「这一项在内核里有没有落点」的说明（见 [settings_targets.dart]）。
   /// 没有落点的项不假装生效——那一句小字就是它的诚实标签。
-  Widget _specRow(String key, {bool showDivider = true}) {
+  Widget _specRow(String key, {bool showDivider = true, int descMaxLines = 2}) {
     final spec = ondraSettingSpec(key);
     final desc = _wiringNote(key, spec.description);
     // 这里**传中文原文**，翻译统一在 `_Row` / `_Section` 那两处做。
@@ -399,6 +399,7 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
         return _Row(
           title: spec.label,
           desc: desc,
+          descMaxLines: descMaxLines,
           action: _PillSegmented(
             value: resolved < 0 ? 0 : resolved,
             items: [
@@ -730,6 +731,7 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
           children: [
             _specRow('dialog.remember'),
             _specRow('dialog.citeMemory'),
+            _specRow('memory.assistedRecall', descMaxLines: 4),
             _specRow('dialog.inferPreference'),
             _specRow('memory.retention'),
             _specRow('memory.autoSummarize', showDivider: false),

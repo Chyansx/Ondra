@@ -458,6 +458,8 @@ class SettingsClient extends ChangeNotifier {
           : null;
     }
     if (spec.defaultValue is int) return int.tryParse(raw);
+    // 旧版「含原话」只保留查记忆的权限，界面和内核读取旧偏好时保持一致。
+    if (spec.key == 'memory.assistedRecall' && raw == 'verify') return 'search';
     return raw;
   }
 }
