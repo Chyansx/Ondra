@@ -13,7 +13,8 @@ process.env.HOME = home;
 process.env.USERPROFILE = home;
 process.env.DSH_HOME = path.join(home, '.dsh');
 process.env.ONDRA_HOME = path.join(home, '.ondra');
-const sdk = process.env.ONDRA_TEST_DSH_ROOT || path.join(repo, 'runtime', `${process.platform === 'darwin' ? 'macos' : process.platform}-${process.arch}`, 'dsh');
+const platform = { darwin: 'macos', win32: 'windows' }[process.platform] ?? process.platform;
+const sdk = process.env.ONDRA_TEST_DSH_ROOT || path.join(repo, 'runtime', `${platform}-${process.arch}`, 'dsh');
 const require = createRequire(path.join(sdk, 'package.json'));
 const { Context } = require('@deepseek-ai/cordis');
 const { Loader } = require('@deepseek-ai/cordis-plugin-loader');
@@ -807,6 +808,214 @@ test('desktop tool continuation retains the same gated tools and turn when start
     const results = handle.agent.session.snapshotEvents(0).filter(e => e.type === 'tool/result');
     assert.equal(results.length, 1);
     await handle.dispose();
+});
+
+test('real agent batches give a heart-to-heart bonus only to completed user exchanges and keep it out of chat', async t => {
+    const h = await harness();
+    for (const name of ['dsh-agent', 'dsh-session', 'dsh-session-projection', 'dsh-system-prompt', 'dsh-tools', 'dsh-tool-executor-native', 'dsh-llm', 'dsh-agent-loop']) await h.core(name);
+    const previous = globalThis.__ondraIntakeQueue;
+    globalThis.__ondraIntakeQueue = { turns: [], loaded: true };
+    t.after(() => { globalThis.__ondraIntakeQueue = previous; });
+    const requests = [], extractions = [], errors = [];
+    const first = '我其实挺怕这次选不上。';
+    const last = '上回说我没天分的是我爸，我还想证明给他看。';
+    const parts = [{ messageIndex: 0, quote: '我其实挺怕这次选不上' }, { messageIndex: 2, quote: '我还想证明给他看' }];
+    const answers = [
+        { facts: [], heartTalks: [parts, parts] },
+        { facts: [], heartTalks: [[{ messageIndex: 1, quote: '我懂了' }, { messageIndex: 2, quote: '去吃饭' }]] },
+    ];
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    h.ctx.provide('magpie', { available: true, async complete(input) {
+        extractions.push(input);
+        if (extractions.length === 1) await pending;
+        return { text: JSON.stringify(answers.shift()) };
+    } });
+    await h.plugin('store-sqlite', { path: path.join(home, 'heart-talk.sqlite') });
+    await h.plugin('persona-loader');
+    await h.plugin('persona-core');
+    await h.plugin('memory-core');
+    await h.plugin('memory-extract');
+    await h.plugin('memory-dedupe');
+    const intake = await h.plugin('memory-intake', { batchSize: 2 });
+    const relationship = await h.plugin('relationship');
+    await h.plugin('dialogue');
+    class Fixture extends LlmAdapter {
+        stream(request) {
+            requests.push(request);
+            return textStream(requests.length === 1 ? '你很在乎这次机会？' : '我懂了。');
+        }
+    }
+    h.ctx.llm.registerAdapter(['fixture'], new Fixture());
+    h.ctx.on('agent/error', ({ error }) => errors.push(error));
+    const handle = await h.ctx.agents.create({ sessionId: 'real-talk-fixture', agentOptions: { provider: 'fixture', model: 'local-only' } });
+    const send = async text => {
+        handle.agent.send(user(text), 'next-turn', true);
+        await handle.agent.whenIdle();
+        await new Promise(resolve => setImmediate(resolve));
+    };
+    await send(first);
+    assert.equal(extractions.length, 0);
+    await send(last);
+    assert.equal(extractions.length, 1, JSON.stringify(intake.stats()));
+    assert.equal(extractions[0].purpose, 'memory-extract');
+    assert.match(extractions[0].system, /heartTalks/);
+    assert.ok(extractions[0].messages[0].content.includes(first));
+    const base = relationship.read();
+    assert.equal(base.interactions, 2);
+    assert.equal(base.heartTalks, 0);
+    finish();
+    await new Promise(resolve => setImmediate(resolve));
+    const awarded = relationship.read();
+    assert.equal(awarded.heartTalks, 1, JSON.stringify(intake.stats()));
+    assert.equal(awarded.interactions, 2);
+    assert.ok(awarded.intimacy > base.intimacy && awarded.trust > base.trust);
+    await send('现在有点饿。');
+    await send('去吃饭。');
+    assert.equal(relationship.read().heartTalks, 1, 'assistant text is not user evidence');
+    assert.equal(relationship.read().interactions, 4);
+    assert.equal(extractions.length, 2, 'reuse exactly one extraction per batch');
+    assert.equal(requests.length, 4);
+    assert.doesNotMatch(JSON.stringify(requests.map(r => r.messages)), /heartTalks|谈心奖励|关系加分/);
+    assert.deepEqual(errors, []);
+    await handle.dispose();
+});
+
+test('Flash uses the larger extraction allowance only by default and propagates truncation through Magpie', async () => {
+    const magpie = file => import(libUrl('cordis-plugin-ondra-magpie',file));
+    const { MagpieService } = await magpie('service.js');
+    const { DEFAULT_CONFIG } = await magpie('settings.js');
+    for (const [model, options, expected] of [
+        ['deepseek-flash', {}, 4096],
+        ['deepseek-flash', {maxTokens:1200}, 1200],
+        ['deepseek-flash', {'max-tokens':960}, 960],
+        ['other-model', {}, 1200],
+    ]) {
+        const h = await harness();
+        await h.core('dsh-llm');
+        const sent = [];
+        class Fixture extends LlmAdapter {
+            async *stream(request) {
+                sent.push(request);
+                for await (const chunk of textStream('{"facts":[]}')) {
+                    yield chunk.type === 'finish' && sent.length === 1
+                        ? {type:'finish',reason:{kind:'max-tokens'}} : chunk;
+                }
+            }
+        }
+        h.ctx.llm.registerAdapter(['magpie-user-api'], new Fixture());
+        const hub = new MagpieService({settings:DEFAULT_CONFIG,discoverExternal:false,getBranch:key=>h.ctx.get('magpie-'+key)});
+        h.ctx.provide('magpie',hub);
+        await h.ctx.plugin(await magpie('user-api.js'),{model});
+        await h.plugin('store-sqlite',{path:path.join(home,'allowance-'+expected+'-'+model+'.sqlite')});
+        await h.plugin('memory-core');
+        await h.plugin('config-schema');
+        const extract = await h.plugin('memory-extract',options);
+        const message = {turnId:'test',messages:[{role:'user',text:'我参加了海风影展'}]};
+        assert.equal((await extract.propose(message)).reason,'truncated');
+        assert.equal(sent.length,1,'截断后不能立即补调');
+        assert.equal((await extract.propose(message)).ok,true);
+        await hub.complete({messages:[{role:'user',content:'普通聊天'}],maxTokens:580});
+        assert.deepEqual(sent.map(r=>r.maxTokens),[expected,expected,580]);
+    }
+});
+
+test('real agent refreshes a committed event from private extraction without injecting retrieval aliases', async () => {
+    const h = await harness();
+    for (const name of ['dsh-agent', 'dsh-session', 'dsh-session-projection', 'dsh-system-prompt',
+        'dsh-tools', 'dsh-tool-executor-native', 'dsh-llm', 'dsh-agent-loop']) {
+        await h.core(name, name === 'dsh-system-prompt' ? {includeRuntimeContext:false,includeHarnessIdentity:false} : {});
+    }
+    const lines = ['我把白榆湾那组照片投给海风影展了。', '评委发名单了，我拿到了银奖。'];
+    const facts = [
+        { text: '用户在海风影展投稿。', cues: ['照片参展'] },
+        { text: '用户在海风影展拿到银奖。', cues: ['摄影比赛获奖'], related: { ref: 'R1', mode: 'continue' } },
+    ];
+    const extractions = [], requests = [], errors = [];
+    let reminders = 0;
+    h.ctx.provide('ondra-memory-prospective', {available:true, dueForReminder() {
+        reminders++;
+        return [{promise:{id:'optional',text:'额外提醒'},hoursLeft:1,urgency:1}];
+    }});
+    h.ctx.provide('magpie', { available: true, async complete(request) {
+        const index = extractions.push(request) - 1;
+        return { text: JSON.stringify({ facts: [{ ...facts[index], subject:'user', category:'event', purpose:'episode',
+            evidence:[{messageIndex:0,quote:lines[index]}] }] }) };
+    } });
+    await h.plugin('store-sqlite', { path: path.join(home, 'event.sqlite') });
+    await h.plugin('persona-loader');
+    await h.plugin('persona-core');
+    const core = await h.plugin('memory-core');
+    for (const name of ['memory-graph','memory-pool','memory-extract','memory-dedupe','memory-recall',
+        'prompt-inject','inject-dedupe']) await h.plugin(name);
+    const intake = await h.plugin('memory-intake', { batchSize:12 });
+    const sessionId = 'real-event-fixture';
+    for (const [index,text] of lines.entries()) {
+        const stored = await intake.ingest({turnId:'prior-'+index, at:Date.now()-(2-index)*86400000,
+            historyOwner:{sessionId,personaId:core.ownerKey},lines:[{role:'user',text}]}, 30*60000);
+        assert.equal(stored.facts,1);
+    }
+    assert.match(extractions[1].messages[0].content,/R1.*影展/);
+    const ledger = h.ctx.get('ondra-inject-dedupe');
+    const ended = [];
+    h.ctx.on('session/event', (session,event) => {
+        if (session.id === sessionId && event.type === 'turn/end')
+            ended.push({kind:event.data.reason.kind,...ledger.snapshot(sessionId)});
+    });
+    let outcome;
+    class Fixture extends LlmAdapter {
+        async *stream(request) {
+            requests.push(request);
+            if (outcome === 'aborted') handle.agent.cancel({kind:'user'});
+            if (outcome === 'error') throw new Error('synthetic failure');
+            yield* textStream('嗯。');
+        }
+    }
+    h.ctx.llm.registerAdapter(['fixture'], new Fixture());
+    h.ctx.on('agent/error', ({error})=>errors.push(error));
+    const handle = await h.ctx.agents.create({sessionId,agentOptions:{provider:'fixture',model:'local-only'}});
+    async function send(text, kind = 'completed') {
+        outcome = kind;
+        handle.agent.send(user(text), 'next-turn', true);
+        await handle.agent.whenIdle();
+        assert.equal(ended.at(-1).kind, kind);
+        assert.equal(ended.at(-1).pending, 0, 'turn/end 已经收尾，不依赖 idle');
+        if (kind === 'error') assert.match(String(errors.shift()),/synthetic failure/);
+        assert.deepEqual(errors, []);
+        // DSH 将动态段放在运行时快照里，完全相同的快照只保留一次，空快照终止上一段。
+        const current = requests.at(-1).messages.findLast(m=>m.source?.kind==='runtime-context');
+        return current?.content.map(b=>b.text).join('\n') ?? '';
+    }
+    try {
+        for (const kind of ['aborted','error']) {
+            assert.match(await send('上次的摄影比赛',kind),/银奖/);
+            assert.equal(ledger.snapshot(sessionId).seenCount,0);
+            assert.doesNotMatch(await send('那最后怎么样了？'),/银奖/);
+        }
+        const first = await send('还记得我上次参加的摄影比赛吗？');
+        assert.ok(ended.at(-1).seenCount > 0);
+        assert.match(first,/海风影展/);
+        assert.doesNotMatch(first,/摄影比赛获奖|照片参展/);
+        assert.match(await send('那最后怎么样了？'),/银奖/);
+        assert.match(await send('然后呢？'),/银奖/);
+        assert.doesNotMatch(await send('有下文吗？'),/海风影展|银奖/);
+        const signup = core.listFacts().find(row=>row.text.includes('投稿'));
+        const forget = await h.plugin('forget-right');
+        const plan = forget.plan({kind:'fact',values:[signup.id],reason:'撤回投稿，保留获奖'});
+        forget.execute(plan,{confirm:'forget'});
+        ledger.releaseAll('compaction');
+        // 已发送的上下文也可能仍在会话里。连同新注入一起按出站规则检查。
+        assert.match(await send('还记得我的银奖吗？'),/银奖/);
+        const projected = core.projectModelRequest(requests.at(-1));
+        const outgoing = JSON.stringify(projected.messages.map(m=>m.content));
+        assert.doesNotMatch(outgoing,/海风影展|白榆湾|摄影比赛获奖/);
+        assert.match(outgoing,/拿到了银奖/);
+        assert.equal(extractions.length,2);
+        assert.equal(reminders,0,'精简宿主不应顺带开启可选的自动提醒');
+        assert.ok(!JSON.stringify(requests).includes('额外提醒'));
+    } finally {
+        await handle.dispose();
+    }
 });
 
 test('real agent loop claims input, assembles persona/recall and commits only filtered output', async () => {

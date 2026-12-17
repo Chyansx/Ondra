@@ -54,3 +54,30 @@ class MemorySnapshot {
 
   bool get isEmpty => facts.isEmpty;
 }
+
+class MemoryVersion {
+  const MemoryVersion({
+    required this.version,
+    required this.text,
+    required this.at,
+    required this.sources,
+  });
+
+  final int version;
+  final String text;
+  final DateTime? at;
+  final List<MemorySource> sources;
+}
+
+/// 只传递核对过的片段，不把整条私聊原文传给界面。
+class MemorySource {
+  const MemorySource({
+    required this.role,
+    required this.quote,
+    required this.at,
+  });
+
+  final String role;
+  final String quote;
+  final DateTime? at;
+}

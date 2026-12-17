@@ -1163,6 +1163,26 @@ class StdioDshTransport
     }
   }
 
+  Future<Map<String, dynamic>?> memoryArchive(Map<String, dynamic> params) async {
+    final connection = _connection;
+    final owner = chatPersonaId;
+    if (owner == null ||
+        owner != params['personaId'] ||
+        !isConnected ||
+        connection == null) {
+      return null;
+    }
+    final response = await _call(
+      connection,
+      'ondra/memory/archive',
+      params,
+      timeout: const Duration(seconds: 8),
+      disconnectOnTimeout: false,
+    );
+    if (connection != _connection || owner != chatPersonaId) return null;
+    return response.result;
+  }
+
   Future<Map<String, dynamic>?> readPluginStatus() async {
     final connection = _connection;
     if (!isConnected || connection == null) return null;

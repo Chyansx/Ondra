@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart' hide Text;
 
+import 'memory_types.dart';
+
 /// 记忆点的类别。四档**黑度**，不是四种颜色：单色界面里靠明度分层次，
 /// 再淡就要和连线抢注意力，再深四档就分不开了。
 enum MemoryKind { fact, preference, event, self }
@@ -30,6 +32,7 @@ extension MemoryKindSpec on MemoryKind {
 /// 免得界面替插件改数据结构。
 class MemoryPoint {
   const MemoryPoint({
+    required this.record,
     required this.label,
     required this.kind,
     required this.x,
@@ -39,6 +42,7 @@ class MemoryPoint {
     this.recalledAt = '—',
   });
 
+  final MemoryRecord record;
   final String label;
   final MemoryKind kind;
   final double x;

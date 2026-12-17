@@ -68,8 +68,13 @@ check('回验不过就删临时文件', /await temp\.delete\(\);\s*return;/.test
 // ── §6 平台降级与启动接线 ───────────────────────────────────────────────
 check('浏览器有内存实现（同一接口）', read('lib/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_history_stub.dart').includes('MemoryChatHistoryStore'), '没有');
 check('条件导出', /if \(dart\.library\.io\) 'chat_history_io\.dart'/.test(read('lib/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_history_store.dart')), '没有');
-check('启动流程里真的调了还原', /StartupStep\('chatClient\.restoreHistory'/.test(main), '没接');
-check('还原排在内核启动之前（不依赖内核）', main.indexOf("'chatClient.restoreHistory'") < main.indexOf("'runtime.start'"), '顺序不对');
+const restore = main.search(/StartupStep\('chatClient\.restoreHistory',\s*restorePersonaChat\)/);
+const start = main.indexOf("StartupStep('runtime.start'");
+check('按当前角色选历史，再交给聊天客户端',
+  /Future<void> restorePersonaChat\(\) async \{[^}]*transport\.preparePersona\(\s*personaClient\.active\.id[^}]*await chatClient\.usePersonaHistory\(history\)/.test(main),
+  '角色与聊天记录未绑定');
+check('离线还原独立于内核启动，且先于连接', restore >= 0 && start > restore &&
+  main.indexOf('await chatClient.connect()', start) > start, '没有还原、连接或顺序不对');
 
 // ── §7 单测在位 ─────────────────────────────────────────────────────────
 check('单测存在', test.includes('JSONL 落盘（W01 前置）'), '没有');

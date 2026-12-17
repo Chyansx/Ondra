@@ -161,6 +161,7 @@ class TransferFact {
     this.stabilityHours = 24,
     this.stabilityMult = 1,
     this.lastHitAt = 0,
+    this.origin,
   });
 
   final String id;
@@ -195,6 +196,9 @@ class TransferFact {
   final double stabilityHours;
   final double stabilityMult;
   final int lastHitAt;
+
+  /// 仅完整迁移文件携带归属、原状态和历次修改。精选分享只写正文。
+  final Map<String, Object?>? origin;
 }
 
 /// 一条要导出的关联。

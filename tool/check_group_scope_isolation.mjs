@@ -14,7 +14,7 @@
  *
  * 用法：node tool/check_group_scope_isolation.mjs
  */
-const ONDRA = new URL('../plugin-profile/node_modules/@ondra', import.meta.url).pathname.replace(/\/$/, '');
+const ONDRA = new URL('../plugin-profile/node_modules/@ondra', import.meta.url).href;
 
 const fail = [];
 const ok = [];
@@ -100,7 +100,7 @@ const { completeConfig } = await import(`${ONDRA}/cordis-plugin-ondra-memory-rec
 // ── 源码层：不许退回「拉全量再过滤」 ─────────────────────────────────
 {
     const { readFileSync } = await import('node:fs');
-    const service = readFileSync(`${ONDRA}/cordis-plugin-ondra-memory-recall/lib/service.js`, 'utf8');
+    const service = readFileSync(new URL(`${ONDRA}/cordis-plugin-ondra-memory-recall/lib/service.js`), 'utf8');
     check(service.includes('scopes: [...visibleScopes(windowScope)]'), 'scopes 来自 visibleScopes（唯一真源）', 'scopes 不是来自 visibleScopes');
     check(!/scopes: \['private', 'owner', 'public'\]/.test(service), '旧的硬编码三档已经换掉（否则群窗口永远拉不到本群）', '仍留着硬编码三档');
 }

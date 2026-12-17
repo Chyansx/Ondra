@@ -50,6 +50,38 @@ select id, from_id, to_id, relation, weight, hits, last_fired_at,
   from memory_link;
 ''';
 
+/// 新版记忆视图单独提供，让旧版库也能真实地覆盖迁移前场景。
+const String memoryScopeDdl = '''
+CREATE VIEW IF NOT EXISTS v_memory_owners AS
+     SELECT id, owner_key, scope, scope_group, trust_score, conflict_flag, prior_texts, source_claims FROM memory_fact;
+
+CREATE VIEW IF NOT EXISTS v_memory_versions AS
+     SELECT id, fact_id, version, op, text, summary, tags, evidence, source_raw_id,
+            reason, by, replaced_at, superseded_by FROM memory_revision;
+
+CREATE VIEW IF NOT EXISTS v_memory_sources AS
+     SELECT id, turn_id, role, text, created_at, meta, redacted FROM memory_raw;
+''';
+
+/// 基础夹具没有归属和版本表，保留这些库覆盖真实的旧格式。
+const String upgradeMemoryFixtureDdl = '''
+alter table memory_fact add column owner_key text;
+alter table memory_fact add column scope text not null default 'private';
+alter table memory_fact add column scope_group text not null default '';
+alter table memory_fact add column trust_score real not null default 1;
+alter table memory_fact add column conflict_flag integer not null default 0;
+alter table memory_fact add column prior_texts text;
+alter table memory_fact add column source_claims text;
+alter table memory_raw add column redacted integer not null default 0;
+create table memory_revision (
+  id text primary key, fact_id text not null, version integer not null, op text not null,
+  text text not null, summary text, tags text, evidence text, source_raw_id text,
+  reason text, by text not null, replaced_at integer not null, superseded_by integer
+) strict;
+create unique index idx_rev_live on memory_revision(fact_id) where superseded_by is null;
+$memoryScopeDdl
+''';
+
 /// `memory_fact` 补出来的三列（手册 §6.1.2）。
 ///
 /// 判据 5 之后 `status` 是唯一状态真源，`archived`/`sealed` 是它的单向派生。

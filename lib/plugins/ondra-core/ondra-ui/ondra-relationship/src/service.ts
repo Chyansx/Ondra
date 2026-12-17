@@ -1,9 +1,9 @@
 import {
-  DAILY_CAP, DAY_MS, DEFAULT_PEER, RELATIONSHIP_SERVICE_KEY, RELATIONSHIP_TABLE, RELATIONSHIP_DAILY_TABLE,
+  DAY_MS, DEFAULT_PEER, EXCHANGE_TABLE, TABLE_EXCHANGE, RELATIONSHIP_SERVICE_KEY, RELATIONSHIP_TABLE, RELATIONSHIP_DAILY_TABLE,
   STAGE_ZH, TABLE_RELATIONSHIP, TABLE_RELATIONSHIP_DAILY, dailyKeyOf, utcDayOf,
   type DailyRow, type RelationRow,
 } from './types.js'
-import { advance, relationshipContext, STAGE_GATES } from './progress.js'
+import { advance, growth, relationshipContext, PROACTIVE_FAMILIARITY, rewardHeartTalk } from './progress.js'
 import {
   count, decode, encode, importLegacy, RELATIONSHIP_VIEW, selectRow, type StorePort,
 } from './storage.js'
@@ -19,10 +19,13 @@ export interface ServiceDeps {
   activePersona?: () => string | undefined
 }
 
+type Receipt = { key: string; base_gain: number; bonus_gain: number | null }
+
 export class RelationshipService {
   private db?: StorePort
   private readonly rows = new Map<string, RelationRow>()
   private readonly days = new Map<string, DailyRow>()
+  private readonly receipts = new Map<string, Receipt>()
   private ownerPersona?: string
 
   constructor(private readonly deps: ServiceDeps) {}
@@ -36,7 +39,7 @@ export class RelationshipService {
     if (!store || !this.deps.settings.enable) return false
     try {
       const prepare = () => {
-        for (const spec of [RELATIONSHIP_TABLE, RELATIONSHIP_DAILY_TABLE]) {
+        for (const spec of [RELATIONSHIP_TABLE, RELATIONSHIP_DAILY_TABLE, EXCHANGE_TABLE]) {
           for (const issue of store.ensureTable(spec).issues ?? []) {
             this.deps.log.warn('关系表 %s：%s', issue.code, issue.detail)
           }
@@ -98,7 +101,7 @@ export class RelationshipService {
     const row = this.db ? selectRow(this.db, TABLE_RELATIONSHIP_DAILY, 'key', key) : undefined
     return {
       key, peerId: peer, day,
-      trustGain: Math.min(DAILY_CAP.up, Math.max(0, Number(row?.trust_gain ?? 0))),
+      trustGain: Math.max(0, Number(row?.trust_gain ?? 0)),
       proactiveUsed: count(row?.proactive_used),
       lastProactiveAt: count(row?.last_proactive_at),
       lastSpokeAt: count(row?.last_spoke_at),
@@ -125,21 +128,41 @@ export class RelationshipService {
     })
   }
 
+  private writeRelation(row: RelationRow) {
+    if (this.db) this.db.upsert(TABLE_RELATIONSHIP, encode(row))
+    else this.rows.set(row.peerId, row)
+  }
+
+  private receipt(key: string): Receipt | undefined {
+    if (!this.db) return this.receipts.get(key)
+    const entry = selectRow(this.db, TABLE_EXCHANGE, 'key', key)
+    if (!entry) return undefined
+    const base = Number(entry.base_gain)
+    if (!Number.isFinite(base) || base < 0 || base > 4) throw new Error('互动增量无效')
+    return { key, base_gain: base, bonus_gain: entry.bonus_gain == null ? null : Number(entry.bonus_gain) }
+  }
+
+  private writeReceipt(entry: Receipt) {
+    if (this.db) this.db.upsert(TABLE_EXCHANGE, entry)
+    else this.receipts.set(entry.key, entry)
+  }
+
   /** 日额、去重号、关系在同一事务提交。读取失败时绝不用默认数值覆盖存档。 */
-  touch(peer = this.peerId, replyKey?: string, repliedToShare = false): RelationRow {
+  touch(peer = this.peerId, replyKey?: string, repliedToShare = false, receivedAt?: number, expressionUnits?: number): RelationRow {
     if (!this.deps.settings.enable) return this.read(peer)
     const at = this.now()
     const write = () => {
       const row = this.fetch(peer, at)
       const daily = this.readDaily(peer, utcDayOf(at))
-      if (replyKey && daily.lastReplyKey === replyKey) return row
-      const { next, gain } = advance(row, daily, at, this.deps.settings.trustPerTurn, repliedToShare)
+      const key = replyKey && JSON.stringify([peer, replyKey])
+      if (key && (daily.lastReplyKey === replyKey || this.receipt(key))) return row
+      const next = advance(row, at, this.deps.settings.trustPerTurn, repliedToShare, receivedAt, expressionUnits)
       if (peer.startsWith('owner:')) next.personaId = peer.slice('owner:'.length)
-      if (this.db) this.db.upsert(TABLE_RELATIONSHIP, encode(next))
-      else this.rows.set(peer, next)
+      this.writeRelation(next)
+      if (key) this.writeReceipt({ key, base_gain: growth(row, next), bonus_gain: this.acceptsHeartTalks ? null : 0 })
       this.writeDaily({
         ...daily,
-        trustGain: daily.trustGain + gain,
+        trustGain: daily.trustGain + (next.trust - row.trust),
         lastSpokeAt: at,
         lastReplyKey: replyKey || daily.lastReplyKey,
         updatedAt: at,
@@ -154,9 +177,44 @@ export class RelationshipService {
     }
   }
 
-  recordExchange(personaId: string, replyKey: string, repliedToShare = false) {
+  recordExchange(personaId: string, replyKey: string, repliedToShare = false, receivedAt?: number, expressionUnits?: number) {
     if (!this.deps.settings.enable || !personaId || !replyKey) return
-    return this.touch(this.peerFor(personaId), replyKey, repliedToShare)
+    return this.touch(this.peerFor(personaId), replyKey, repliedToShare, receivedAt, expressionUnits)
+  }
+
+  get acceptsHeartTalks(): boolean {
+    return this.deps.settings.enable && this.deps.settings.trustPerTurn > 0
+  }
+
+  /** 仅对已完成、同角色、尚未结算的原轮次补奖。提炼可能跨日、跨重启或晚于切换角色。 */
+  recordHeartTalk(personaId: string, replyKeys: readonly string[]): boolean {
+    if (!this.acceptsHeartTalks || !personaId || !replyKeys.length) return false
+    const write = () => {
+      const peer = this.peerFor(personaId)
+      const receipts: Receipt[] = []
+      let ordinary = 0
+      for (const reply of new Set(replyKeys)) {
+        if (!reply) return false
+        const entry = this.receipt(JSON.stringify([peer, reply]))
+        if (!entry || entry.bonus_gain !== null) return false
+        receipts.push(entry)
+        ordinary += entry.base_gain
+      }
+      const at = this.now()
+      const row = this.fetch(peer, at)
+      if (!row.interactions || row.personaId !== personaId) return false
+      const { next, bonus } = rewardHeartTalk(row, ordinary, at)
+      this.writeRelation(next)
+      // 总奖励记在这一段的首轮。其余只标已处理，重试和部分重叠都不会二次发放。
+      for (const entry of receipts) this.writeReceipt({ ...entry, bonus_gain: entry === receipts[0] ? bonus : 0 })
+      return true
+    }
+    try {
+      return this.db?.transaction ? this.db.transaction(write) : write()
+    } catch (error) {
+      this.deps.log.warn('谈心进展未提交：%s', String(error))
+      return false
+    }
   }
 
   stage(peer = this.peerId) {
@@ -185,7 +243,7 @@ export class RelationshipService {
     if (!enable) return { ok: false, reason: '已关闭' }
     try {
       const peer = this.peerFor(personaId)
-      if (this.fetch(peer, now).familiarity < STAGE_GATES[0].familiarity) {
+      if (this.fetch(peer, now).familiarity < PROACTIVE_FAMILIARITY) {
         return { ok: false, reason: '还不熟' }
       }
       const daily = this.readDaily(peer, utcDayOf(now))

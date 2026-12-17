@@ -1,18 +1,18 @@
-import { type DailyRow, type Dimensions, type RelationRow } from './types.js';
-/** 最短停留期保留原五档的节奏。相识可以靠日常累积，后续各档要有多个维度的积累。 */
-export declare const STAGE_GATES: readonly {
-    stage: number;
-    days: number;
-    familiarity: number;
-    affection: number;
-    trust: number;
-    intimacy: number;
-}[];
+import { type Dimensions, type RelationRow } from './types.js';
+export declare const PROACTIVE_FAMILIARITY = 0.15;
 export declare function unit(value: unknown, fallback?: number): number;
-/** 一次有效来回。只用已发生的相处信号，不从字数、关键词或沉默推断感情。 */
-export declare function advance(row: RelationRow, daily: DailyRow, at: number, rate: number, repliedToShare: boolean): {
+/** 五阶段只读四维。长期短聊与长谈可以互补，单项高分不能取代相识和信任。 */
+export declare function milestone(row: RelationRow, at: number): RelationRow;
+/** 以角色上次答完到用户本次开口的现实间隔计时。剧情推进和模型生成耗时均不算。 */
+export declare function advance(row: RelationRow, now: number, rate: number, repliedToShare: boolean, receivedAt?: number, expressionUnits?: number): RelationRow;
+export declare function growth(before: Dimensions, after: Dimensions): number;
+/**
+ * 一段谈心只补一份奖励。先按剩余空间给好感、信任、亲密，再按该段实际普通
+ * 增量兜底，绝不因提炼延迟改用现在这轮的收益。原来来回的次数、时间保持不动。
+ */
+export declare function rewardHeartTalk(row: RelationRow, ordinary: number, at: number): {
     next: RelationRow;
-    gain: number;
+    bonus: number;
 };
 /**
  * 用空谷内的互动积累描述角色近期的感受。低分只是缺少记录，不能据此

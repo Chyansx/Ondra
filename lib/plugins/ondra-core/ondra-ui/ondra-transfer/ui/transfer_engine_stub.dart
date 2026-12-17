@@ -11,6 +11,7 @@ class TransferEngine {
     String? home,
     DateTime Function()? now,
     bool Function()? dataIsOffline,
+    String? Function()? activePersona,
   });
 
   String get home => '';

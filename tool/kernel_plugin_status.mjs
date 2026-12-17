@@ -68,6 +68,15 @@ export function installPluginStatus(root) {
                     throw new Error("模型预热没有返回正文");
                 return { ready: true };
             }
+            case "ondra/memory/archive": {
+                if (!this.initialized) throw new Error("Initialize the SDK first");
+                const core = this.ctx.get("ondra-memory-core");
+                if (!core?.available || !core.archivePage || !core.restoreArchived)
+                    throw new Error("Memory archive unavailable");
+                if (params?.action === "list") return core.archivePage(params);
+                if (params?.action === "restore") return core.restoreArchived(params);
+                throw new Error("Invalid memory archive action");
+            }
             case "ondra/plugins/status": {
                 if (!this.initialized) throw new Error("Initialize the SDK first");
                 const { ondraPluginState, getDshRuntimeVersion } = await import("@deepseek-ai/dsh-app-boot");

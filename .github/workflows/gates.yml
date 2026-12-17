@@ -58,6 +58,10 @@ jobs:
           node --test test/desktop_role_turns_test.mjs test/relationship_stage_test.mjs
           node tool/check_relationship_quota.mjs
 
+      - name: Relationship growth and memory lifecycle
+        run: |
+          node --test test/heart_talk_test.mjs test/memory_{intake,evolution,ownership,source_access,routing,recall_scope,lifecycle,followup}_test.mjs
+
       # §6.6.6 输出过滤链：声明与执行顺序一致 + `filter.disabled` 单步开关
       # + 唯 ③ 硬红线终止整轮 + 单步异常不冒泡。
       - name: filter chain

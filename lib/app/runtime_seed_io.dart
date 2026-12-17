@@ -365,6 +365,24 @@ List<String> _upgradeOwnedFiles(Directory source, Directory target) {
     migrateLegacyManifest = true;
   }
   final replaced = <String>[];
+  // 关系插件的这四个模块共同定义成长算法和存档。旧版仍会导入 DAILY_CAP、
+  // STAGE_GATES，新版改用分段交流和本地日期。混装会让整个插件在加载前失败。
+  // 任一实现由用户维护时保留这组文件，其他插件和独立的设置文件仍照常升级。
+  const relationship = 'node_modules/@ondra/cordis-plugin-ondra-relationship/lib/';
+  const modules = ['progress', 'service', 'storage', 'types'];
+  final keepRelationship = modules.any((name) {
+    final rel = '$relationship$name.js';
+    final installed = File('${target.path}/$rel');
+    if (!installed.existsSync()) return false;
+    final hash = _sha256OfFile(installed);
+    if (rawFiles[rel] == hash) return false;
+    final bundled = File('${source.path}/$rel');
+    return bundled.existsSync() && hash != _sha256OfFile(bundled);
+  });
+  final preserved = {
+    if (keepRelationship)
+      for (final name in modules) ...['$relationship$name.js', '$relationship$name.d.ts'],
+  };
   void walk(Directory dir) {
     for (final entity in dir.listSync(followLinks: false)) {
       final rel = _normalize(entity.path.substring(source.path.length + 1));
@@ -372,7 +390,7 @@ List<String> _upgradeOwnedFiles(Directory source, Directory target) {
         walk(entity);
         continue;
       }
-      if (entity is! File) continue;
+      if (entity is! File || preserved.contains(rel)) continue;
       final destination = File(
         '${target.path}${Platform.pathSeparator}${rel.replaceAll('/', Platform.pathSeparator)}',
       );

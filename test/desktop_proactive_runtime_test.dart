@@ -270,7 +270,13 @@ void main() {
               final seeded = await Process.run(exe, [
                 '--input-type=module',
                 '-e',
-                "import {DatabaseSync} from 'node:sqlite'; const db=new DatabaseSync(process.argv[1]); const at=Date.parse('2026-12-08T05:00:00Z'); db.prepare('insert into memory_promise values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run('test-promise','fact','记得带面试材料',at+60000,at-60000,at+120000,'open',at-120000,0,0,'今天');",
+                "import {DatabaseSync} from 'node:sqlite'; const db=new DatabaseSync(process.argv[1]); "
+                "const at=Date.parse('2026-12-08T05:00:00Z'); "
+                // A reminder is visible only while its matching fact is available to this role.
+                "db.prepare('insert into memory_fact (id,owner_key,kind,category,channel,subject,text,created_at,last_seen_at) "
+                "values (?, ?, ?, ?, ?, ?, ?, ?, ?)').run('fact','oh-jingjing','fact','promise','fact','user','记得带面试材料',at-120000,at-120000); "
+                "db.prepare('insert into memory_promise (id,owner_key,fact_id,text,due_at,remind_at,grace_until,state,created_at,settled_at,reminded_at,time_word) "
+                "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run('test-promise','oh-jingjing','fact','记得带面试材料',at+60000,at-60000,at+120000,'open',at-120000,0,0,'今天');",
                 '${home.path}/.ondra/user/ondra.db',
               ]);
               expect(seeded.exitCode, 0, reason: seeded.stderr.toString());
@@ -439,7 +445,7 @@ void main() {
               '-e',
               "import {DatabaseSync} from 'node:sqlite'; "
               "const db = new DatabaseSync(process.argv[1], {readOnly: true}); "
-              "console.log(JSON.stringify(db.prepare('select persona_id, stage, interactions, trust, affection from v_relationship').all()));",
+              "console.log(JSON.stringify(db.prepare('select persona_id, stage, interactions, known_days, contact_days, trust, affection, intimacy, segment_units, segment_active_ms from relationship').all()));",
               '${home.path}/.ondra/user/ondra.db',
             ]);
             expect(relation.exitCode, 0, reason: relation.stderr.toString());
@@ -447,9 +453,16 @@ void main() {
             expect(row['persona_id'], 'oh-jingjing');
             expect(row['interactions'], 2);
             expect(row['stage'], 2);
-            expect(row['trust'], closeTo(0.32, 1e-8));
-            // The first reply follows a delivered share, the second is an ordinary turn.
-            expect(row['affection'], closeTo(0.116, 1e-8));
+            // Only the user's 后来呢 and 我到家了 contribute. The proactive
+            // opener, history restore, and long model replies add no volume.
+            expect(row['segment_units'], 7);
+            expect(row['segment_active_ms'], inInclusiveRange(0, 60000));
+            // The fixture last spoke yesterday. Credit today's return once for the two replies.
+            expect(row['known_days'], 13);
+            expect(row['contact_days'], 1);
+            expect(row['trust'], closeTo(0.30 + 0.0045 * (1 + 1 / 31), 0.0001));
+            expect(row['affection'], closeTo(0.1186, 0.0001));
+            expect(row['intimacy'], inInclusiveRange(0.0026, 0.0081));
             expect(systemText(requests.last), isNot(contains(replyCue)));
             expect(systemText(requests.last), isNot(contains(openingCue)));
             expect(chatCue.allMatches(jsonEncode(requests.last)), hasLength(1));

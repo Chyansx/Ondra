@@ -3,6 +3,7 @@ import 'dart:io';
 
 import '../../../../../app/sqlite_cli.dart';
 import 'memory_types.dart';
+import 'memory_scope.dart';
 import '../../../../../app/home_dir.dart';
 
 /// 本机的 `sqlite3` 命令行。解析交给 `app/sqlite_cli.dart`：
@@ -24,9 +25,12 @@ String get _sqlite {
 /// 桌面端已经有一个完整的内核在写这个库，界面只需要读；
 /// 引入 `sqlite3` 原生插件要为三个平台各编一份二进制，而这里一次查询
 /// 走一个进程几十毫秒就够。等界面需要写库时再换。
-Future<MemorySnapshot> loadMemorySnapshot() async {
+Future<MemorySnapshot> loadMemorySnapshot({
+  String? dbPath,
+  String? personaId,
+}) async {
   final home = ondraUserHome;
-  final db = File('$home/.ondra/user/ondra.db');
+  final db = File(dbPath ?? '$home/.ondra/user/ondra.db');
   if (!db.existsSync()) {
     // 本机没有库时不要把平台名写进用户文案；远程内核的数据库也不在
     // 当前设备上。统一说明库何时出现、由谁创建。
@@ -37,14 +41,13 @@ Future<MemorySnapshot> loadMemorySnapshot() async {
   }
 
   try {
-    // 封存与归档不画：星图是「此刻还在用的记忆」，墓碑不该出现在这里。
+    final owner = personaId ?? currentMemoryPersona;
+    if (owner == null) {
+      return const MemorySnapshot(facts: [], links: [], note: '等角色就绪后再查看记忆。');
+    }
     final factRows = await _query(
       db.path,
-      // `v_memory_active` 已经把「活跃 + 未沉底 + 未封存 + 正文非空」四条件写死在视图里
-      // （手册 §6.1.3），界面不用再复述一遍——复述就会漂移。
-      'select id, category, text, salience, created_at, last_hit_at '
-      'from v_memory_active '
-      'order by salience desc, created_at desc limit 64',
+      '${activeMemorySql(owner)} order by f.salience desc, f.created_at desc, f.id limit 64',
     );
     final ids = <String>{};
     final facts = <MemoryRecord>[];
@@ -98,9 +101,78 @@ Future<MemorySnapshot> loadMemorySnapshot() async {
     return MemorySnapshot(
       facts: const [],
       links: const [],
-      note: '读不到记忆库：$e'.replaceFirst('ProcessException: ', ''),
+      note: e.message.contains('no such table: v_memory_owners')
+          ? '旧记忆需要先由本机内核核对角色归属。'
+          : '读不到记忆库：$e'.replaceFirst('ProcessException: ', ''),
     );
   }
+}
+
+/// 点开详情才查版本。引文必须仍在原话中，说话人、归属与撤回状态也要吻合。
+/// 公开的是事实本身，公开条目附带的私聊证据只显示给原角色。
+Future<List<MemoryVersion>> loadMemoryHistory(
+  String id, {
+  String? personaId,
+  String? dbPath,
+}) async {
+  final owner = personaId ?? currentMemoryPersona;
+  if (owner == null) return const [];
+  final rows = await _query(dbPath ?? '$ondraUserHome/.ondra/user/ondra.db', '''
+with visible as (${activeMemorySql(owner)} and f.id = ${_quote(id)}),
+history as (
+  select coalesce(v.version, 1) as version,
+         coalesce(v.text, f.text) as body,
+         coalesce(v.replaced_at, f.created_at) as at,
+         o.owner_key, v.evidence, v.source_raw_id
+    from visible f join v_memory_owners o on f.id = o.id
+    left join v_memory_versions v on v.fact_id = f.id
+),
+citations as (
+  select h.*,
+         case when e.type = 'object' then json_extract(e.value,'\$.rawId')
+              when e.key is null then h.source_raw_id end as raw_id,
+         case when e.type = 'object' then json_extract(e.value,'\$.quote')
+              when e.key is null then h.body end as quote,
+         case when e.type = 'object' then json_extract(e.value,'\$.source') end as speaker,
+         e.key as position
+  from history h left join json_each(
+    case when json_valid(h.evidence) then h.evidence else '[]' end
+  ) e
+)
+select c.version, c.body, c.at, r.role, r.created_at,
+       case when r.id is not null then c.quote end as quote
+from citations c left join v_memory_sources r
+  on r.id = c.raw_id and r.redacted = 0 and length(c.quote)>0 and instr(r.text, c.quote)>0
+  and (c.position is null or c.speaker = case r.role
+       when 'user' then 'USER' when 'assistant' then 'SELF'
+       when 'tool' then 'TOOL' when 'action' then 'ACT' end)
+  and coalesce(case when json_valid(r.meta) then json_extract(r.meta, '\$.historyOwner.personaId') end,
+               c.owner_key) = ${_quote(owner)}
+order by c.version desc, c.position
+''');
+  final versions = <int, MemoryVersion>{};
+  for (final row in rows) {
+    final number = (row['version'] as num).toInt();
+    final v = versions.putIfAbsent(
+      number,
+      () => MemoryVersion(
+        version: number,
+        text: _text(row['body']),
+        at: _time(row['at']),
+        sources: [],
+      ),
+    );
+    if (row['quote'] case final String quote) {
+      v.sources.add(
+        MemorySource(
+          role: _text(row['role']),
+          quote: quote,
+          at: _time(row['created_at']),
+        ),
+      );
+    }
+  }
+  return versions.values.toList();
 }
 
 /// 跑一条查询，把 `-json` 输出解析成行列表。

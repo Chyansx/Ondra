@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/memory_views.dart';
+
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-memory/ui/memory_source_io.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-backup/ui/backup_actions.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-backup/ui/backup_model.dart';
 import 'package:ondra/app/sqlite_cli.dart';
@@ -57,6 +59,237 @@ void main() {
     expect(snap.note, isEmpty);
   });
 
+  test('按角色选出星图再截断，逐版验证原话，公开正文不公开私聊', () async {
+    final path = engine.dbPath;
+    final pending = await loadMemorySnapshot(dbPath: path, personaId: 'alice');
+    expect(pending.facts, isEmpty);
+    expect(pending.note, contains('核对角色归属'));
+    await _sql(path, '''
+$upgradeMemoryFixtureDdl
+with recursive seq(n) as (values(1) union all select n+1 from seq where n<70)
+insert into memory_fact (id,kind,category,channel,text,owner_key,salience,created_at,last_seen_at)
+select 'b'||n,'fact','person','gist','他人的私事'||n,'bob',100,1,1 from seq;
+update memory_fact set owner_key='alice',text='周六去宁波' where id='m-a8f1fdb5c240';
+update memory_fact set owner_key='@public',scope='public' where id='m-c97348d90b1f';
+insert into memory_raw (id,turn_id,role,text,created_at,meta,redacted) values
+ ('r1','t1','user','周五去宁波。还有一件私事',100,'{"historyOwner":{"personaId":"alice"}}',0),
+ ('r2','t2','user','改成周六了',500,'{"historyOwner":{"personaId":"alice"}}',0),
+ ('r3','t3','user','已被撤回',600,'{"historyOwner":{"personaId":"alice"}}',1),
+ ('r4','t4','user','真实但属于别人',700,'{"historyOwner":{"personaId":"bob"}}',0);
+insert into memory_revision (id,fact_id,version,op,text,evidence,by,replaced_at,superseded_by) values
+ ('v1','m-a8f1fdb5c240',1,'add','周五去宁波','[{"rawId":"r1","quote":"周五去宁波","source":"USER"}]','model',200,2),
+ ('v2','m-a8f1fdb5c240',2,'correct','周六去宁波',
+ '[{"rawId":"r2","quote":"改成周六了","source":"USER"},
+   {"rawId":"r1","quote":"周五去宁波","source":"SELF"},
+   {"rawId":"r2","quote":"没有说过","source":"USER"},
+   {"rawId":"r3","quote":"已被撤回","source":"USER"},
+   {"rawId":"r4","quote":"真实但属于别人","source":"USER"}]','model',800,null),
+ ('v3','m-c97348d90b1f',1,'add','公开消息','[{"rawId":"r1","quote":"周五去宁波","source":"USER"}]','model',300,null);
+''');
+    final snapshot = await loadMemorySnapshot(dbPath: path, personaId: 'alice');
+    expect(
+      snapshot.facts.map((f) => f.id),
+      unorderedEquals(['m-a8f1fdb5c240', 'm-c97348d90b1f']),
+      reason: snapshot.note,
+    );
+    final history = await loadMemoryHistory(
+      'm-a8f1fdb5c240',
+      dbPath: path,
+      personaId: 'alice',
+    );
+    expect(history.map((v) => v.text), ['周六去宁波', '周五去宁波']);
+    expect(history.map((v) => v.at!.millisecondsSinceEpoch), [800, 200]);
+    expect(history.map((v) => v.sources.single.quote), ['改成周六了', '周五去宁波']);
+    expect(history.first.sources.single.at!.millisecondsSinceEpoch, 500);
+    expect(
+      await loadMemoryHistory('m-a8f1fdb5c240', dbPath: path, personaId: 'bob'),
+      isEmpty,
+    );
+    final shared = await loadMemoryHistory(
+      'm-c97348d90b1f',
+      dbPath: path,
+      personaId: 'bob',
+    );
+    expect(shared.single.sources, isEmpty);
+  });
+
+  test('分享只列本角色和公开正文，切换后拒绝旧选择，收件人各自保留', () async {
+    var persona = 'alice';
+    final source = TransferEngine(home: tmp.path, activePersona: () => persona);
+    await _sql(source.dbPath, '''
+$upgradeMemoryFixtureDdl
+update memory_fact set owner_key='alice';
+update memory_fact set owner_key='@public', scope='public' where id='m-c97348d90b1f';
+''');
+    final options = await source.shareableMemories();
+    expect(options, hasLength(2));
+    final secret = options.singleWhere((m) => m.id == 'm-a8f1fdb5c240');
+    persona = 'bob';
+    expect((await source.shareableMemories()).single.id, 'm-c97348d90b1f');
+    expect(
+      (await source.exportSharedMemory(tmp.path, TransferFormat.json, [
+        secret,
+      ])).ok,
+      isFalse,
+    );
+    persona = 'alice';
+    final share = await source.exportSharedMemory(
+      tmp.path,
+      TransferFormat.json,
+      [secret],
+    );
+    final file = File(share.path!);
+    final contents = await file.readAsString();
+    for (final private in ['alice', 'owner_key', '我叫小林', 'origin', 'r-1']) {
+      expect(contents, isNot(contains(private)));
+    }
+    final recipient = TransferEngine(
+      home: '${tmp.path}/recipient',
+      activePersona: () => persona,
+    );
+    await _seedDb(recipient.dbPath, withRows: false);
+    await _sql(recipient.dbPath, upgradeMemoryFixtureDdl);
+    for (final next in ['alice', 'bob', 'alice']) {
+      persona = next;
+      final result = await recipient.importPath(file.path);
+      expect(result.ok, isTrue, reason: result.message);
+      expect((await recipient.shareableMemories()).single.text, secret.text);
+    }
+    expect(
+      (await _sql(
+        recipient.dbPath,
+        'select owner_key from memory_fact order by owner_key;',
+      )).trim().split(RegExp(r'\s+')),
+      ['alice', 'bob'],
+    );
+    expect((await recipient.load()).raws, 0);
+  });
+
+  Future<void> runtime(TransferEngine instance, String mode) async {
+    await File(instance.dbPath).parent.create(recursive: true);
+    final run = await Process.run(
+      'node',
+      ['test/support/transfer_memory_runtime.mjs', mode, instance.dbPath],
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    );
+    expect(run.exitCode, 0, reason: '${run.stdout}\n${run.stderr}');
+  }
+
+  test('完整迁移保留同文不同角色、历次修改和原话归属，原话撞号可重复导入', () async {
+    await _sql(engine.dbPath, '''
+$upgradeMemoryFixtureDdl
+update memory_fact set owner_key='@unclaimed';
+update memory_fact set owner_key='alice', scope='private', text='周六去宁波', kind='episode',
+ trust_score=0.75, revisions=1, source_raw_id='r-1',
+ evidence='[{"rawId":"r-1","quote":"改成周六","source":"USER"},{"rawId":"r-2","quote":"宁波","source":"USER"}]'
+ where id='m-a8f1fdb5c240';
+update memory_fact set owner_key='bob', scope='group', scope_group='friends',text='周六去宁波'
+ where id='m-c97348d90b1f';
+update memory_raw set text='改成周六',meta='{"historyOwner":{"personaId":"alice"}}' where id='r-1';
+update memory_raw set role='user',text='去宁波',meta='{"historyOwner":{"personaId":"alice"}}' where id='r-2';
+insert into memory_raw (id,turn_id,role,text,created_at,redacted) values ('r3','t3','user','已撤回的句子',50,1);
+insert into memory_revision (id,fact_id,version,op,text,source_raw_id,evidence,by,replaced_at,superseded_by)
+values
+ ('v1','m-a8f1fdb5c240',1,'add','去宁波','r-2','[{"rawId":"r-2","quote":"去宁波","source":"USER"}]','model',100,2),
+ ('v2','m-a8f1fdb5c240',2,'correct','周六去宁波','r-1',
+  '[{"rawId":"r-1","quote":"改成周六","source":"USER"},{"rawId":"r-2","quote":"宁波","source":"USER"}]','model',400,null);
+''');
+    for (final format in [TransferFormat.markdown, TransferFormat.json]) {
+      final saved = await engine.exportMemory(tmp.path, format);
+      expect(saved.ok, isTrue, reason: saved.message);
+      final target = TransferEngine(
+        home: '${tmp.path}/restore-${format.name}',
+        activePersona: () => 'alice',
+      );
+      await runtime(target, 'empty');
+      await _sql(target.dbPath, '''
+insert into memory_raw (id,turn_id,role,text,created_at,meta) values
+ ('r-1','t-1','user','改成周六',${DateTime(2026, 11, 17, 20).millisecondsSinceEpoch},'{"historyOwner":{"personaId":"bob"}}'),
+ ('r-2','t-2','user','本机另一段话',150,'{"historyOwner":{"personaId":"alice"}}');
+''');
+      for (var i = 0; i < 2; i++) {
+        final imported = await target.importPath(saved.path!);
+        expect(imported.ok, isTrue, reason: imported.message);
+        expect(imported.count, i == 0 ? 3 : 0);
+      }
+      final history = await loadMemoryHistory(
+        'm-a8f1fdb5c240',
+        personaId: 'alice',
+        dbPath: target.dbPath,
+      );
+      expect(history.map((v) => v.at!.millisecondsSinceEpoch), [400, 100]);
+      expect(history.first.sources.map((e) => e.quote), ['改成周六', '宁波']);
+      expect(history.last.sources.single.quote, '去宁波');
+      expect((await target.shareableMemories()).single.id, 'm-a8f1fdb5c240');
+      final actual = await _sql(target.dbPath, '''
+select owner_key,scope,scope_group from memory_fact order by owner_key;
+select count(*) from memory_raw;
+select count(*) from memory_revision where source_raw_id like '%-import-%';
+select redacted from memory_raw where id='r3';
+select kind,trust_score,source_raw_id=json_extract(evidence,'\$[0].rawId') from memory_fact where owner_key='alice';
+''');
+      expect(actual.trim().split(RegExp(r'[\r\n]+')), [
+        '@unclaimed|private|',
+        'alice|private|',
+        'bob|group|friends',
+        '5',
+        '2',
+        '1',
+        'episode|0.75|1',
+      ]);
+    }
+  });
+
+  test('完整迁移不让待核实内容变成事实，不让过期心情复活，保留手工分池和历次原话', () async {
+    final source = TransferEngine(home: '${tmp.path}/source');
+    await runtime(source, 'seed');
+    for (final format in [TransferFormat.markdown, TransferFormat.json]) {
+      final saved = await source.exportMemory(tmp.path, format);
+      expect(saved.ok, isTrue, reason: saved.message);
+      final target = TransferEngine(home: '${tmp.path}/fresh-${format.name}');
+      await runtime(target, 'empty');
+      for (var i = 0; i < 2; i++) {
+        final imported = await target.importPath(saved.path!);
+        expect(imported.ok, isTrue, reason: imported.message);
+        expect(imported.count, i == 0 ? 3 : 0);
+        if (i == 0) {
+          await _sql(
+            target.dbPath,
+            "update memory_pool set note='本机手工备注' where fact_id='home';",
+          );
+        }
+      }
+      await runtime(target, 'check');
+      if (format == TransferFormat.json) {
+        final payload = await File(saved.path!).readAsString();
+        final bad = jsonDecode(payload) as Map;
+        (bad['facts'] as List).last['origin']['assignment']['pool'] = 'unknown';
+        final damaged = File('${tmp.path}/invalid-pool.json');
+        await damaged.writeAsString(jsonEncode(bad));
+        final blank = TransferEngine(home: '${tmp.path}/rollback');
+        await runtime(blank, 'empty');
+        final failed = await blank.importPath(damaged.path);
+        expect(failed.ok, isFalse);
+        expect(failed.message, contains('记忆池归属无效'));
+        final broken = jsonDecode(payload) as Map;
+        final home = (broken['facts'] as List).firstWhere(
+          (f) => f['id'] == 'home',
+        );
+        (home['origin']['versions'] as List).last['text'] = '和当前正文不符';
+        await damaged.writeAsString(jsonEncode(broken));
+        final mismatch = await blank.importPath(damaged.path);
+        expect(mismatch.ok, isFalse);
+        expect(mismatch.message, contains('记忆内容与修改记录不一致'));
+        await runtime(blank, 'empty');
+      }
+    }
+    await _sql(source.dbPath, 'drop view v_memory_pools;');
+    final partial = await source.exportMemory(tmp.path, TransferFormat.json);
+    expect(partial.ok, isFalse);
+    expect(partial.message, contains('丢失分池信息'));
+  });
+
   test('分享只带选中的正文，复制两次也各自有独立目录', () async {
     final output = await Directory('${tmp.path}/share').create();
     final selected = (await engine.shareableMemories()).singleWhere(
@@ -66,7 +299,9 @@ void main() {
     await _seedDb(other.dbPath, withRows: false);
     final paths = <String>{};
     for (final format in [TransferFormat.json, TransferFormat.markdown]) {
-      final share = await engine.exportSharedMemory(output.path, format, [selected]);
+      final share = await engine.exportSharedMemory(output.path, format, [
+        selected,
+      ]);
       expect(share.ok, isTrue, reason: share.message);
       final file = File(share.path!);
       expect(paths.add(file.parent.path), isTrue);
@@ -204,7 +439,10 @@ void main() {
 
   test('Markdown 迁移也带回原文表，不留下悬空的来源编号', () async {
     final out = await Directory('${tmp.path}/md-raw').create();
-    final exported = await engine.exportMemory(out.path, TransferFormat.markdown);
+    final exported = await engine.exportMemory(
+      out.path,
+      TransferFormat.markdown,
+    );
     final text = File(exported.path!).readAsStringSync();
     expect(text, contains('<!-- ondra:memory_raw '));
 
@@ -941,8 +1179,7 @@ void main() {
 /// 跨平台解析 sqlite3：优先产品同款 `ondraSqliteCli`（env → 随包 → 各平台常见位置 → PATH）。
 /// 找不到才抛——本机没有 sqlite3 时这组「真库往返」测试没有意义。
 String get _sqliteCli =>
-    ondraSqliteCli ??
-    (throw StateError('缺少 sqlite3 命令行工具：导入导出真库测试需要它'));
+    ondraSqliteCli ?? (throw StateError('缺少 sqlite3 命令行工具：导入导出真库测试需要它'));
 
 Future<String> _sql(String path, String sql) async {
   // SQL 走 stdin、输出按 UTF-8 解码：Windows 上把 SQL 当命令行参数会被按系统
@@ -963,7 +1200,8 @@ Future<String> _sql(String path, String sql) async {
 Future<void> _seedDb(String dbPath, {bool withRows = true}) async {
   await Directory(File(dbPath).parent.path).create(recursive: true);
 
-  const schema = '''
+  const schema =
+      '''
 create table memory_fact (
   id text primary key not null, kind text not null, category text not null,
   channel text not null, text text not null, summary text, subject text,
@@ -973,7 +1211,7 @@ create table memory_fact (
   revisions integer not null default 0, created_at integer not null,
   last_seen_at integer not null, last_hit_at integer, archived integer not null default 0,
   sealed integer not null default 0, source_raw_id text, old_text text, evidence text,
-  ${memoryFactNewColumns}
+  $memoryFactNewColumns
   tags text
 ) strict;
 create table memory_raw (
@@ -986,7 +1224,8 @@ create table memory_link (
   last_fired_at integer not null, decayed_at integer not null,
   created_at integer not null, approved integer not null, surreal integer not null
 ) strict;
-''' + '\n' + memoryViewDdl;
+$memoryViewDdl
+''';
 
   final b = StringBuffer(schema);
   if (withRows) {

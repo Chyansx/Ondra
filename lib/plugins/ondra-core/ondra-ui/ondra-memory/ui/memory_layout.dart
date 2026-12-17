@@ -62,6 +62,7 @@ MemoryPoint _pointAt(MemoryRecord fact, int index, int total, List<int> links) {
   final y = (0.5 + radius * math.sin(angle) * 0.86).clamp(0.09, 0.91);
 
   return MemoryPoint(
+    record: fact,
     label: _shorten(fact.text),
     kind: _kindOf(fact.category),
     x: x,
@@ -70,7 +71,7 @@ MemoryPoint _pointAt(MemoryRecord fact, int index, int total, List<int> links) {
     // 也得看得见，否则「她记得但想不起来」这件事在图上消失了。
     strength: (0.24 + 0.76 * (fact.salience / 100)).clamp(0.2, 1.0),
     links: links,
-    recalledAt: _recalledAt(fact.lastHitAt ?? fact.createdAt),
+    recalledAt: _recalledAt(fact.lastHitAt),
   );
 }
 

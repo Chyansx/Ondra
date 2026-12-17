@@ -53,6 +53,10 @@ TABLE_OWNERS: dict[str, tuple[str, ...]] = {
     'memory_timeline': (NODE_ONLY,),
     'memory_tombstone': (NODE_ONLY,),
     'memory_revision': (NODE_ONLY,),
+    'memory_pool': (NODE_ONLY,),
+    # 仅可提交给内核定义的导入入口。历史和分池两张基表仍禁止 Dart 直接写入。
+    'v_restore_memory_version': ('ondra-transfer',),
+    'v_restore_memory_pool': ('ondra-transfer',),
     'memory_clue': (NODE_ONLY,),
     'memory_progress': (NODE_ONLY,),
     'memory_fts': (NODE_ONLY,),

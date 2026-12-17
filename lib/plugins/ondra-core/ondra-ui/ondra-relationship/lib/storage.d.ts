@@ -24,6 +24,11 @@ export declare function encode(row: RelationRow): {
     intimacy: number;
     familiarity: number;
     interactions: number;
+    contact_days: number;
+    last_active_day: number;
+    segment_units: number;
+    segment_active_ms: number;
+    heart_talks: number;
     stage: number;
     stage_since: number;
     known_days: number;

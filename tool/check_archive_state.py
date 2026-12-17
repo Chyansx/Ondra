@@ -94,7 +94,7 @@ for state, allowed in EXPECT_TRANSITIONS.items():
 
 # ── 3. 真跑一遍全部边界 ─────────────────────────────────────────────────
 PROBE = f"""
-const m = await import('file://{MODULE}');
+const m = await import('{MODULE.as_uri()}');
 
 // 水位：逐个边界点，含边界值本身
 const levels = [0, 0.5, 0.6999999, 0.70, 0.75, 0.7999999, 0.80, 0.95, 1.0]

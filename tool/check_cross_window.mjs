@@ -21,8 +21,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const REPO = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
-const ONDRA = join(REPO, 'plugin-profile/node_modules/@ondra');
+const ONDRA = new URL('../plugin-profile/node_modules/@ondra', import.meta.url).href;
 const REAL_DB = join(process.env.HOME ?? '', '.ondra/user/ondra.db');
 /** 手册 §6.7.2 注入口径：只取她写的（`by='model'`），且排除 group。 */
 const INJECT_SCOPES = ['private', 'owner', 'public'];

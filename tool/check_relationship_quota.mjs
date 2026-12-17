@@ -1,17 +1,5 @@
 #!/usr/bin/env node
-/**
- * W15 门禁：关系开关要管住写，额度要落库。
- *
- * 官方审查的三条实测：
- * 1. 「关闭关系后一条回复仍把信任值从 0.06 涨到 0.07」——开关关的是展示，管不住写；
- * 2. 「每日额度只在内存」——所谓额度重启即归零；
- * 3. 「同日保留数据库重建服务后又能涨」——重建一次服务就能再刷一轮，额度等于不存在。
- *
- * 手册验收：关开关聊天零增长；重开并达上限后重启，次日才恢复额度。
- *
- * 这里用内存版假 store 模拟真表（`ensureTable` / `select` / `upsert` / `runSql`），
- * 「重启」= 拿同一个 store 新建一个 `RelationshipService`——正是官方那一步。
- */
+/** W15 门禁。离线检查关系开关、进展持久化、回执去重及独立的主动额度。 */
 const ONDRA = 'plugin-profile/node_modules/@ondra';
 let ok = 0;
 const fails = [];
@@ -85,42 +73,36 @@ eq('连打三轮也不动（0.06 那个现象）', offService.read().trust, 0.05
 eq('关着时主动开口被拒', offService.mayProactive().reason, '已关闭');
 
 const onService = makeService(store1, { enable: true });
-onService.touch();
-// 浮点累加：0.05 + 0.01 = 0.060000000000000005，比较时按 4 位小数。
-eq('打开后才涨', Number(onService.read().trust.toFixed(4)), 0.06);
+onService.recordExchange('a', 'first', false, clock, 6);
+check('打开后正常增长', onService.read('owner:a').familiarity > 0.05);
 
-// ── §2 额度落库：重建服务后不重置 ────────────────────────────────────────
+// 重启后沿用原来读数，主动额度与连续相处独立。
 clock = day1;
 const store2 = makeStore();
 const first = makeService(store2);
-eq('首轮 0.05', first.read().trust, 0.05);
-for (let i = 0; i < 6; i += 1) first.touch();
-eq('单日上限 0.06（6 × 0.01 被夹住）', Number(first.read().trust.toFixed(4)), 0.11);
-
-// 「重启」：同一个库，新实例。
+for (let i = 0; i < 6; i += 1) first.touch('owner', String(i), false, clock, 8);
+const afterSix = first.read();
 const second = makeService(store2);
-eq('重建服务不重置当日已加信任', Number(second.read().trust.toFixed(4)), 0.11);
-second.touch();
-eq('重启后同一天再聊也不涨', Number(second.read().trust.toFixed(4)), 0.11);
-
-// 次日：额度恢复。
+eq('重建服务保持四维与相处记录', second.read(), afterSix);
+const seven = second.touch('owner', '6', false, clock, 8);
+check('同一时刻继续表达只累计内容，不虚增交流时长', seven.familiarity > afterSix.familiarity && seven.intimacy === afterSix.intimacy);
+eq('原地多聊不产生额外相处天数', seven.trust, afterSix.trust);
 clock = day2;
-second.touch();
-eq('次日恢复额度（+0.01）', Number(second.read().trust.toFixed(4)), 0.12);
+check('次日回访增加信任', second.touch().trust > seven.trust);
 clock = day1;
 
 // ── §3 已处理回复编号：同一条回复只算一次 ────────────────────────────────
 const store3 = makeStore();
 const dupService = makeService(store3);
-dupService.touch(undefined, 's1:7');
-const afterOne = dupService.read().trust;
+dupService.touch('owner', 's1:7', false, clock, 12);
+const afterOne = dupService.read().familiarity;
 const updatedAt = dupService.read().updatedAt;
 clock += 1;
-dupService.touch(undefined, 's1:7');
-eq('同一条回复重复投递只算一次', dupService.read().trust, afterOne);
+dupService.touch('owner', 's1:7', false, clock, 12);
+eq('同一条回复重复投递只算一次', dupService.read().familiarity, afterOne);
 eq('重复投递不刷新 updatedAt', dupService.read().updatedAt, updatedAt);
-dupService.touch(undefined, 's1:8');
-check('换一条回复照常计入', dupService.read().trust > afterOne, `${dupService.read().trust} vs ${afterOne}`);
+dupService.touch('owner', 's1:8', false, clock, 8);
+check('换一条回复照常计入', dupService.read().familiarity > afterOne);
 
 // ── §4 主动额度：预留 → 确认/释放，且重启不复活 ─────────────────────────
 clock = day1;
@@ -159,11 +141,17 @@ const utcJustAfter = Date.UTC(2026, 11, 9, 0, 1, 0);
 const store5 = makeStore();
 clock = utcNearMidnight;
 const tzService = makeService(store5);
-tzService.touch();
+tzService.touch('owner', 'before', false, clock, 4);
 const beforeMidnight = tzService.read().trust;
 clock = utcJustAfter;
-tzService.touch();
-check('UTC 跨日才恢复额度', tzService.read().trust > beforeMidnight, `${tzService.read().trust} vs ${beforeMidnight}`);
+const afterMidnight = tzService.touch('owner', 'after', false, clock, 4);
+const crossedLocalDay = new Date(utcNearMidnight).toDateString() !== new Date(utcJustAfter).toDateString();
+eq('跨 UTC 午夜的额度日始终分开', [
+  tzService.readDaily('owner', '2026-12-08').lastReplyKey,
+  tzService.readDaily('owner', '2026-12-09').lastReplyKey,
+], ['before', 'after']);
+eq('只有跨本地日期才算回访', afterMidnight.knownDays, crossedLocalDay ? 2 : 1);
+eq('信任按本地活跃日增长', afterMidnight.trust > beforeMidnight, crossedLocalDay);
 
 // ── §6 契约面 ────────────────────────────────────────────────────────────
 const { RELATIONSHIP_DAILY_TABLE, TABLE_RELATIONSHIP_DAILY, utcDayOf: utcDay } = await import(`./../${ONDRA}/cordis-plugin-ondra-relationship/lib/types.js`);

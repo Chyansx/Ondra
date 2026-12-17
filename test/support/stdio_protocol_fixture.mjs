@@ -121,6 +121,10 @@ lines.on('line', line => {
     event(params.sessionId, 'turn/end', {messageId: expected, reason: {kind: 'aborted'}});
     return result(id, {status: 'cancelled'});
   }
+  if (method === 'ondra/memory/archive') {
+    result(id, params.action === 'list' ? {items: []} : {restored: false});
+    return;
+  }
   if (method === 'ondra/model/warmup') {
     if (scenario === 'warmup-hang') return;
     if (scenario === 'warmup-empty') return fail(id, '模型预热没有返回正文');

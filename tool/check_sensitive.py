@@ -108,7 +108,7 @@ CASES = [
 CASES.append(('身份证 110101199003071234，密码是 abc123', 0.1, False))
 
 script = f"""
-const m = await import('file://{CORE}/sensitive.js');
+const m = await import('{CORE.as_uri()}/sensitive.js');
 const cases = {json.dumps([c[0] for c in CASES], ensure_ascii=False)};
 console.log(JSON.stringify(cases.map(t => {{ const r = m.judgeSensitive(t); return {{ trustScore: r.trustScore, conflictFlag: r.conflictFlag, hits: r.hits }}; }})));
 """
@@ -164,7 +164,7 @@ else:
     tmpdir = tempfile.mkdtemp(prefix='sensitive-')
     audit_path = os.path.join(tmpdir, 'logs', 'audit_log.jsonl')
     probe = f"""
-const m = await import('file://{CORE}/repository.js');
+const m = await import('{CORE.as_uri()}/repository.js');
 const rows = new Map();
 const store = {{
   state: 'open',
@@ -178,15 +178,15 @@ const store = {{
 const log = {{ warn() {{}}, info() {{}}, debug() {{}}, error() {{}} }};
 const repo = new m.MemoryRepository(store, {{ maxTextChars: 500, maxSummaryChars: 100, defaultChannel: 'fact' }}, log, () => 1700000000000, {{ auditPath: {json.dumps(audit_path)} }});
 repo.ready = true;
-rows.set('m-s1', {{ id: 'm-s1', text: '密码是 abc123', trust_score: 0.1, conflict_flag: 1 }});
-rows.set('m-s2', {{ id: 'm-s2', text: '普通', trust_score: 1.0, conflict_flag: 0 }});
+rows.set('m-s1', {{ id: 'm-s1', owner_key: '@local', text: '密码是 abc123', trust_score: 0.1, conflict_flag: 1 }});
+rows.set('m-s2', {{ id: 'm-s2', owner_key: '@local', text: '普通', trust_score: 1.0, conflict_flag: 0 }});
 const r1 = repo.releaseTrust('m-s1', '用户确认是示例');
 const after = rows.get('m-s1');
 const r2 = repo.releaseTrust('m-s1', '再解一次');
 const r3 = repo.releaseTrust('m-s2', '本来就不敏感');
 let threw = false;
 try {{ repo.releaseTrust('m-s1', ''); }} catch (e) {{ threw = true; }}
-const a = await import('file://{CORE}/audit.js');
+const a = await import('{CORE.as_uri()}/audit.js');
 const lines = a.readAudit({json.dumps(audit_path)});
 console.log(JSON.stringify({{
   released: r1.released, trust: after.trust_score, conflict: after.conflict_flag,

@@ -182,8 +182,8 @@ import subprocess
 tmpdir = tempfile.mkdtemp(prefix='auditlog-')
 target = os.path.join(tmpdir, 'logs', 'audit_log.jsonl')
 script = f"""
-const m = await import('file://{AUDIT_JS}');
-const p = '{target}';
+const m = await import('{AUDIT_JS.as_uri()}');
+const p = {json.dumps(target)};
 const e1 = m.buildAuditEntry({{ ts: 1700000000000, actor: 'user', action: 'node-create', target: 'm-1', detail: '新增', after: '正文' }});
 m.appendAudit(p, e1);
 const e2 = m.buildAuditEntry({{ ts: 1700000000001, actor: 'user', action: 'node-delete', target: 'm-1', detail: '忘记', before: '正文' }});
