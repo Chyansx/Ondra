@@ -5,6 +5,7 @@ import '../../../../../app/home_dir.dart';
 import '../../../../../app/sqlite_cli.dart';
 import '../../ondra-settings/ondra-persona/ui/persona_client.dart';
 import '../../ondra-settings/ui/profile_config.dart';
+import 'chat_client.dart';
 
 /// 右栏只读当前角色的内核视图。旧库没有新增的三个维度，保留空值。
 class RelationshipReading {
@@ -64,7 +65,16 @@ Future<RelationshipReading?> _loadForRail() async {
       personaClient.pendingPackChange) {
     return null;
   }
-  return loadRelationship(personaId: personaClient.active.id);
+  final role = chatClient.desktopScope;
+  if (role == null &&
+      (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+    return null;
+  }
+  return loadRelationship(
+    personaId: role?.id ?? personaClient.active.id,
+    dbPath: role?.database,
+    allowLegacy: role?.original ?? true,
+  );
 }
 
 /// 右栏用的读数入口。改这个变量等于换数据源（测试、预览、离线）。
@@ -74,6 +84,7 @@ RelationshipLoader relationshipLoader = _loadForRail;
 Future<RelationshipReading?> loadRelationship({
   String? dbPath,
   String? personaId,
+  bool allowLegacy = true,
 }) async {
   final path = dbPath ?? _defaultDbPath();
   if (!File(path).existsSync()) return null;
@@ -88,11 +99,26 @@ Future<RelationshipReading?> loadRelationship({
       // 角色标识只在 Dart 中比较，不拼接到 SQL。
       "select * from v_relationship where peer_id = 'owner' or peer_id like 'owner:%'",
     );
-    final row = rows.where((item) {
-      final bound = item['persona_id'];
-      if (bound != null && bound != '') return bound == personaId;
-      return item['peer_id'] == 'owner';
-    }).firstOrNull;
+    final exact = rows
+        .where(
+          (item) =>
+              personaId != null &&
+              personaId.isNotEmpty &&
+              item['persona_id'] == personaId,
+        )
+        .firstOrNull;
+    final row =
+        exact ??
+        (allowLegacy
+            ? rows
+                  .where(
+                    (item) =>
+                        (item['persona_id'] == null ||
+                            item['persona_id'] == '') &&
+                        item['peer_id'] == 'owner',
+                  )
+                  .firstOrNull
+            : null);
     if (row == null) return null;
     final stage = _int(row['stage'], 0);
     if (stage < 1 || stage > 5) return null;

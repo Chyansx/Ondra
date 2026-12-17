@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/memory_views.dart';
 
+import 'package:ondra/app/home_dir_io.dart';
 import 'package:ondra/app/sqlite_cli.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-backup/ui/backup_actions.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-backup/ui/backup_model.dart';
@@ -167,6 +168,52 @@ plugins:
     expect(snap.bootIssues.first.isError, isTrue);
     expect(snap.bootIssues.length, 2);
     expect(snap.bootClean, isFalse);
+  });
+
+  test('切换时已发出的情绪读取归原会话，新角色无情绪库时不借用原角色的情绪', () async {
+    final shared = '${tmp.path}/.ondra/user/ondra.db';
+    final other = File(
+      '${tmp.path}/.ondra/user/desktop-roles/role-second/user/emotion.db',
+    );
+    await _seedDb(shared, now: now);
+    await other.parent.create(recursive: true);
+    for (final (db, energy) in [(shared, 16), (other.path, 92)]) {
+      await _runSql(db, '''
+create view v_emotion_current as select 0.6 pleasure, 0.5 arousal,
+  0.2 dominance, 0.3 mood, $energy energy, 0.4 tension, '[]' labels,
+  ${now.millisecondsSinceEpoch} updated_at;
+''');
+    }
+    final saved = chatClient;
+    ChatClient client(String id) => ChatClient(
+      desktopScope: (
+        id: id,
+        database: shared,
+        emotionDatabase: id == 'first' ? shared : other.path,
+        original: id == 'first',
+        sessions: () => <String>{},
+      ),
+    );
+    final first = client('first');
+    final second = client('second');
+    debugSetMobileHomeForTest(tmp.path);
+    addTearDown(() {
+      foregroundChat.value = saved;
+      debugSetMobileHomeForTest(null);
+      first.dispose();
+      second.dispose();
+    });
+    foregroundChat.value = first;
+    final a = loadStatus(now: () => now);
+    foregroundChat.value = second;
+    final b = loadStatus(now: () => now);
+    expect((await a).emotion?.energy, 16);
+    expect((await b).emotion?.energy, 92);
+    await other.delete();
+    expect((await loadStatus(now: () => now)).emotion, isNull);
+    expect(other.existsSync(), isFalse);
+    foregroundChat.value = first;
+    expect((await loadStatus(now: () => now)).emotion?.energy, 16);
   });
 
   test('情绪表有值就出读数，零行时给的是空而不是 0', () async {

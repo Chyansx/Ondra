@@ -7,7 +7,6 @@ import '../../../../../design/text_i18n.dart';
 
 import '../../../../../design/dialog.dart';
 import '../../../../../design/primitives.dart';
-import '../../ondra-settings/ondra-persona/ui/persona_client.dart';
 import 'memory_history.dart';
 import 'memory_archive.dart';
 import 'memory_scope.dart';
@@ -83,7 +82,7 @@ class _MemoryPageState extends State<MemoryPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _persona = currentMemoryPersona;
-    personaClient.addListener(_personaChanged);
+    memoryScopeChanges.addListener(_personaChanged);
     _refreshTimer = Timer.periodic(widget.refreshInterval, (_) => _load());
     _load();
   }
@@ -155,7 +154,7 @@ class _MemoryPageState extends State<MemoryPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    personaClient.removeListener(_personaChanged);
+    memoryScopeChanges.removeListener(_personaChanged);
     _refreshTimer?.cancel();
     _pulse.dispose();
     super.dispose();

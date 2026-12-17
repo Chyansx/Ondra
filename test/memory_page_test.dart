@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_client.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-memory/ui/memory_history.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-memory/ui/memory_archive.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-memory/ui/memory_scope.dart';
@@ -12,6 +14,20 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ondra/design/theme.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-memory/ui/memory_page.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-memory/ui/memory_types.dart';
+
+ChatClient _role(String id) {
+  final client = ChatClient(
+    desktopScope: (
+      id: id,
+      database: 'test.db',
+      emotionDatabase: 'test-emotion.db',
+      original: false,
+      sessions: () => <String>{},
+    ),
+  );
+  addTearDown(client.dispose);
+  return client;
+}
 
 /// 星图停留时的自动重读：新增记忆即使页面一直开着，也会在下一轮点亮。
 void main() {
@@ -58,6 +74,65 @@ void main() {
   });
 
   tearDown(() => memorySnapshotLoader = originalLoader);
+
+  testWidgets('桌面恢复未绑定时隐藏旧记忆，切换会话关闭来源且不接收迟到的结果', (tester) async {
+    await tester.runAsync(personaClient.load);
+    expect(personaClient.packs, isNotEmpty, reason: personaClient.error);
+    final placeholder = chatClient;
+    expect(currentMemoryPersona, isNull);
+    final a = _role('role-a');
+    final b = _role('role-b');
+    final history = memoryHistoryLoader;
+    addTearDown(() {
+      foregroundChat.value = placeholder;
+      memoryHistoryLoader = history;
+    });
+    final lateRead = Completer<MemorySnapshot>();
+    var reads = 0;
+    memoryHistoryLoader = (_) async => const [];
+    memorySnapshotLoader = () async {
+      switch (currentMemoryPersona) {
+        case 'role-a':
+          return ++reads == 1 ? first : lateRead.future;
+        case 'role-b':
+          return MemorySnapshot(facts: [second.facts.last], links: const []);
+        default:
+          return const MemorySnapshot(facts: [], links: []);
+      }
+    };
+    foregroundChat.value = a;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ondraTheme(Brightness.light),
+        home: const Material(child: MemoryPage()),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('旧记忆。'), findsWidgets);
+    await tester.tap(find.text('来源与变更'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 12));
+    expect(reads, 2);
+    expect(find.byType(MemoryHistoryDialog), findsOneWidget);
+
+    foregroundChat.value = placeholder;
+    expect(currentMemoryPersona, isNull);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(MemoryHistoryDialog), findsNothing);
+    expect(find.text('旧记忆。'), findsNothing);
+
+    foregroundChat.value = b;
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('刚新增的记忆。'), findsWidgets);
+    lateRead.complete(first);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('旧记忆。'), findsNothing);
+    expect(find.text('刚新增的记忆。'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('定时读取后新增高分记忆，保留原来的选中项', (tester) async {
     tester.view.physicalSize = const Size(960, 660);
@@ -236,6 +311,9 @@ void main() {
         await font.load();
       }
     });
+    final saved = chatClient;
+    foregroundChat.value = _role('archive-role');
+    addTearDown(() => foregroundChat.value = saved);
     final owner = currentMemoryPersona;
     expect(owner, isNotNull, reason: personaClient.error);
     final writes = <Map<String, dynamic>>[];
@@ -334,7 +412,9 @@ void main() {
     tester.view.physicalSize = const Size(320, 480);
     await tester.pump();
     expect(tester.takeException(), isNull);
-    await tap('关闭');
+    foregroundChat.value = saved;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('记忆归档'), findsNothing);
   });
 }

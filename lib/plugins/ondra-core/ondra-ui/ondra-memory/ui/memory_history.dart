@@ -4,7 +4,6 @@ import '../../../../../design/dialog.dart';
 import '../../../../../design/skin.dart';
 import '../../../../../design/text_i18n.dart';
 import '../../../../../design/tokens.dart';
-import '../../ondra-settings/ondra-persona/ui/persona_client.dart';
 import 'memory_scope.dart';
 import 'memory_source.dart';
 import 'memory_types.dart';
@@ -32,18 +31,18 @@ class _MemoryHistoryDialogState extends State<MemoryHistoryDialog> {
   @override
   void initState() {
     super.initState();
-    personaClient.addListener(_checkPersona);
+    memoryScopeChanges.addListener(_checkPersona);
   }
 
   void _checkPersona() {
     if (widget.persona == currentMemoryPersona) return;
-    personaClient.removeListener(_checkPersona);
+    memoryScopeChanges.removeListener(_checkPersona);
     OndraDialog.close(context);
   }
 
   @override
   void dispose() {
-    personaClient.removeListener(_checkPersona);
+    memoryScopeChanges.removeListener(_checkPersona);
     super.dispose();
   }
 

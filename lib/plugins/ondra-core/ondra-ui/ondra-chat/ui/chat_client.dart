@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart' show ChangeNotifier;
+import 'package:material_ui/material_ui.dart' show ChangeNotifier, ValueNotifier;
 
 import '../../../../../app/data_maintenance.dart';
 import '../../../../../app/demo_flag.dart';
@@ -10,6 +10,15 @@ import 'speech_plan.dart';
 import 'chat_history.dart';
 import 'chat_history_store.dart';
 import 'withdrawal_source_error.dart';
+
+/// Read-only identity of a role's client, including while its process sleeps.
+typedef DesktopChatScope = ({
+  String id,
+  String database,
+  String emotionDatabase,
+  bool original,
+  Set<String> Function() sessions,
+});
 
 /// 对话客户端：右栏与 DSH 内核之间的唯一通道。
 ///
@@ -25,6 +34,7 @@ class ChatClient extends ChangeNotifier {
     DshTransport? transport,
     SpeechSink? speaker,
     ChatHistoryStore? history,
+    this.desktopScope,
     bool speakReplies = false,
   })  : _transport = transport ?? const UnavailableTransport(),
         _history = history ?? defaultChatHistoryStore(),
@@ -80,7 +90,21 @@ class ChatClient extends ChangeNotifier {
 
   DshTransport _transport;
 
+  /// A completed reply is delivered once, independent of how many bubbles
+  /// were streamed. The desktop inbox owns notifications and unread markers.
+  void Function(String text, bool proactive)? onDelivery;
+  void Function(String reason)? onSendFailure;
+  final DesktopChatScope? desktopScope;
+  String composerDraft = '';
+  bool updatingPersona = false;
+
   Future<Map<String, dynamic>> dailyLife(Map<String, Object?> request) {
+    if (maintenance || updatingPersona) {
+      return Future.error(StateError('正在维护资料或更新人设，请稍后重试。'));
+    }
+    if (desktopScope != null && !identical(this, chatClient)) {
+      return Future.error(StateError('角色已经切换，请重新打开生活表。'));
+    }
     final transport = _transport;
     if (transport is DailyLifeTransport) {
       return (transport as DailyLifeTransport).dailyLife(request);
@@ -134,6 +158,7 @@ class ChatClient extends ChangeNotifier {
         _messages.add(ChatMessage(role: ChatRole.assistant, text: part));
       }
       _hasCompletedTurn = true;
+      onDelivery?.call(record.text, true);
       notifyListeners();
       lastPersist = _history.append([record]);
       await lastPersist;
@@ -240,6 +265,12 @@ class ChatClient extends ChangeNotifier {
   bool _withdrawalSourceUnavailable = false;
   bool _connected = false;
   bool get connected => _connected;
+
+  void markDisconnected(String reason) {
+    _connected = false;
+    _offlineReason = reason;
+    notifyListeners();
+  }
   bool get maintenance => dataMaintenance.locked;
 
   ChatUsage _usage = const ChatUsage();
@@ -416,8 +447,9 @@ class ChatClient extends ChangeNotifier {
   /// 不提示，用户只看到「点了没反应」。这里把两条语义真的做出来，
   /// 而「排队」这件事必须在客户端做——内核的发送通道一次只接一轮，
   /// 它不知道用户在这一轮里又敲了几句。
-  /// 返回本轮结果：界面据此决定是否把已清掉的草稿恢复回来。
+  /// 返回本次提交的结果。失败草稿由该客户端的输入框单独认领。
   Future<SendOutcome> send(String text) async {
+    if (updatingPersona) return SendOutcome.rejected;
     if (dataMaintenance.locked) {
       _offlineReason = '数据维护期间暂停发送，完成后可重试；输入与附件未清除。';
       notifyListeners();
@@ -610,7 +642,11 @@ class ChatClient extends ChangeNotifier {
         // 所以交给通知中心去合并（同一应用连发会被折叠成一条）。
         //
         // 只在**正常有回答**时发：空回答与报错下面各有自己的分支。
-        OndraNotify.tell('空谷回你了', _preview(reply.text));
+        if (onDelivery case final deliver?) {
+          deliver(_preview(reply.text), false);
+        } else {
+          OndraNotify.tell('空谷回你了', _preview(reply.text));
+        }
       }
       // 朗读（W10）：**在正常有回答、且这一轮没被顶掉的路径上**才念。
       //
@@ -643,7 +679,11 @@ class ChatClient extends ChangeNotifier {
       }
       // 出错也要说：用户可能已经切走了，回来只看到一条红色的系统消息
       // 而不知道是几分钟前就发生了。
-      OndraNotify.tell('这一轮没走通', '$e');
+      if (onSendFailure case final failed?) {
+        failed('$e');
+      } else {
+        OndraNotify.tell('这一轮没走通', '$e');
+      }
       // 这一轮的用户气泡也撤掉：发送没被受理，留一条「我发过」的假记录，
       // 再配上草稿恢复，用户会以为自己发了两遍。
       _messages.removeWhere((message) => identical(message, userMessage));
@@ -665,7 +705,10 @@ class ChatClient extends ChangeNotifier {
         _firstTurnHintTimer?.cancel();
         _firstTurnHintTimer = null;
         _busy = false;
-        _lastFailedDraft = draftSnapshotForFailure;
+        // 切走后输入框可能尚未领回失败草稿，队列里后续成功的发送不能清掉它。
+        if (draftSnapshotForFailure != null) {
+          _lastFailedDraft = draftSnapshotForFailure;
+        }
         notifyListeners();
       }
     }
@@ -740,6 +783,10 @@ class ChatClient extends ChangeNotifier {
   Future<void> closeTransport() async {
     await _transport.close();
     await lastPersist;
+    if (_connected) {
+      _connected = false;
+      notifyListeners();
+    }
   }
 
   // 重连与首次连接使用同一套模型就绪检查，失败时保留待重载标记。
@@ -779,6 +826,7 @@ class ChatClient extends ChangeNotifier {
   }
 
   void _resetConversation() {
+    composerDraft = '';
     _firstTurnHintTimer?.cancel();
     _firstTurnHintTimer = null;
     _hasCompletedTurn = false;
@@ -1115,13 +1163,15 @@ class UnavailableTransport implements DshTransport {
   bool get isConnected => false;
 }
 
-/// 全局客户端。装配时由 `ondra-dsh` 插件换掉传输层。
-final ChatClient chatClient = _desktopChatClient();
+/// Only the foreground selection is global. All mutable turn state remains
+/// inside the originating client, including pending sends and speech.
+final foregroundChat = _foreground();
+ChatClient get chatClient => foregroundChat.value;
 
-ChatClient _desktopChatClient() {
-  final client = ChatClient(speakReplies: settingsClient.boolean('voice.tts'));
+ValueNotifier<ChatClient> _foreground() {
+  final selection = ValueNotifier(ChatClient(speakReplies: settingsClient.boolean('voice.tts')));
   settingsClient.addListener(() {
-    client.speakReplies = settingsClient.boolean('voice.tts');
+    selection.value.speakReplies = settingsClient.boolean('voice.tts');
   });
-  return client;
+  return selection;
 }

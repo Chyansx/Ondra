@@ -29,6 +29,7 @@ class RelationshipBuilder extends StatelessWidget {
 }
 
 class _RelationshipSource extends ChangeNotifier {
+  ChatClient? _client;
   RelationshipReading? reading;
   bool loaded = false;
   late bool _busy;
@@ -40,11 +41,9 @@ class _RelationshipSource extends ChangeNotifier {
     final first = !hasListeners;
     super.addListener(listener);
     if (!first) return;
-    _busy = chatClient.busy;
-    _connected = chatClient.connected;
     personaClient.addListener(_onPersonaChanged);
-    chatClient.addListener(_onChatChanged);
-    _load();
+    foregroundChat.addListener(_bind);
+    _bind();
   }
 
   @override
@@ -52,10 +51,22 @@ class _RelationshipSource extends ChangeNotifier {
     super.removeListener(listener);
     if (hasListeners) return;
     personaClient.removeListener(_onPersonaChanged);
-    chatClient.removeListener(_onChatChanged);
+    foregroundChat.removeListener(_bind);
+    _client?.removeListener(_onChatChanged);
+    _client = null;
     _request++;
     reading = null;
     loaded = false;
+  }
+
+  void _bind() {
+    _client?.removeListener(_onChatChanged);
+    _client = chatClient..addListener(_onChatChanged);
+    _busy = chatClient.busy;
+    _connected = chatClient.connected;
+    reading = null;
+    loaded = false;
+    _load();
   }
 
   void _onChatChanged() {

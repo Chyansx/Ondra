@@ -1,10 +1,20 @@
+import 'package:flutter/foundation.dart' show Listenable;
+
+import '../../ondra-chat/ui/chat_client.dart';
+import '../../ondra-chat/ui/transport/stdio_transport.dart';
 import '../../ondra-settings/ondra-persona/ui/persona_client.dart';
 
-/// 正在切换时，配置里的目标与正在工作的角色不同，暂不读取任何一方的私有记忆。
-String? get currentMemoryPersona =>
-    personaClient.pendingPackChange || personaClient.packs.isEmpty
-    ? null
-    : personaClient.active.id;
+final memoryScopeChanges = Listenable.merge([foregroundChat, personaClient]);
+
+/// During startup and restore the saved preference may name a different role
+/// from the one that owns the session. Wait for its binding on desktop.
+String? get currentMemoryPersona {
+  if (personaClient.pendingPackChange || personaClient.packs.isEmpty) return null;
+  final role = chatClient.desktopScope;
+  if (role != null) return role.id;
+  if (StdioDshTransport.supportsDesktopSessions) return null;
+  return personaClient.active.id;
+}
 
 /// 记忆星图和分享选择器用同一可见集，排序、计数和截断都在筛选之后。
 String activeMemorySql(String personaId) {

@@ -32,12 +32,26 @@ Future<StatusSnapshot> loadStatus({
   String? home,
 }) async {
   final clock = now ?? DateTime.now;
+  final client = chatClient;
+  final role = home == null ? client.desktopScope : null;
   final resolveHome = home ?? ondraUserHome;
   final root = '$resolveHome/.ondra';
-  final db = File('$root/user/ondra.db');
-  // 每次查询都从零开始收集。全局列表只追加会让上一次读损坏库的
-  // 错误跟着用户一辈子——修好库后状态页还像坏着一样。
-  _queryErrors.clear();
+  final db = File(role?.database ?? '$root/user/ondra.db');
+  // The totals cover this installation. The emotion view is a singleton,
+  // so never show the original role's mood while the desktop is unbound.
+  final desktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+  final emotionDb =
+      role?.emotionDatabase ?? (home == null && desktop ? null : db.path);
+  final queryErrors = <String>[];
+  Future<int> count(String sql) async {
+    try {
+      final rows = await _query(db.path, sql);
+      return rows.isEmpty ? 0 : _int(rows.first.values.first);
+    } catch (e) {
+      queryErrors.add('$e');
+      return 0;
+    }
+  }
 
   final backups = await _backupStats();
   final boot = await _bootDigest(root);
@@ -46,9 +60,9 @@ Future<StatusSnapshot> loadStatus({
       : '$root/dsh';
   final sessions = _sessionCount('$dshHome/sessions');
   final plugins = _pluginCount('$dshHome/profiles/ondra/cordis.patch.yml');
-  final kernelOnline = chatClient.connected;
+  final kernelOnline = client.connected;
   final kernelDetail =
-      chatClient.offlineReason ?? (kernelOnline ? '对话内核已连接' : '对话内核未连接');
+      client.offlineReason ?? (kernelOnline ? '对话内核已连接' : '对话内核未连接');
 
   if (!db.existsSync()) {
     return StatusSnapshot(
@@ -73,37 +87,32 @@ Future<StatusSnapshot> loadStatus({
     );
   }
 
-  final facts = await _safeCount(db.path, 'select count(*) from v_fact_all');
-  final raws = await _safeCount(db.path, 'select count(*) from v_raw_all');
-  final links = await _safeCount(db.path, 'select count(*) from v_link_all');
+  final facts = await count('select count(*) from v_fact_all');
+  final raws = await count('select count(*) from v_raw_all');
+  final links = await count('select count(*) from v_link_all');
   // 状态面板沿用整台设备的统计。相同的话在两个角色或群里各自成事，不能判重。
-  final scoped =
-      await _safeCount(db.path, 'select count(*) from ($memoryViewsSql)') == 3;
-  final distinctFacts = await _safeCount(
-    db.path,
+  final scoped = await count('select count(*) from ($memoryViewsSql)') == 3;
+  final distinctFacts = await count(
     scoped
         ? 'select count(*) from (select 1 from v_fact_all f join v_memory_owners o on o.id=f.id '
               'group by o.owner_key, o.scope, o.scope_group, f.subject, f.text)'
         : 'select count(distinct text) from v_fact_all',
   );
-  final archived = await _safeCount(
-    db.path,
+  final archived = await count(
     'select count(*) from v_fact_all where status in (\'dormant\', \'deleted\')',
   );
   final since = clock()
       .subtract(const Duration(hours: 24))
       .millisecondsSinceEpoch;
-  final rawsLastDay = await _safeCount(
-    db.path,
+  final rawsLastDay = await count(
     'select count(*) from v_raw_all where created_at >= $since',
   );
   final rawAt = await _lastTime(db.path);
 
-  final emotion = await _readEmotion(db.path);
+  final emotion = emotionDb == null ? null : await _readEmotion(emotionDb);
 
   // 一条事实可能同时引用几句话，修改前也有来源。同一原话在多个版本中只算一次。
-  final coveredRaws = await _safeCount(
-    db.path,
+  final coveredRaws = await count(
     scoped ? _coveredRawsSql : 'select count(distinct source_raw_id) from v_fact_all where source_raw_id is not null',
   );
   final sinkRatio = raws <= 0 ? 0.0 : (coveredRaws / raws).clamp(0.0, 1.0);
@@ -119,10 +128,10 @@ Future<StatusSnapshot> loadStatus({
     rawsLastDay: rawsLastDay,
     note: sqliteMissing
         ? ondraSqliteMissingHint
-        : _queryErrors.isEmpty
+        : queryErrors.isEmpty
         ? ''
         : '数据库读取异常（以下读数可能不是真实数据）：'
-              '${_queryErrors.take(3).join('；')}',
+              '${queryErrors.take(3).join('；')}',
     sessions: sessions,
     plugins: plugins,
     dbBytes: _fileSize(db.path) + _fileSize('${db.path}-wal'),
@@ -292,6 +301,10 @@ List<StatusSource> _sources(
 /// 「还没有情绪」与「情绪坏了」在这页上都该显示成空态，而不是编一个值。
 Future<EmotionReading?> _readEmotion(String dbPath) async {
   try {
+    if (FileSystemEntity.typeSync(dbPath, followLinks: false) !=
+        FileSystemEntityType.file) {
+      return null;
+    }
     final rows = await _query(
       dbPath,
       // 只读视图（§6.1.4 契约 1）。视图已把 `axes` 的六个键取成列，
@@ -415,24 +428,6 @@ int _pluginCount(String patchPath) {
 int _fileSize(String path) {
   final f = File(path);
   return f.existsSync() ? f.lengthSync() : 0;
-}
-
-/// 查询失败原因的收集器：读失败与「真的为零」必须区分——alpha.10 审查
-/// 第 9 项，库损坏时状态页把读数显示成零、错误说明为空，用户没法判断
-/// 自己的库到底是不是空的。
-final List<String> _queryErrors = <String>[];
-
-/// 一张表读失败不该拖垮整页。返回 0 而不是抛出去，但失败原因会被记下
-/// （`loadStatus` 汇总进 note）。
-Future<int> _safeCount(String dbPath, String sql) async {
-  try {
-    final rows = await _query(dbPath, sql);
-    if (rows.isEmpty) return 0;
-    return _int(rows.first.values.first);
-  } catch (e) {
-    _queryErrors.add('$e');
-    return 0;
-  }
 }
 
 const _coveredRawsSql = '''

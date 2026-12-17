@@ -24,6 +24,7 @@ import './feedback.dart';
 import '../../../../../app/model_api_connection_stub.dart'
     if (dart.library.io) '../../../../../app/model_api_connection_io.dart';
 import '../../ondra-chat/ui/chat_client.dart';
+import '../../ondra-chat/ui/role_inbox.dart';
 import './maintenance.dart';
 import './settings_client.dart';
 import './settings_spec.dart';
@@ -302,7 +303,7 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
 
   Future<void> _restartKernel() async {
     if (dataMaintenance.locked) return;
-    if (chatClient.busy || personaClient.selecting) {
+    if (chatClient.busy || roleInbox.busy || personaClient.selecting) {
       OndraToast.show(context, '请等当前回复或保存结束后再重连', ok: false);
       return;
     }
@@ -504,7 +505,7 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
 
   Future<void> _applyModelSource(ModelApiConnection? source, String key) async {
     if (_applyingSource) return;
-    if (chatClient.busy) {
+    if (chatClient.busy || roleInbox.busy) {
       OndraToast.show(context, '请等当前回复结束后再更换来源', ok: false);
       return;
     }
@@ -658,9 +659,18 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
         const SizedBox(height: 20),
         _Section(
           title: '人设包',
-          trailing: _LinkText(
-            label: '刷新列表',
-            onTap: () => personaClient.reload(),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (personaClient.roleLimit case final limit?) ...[
+                Text(
+                  '${personaClient.packs.length} / $limit',
+                  style: ondraText(12, color: s.ink60),
+                ),
+                const SizedBox(width: 12),
+              ],
+              _LinkText(label: '刷新列表', onTap: () => personaClient.reload()),
+            ],
           ),
           children: [
             for (final pack in personaClient.packs)
@@ -674,7 +684,11 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
                         style: ondraText(12, color: s.ink60, height: 18 / 12),
                       )
                     : _LinkText(
-                        label: '使用',
+                        label: personaClient.selectingId == pack.id
+                            ? '连接中…'
+                            : personaClient.supportsHotSwitch
+                            ? '切换'
+                            : '使用',
                         onTap: () async {
                           final result = await personaClient.switchTo(pack.id);
                           if (!mounted) return;
@@ -686,11 +700,22 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
                         },
                       ),
               ),
+            for (final pack in personaClient.deferred)
+              _Row(
+                title: pack.name,
+                desc: '人设包已保留，空出名额后可用',
+                action: pack.builtIn ? null : _LinkText(
+                  label: '导出',
+                  onTap: () => _exportPersona(pack.id),
+                ),
+              ),
             if (personaClient.error != null)
               _Row(title: '人设操作未完成', desc: personaClient.error),
             _Row(
               title: '导入人设包',
-              desc: '选择 Markdown 文件、.skill、.zip 或 .ondra 人设包',
+              desc: personaClient.full
+                  ? '已达角色上限，仍可更新已有角色'
+                  : '选择 Markdown 文件、.skill、.zip 或 .ondra 人设包',
               chevron: true,
               onTap: _importPersona,
             ),
@@ -701,7 +726,11 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
               onTap: () => _importPersona(folder: true),
             ),
             if (!active.builtIn && personaClient.packs.isNotEmpty) ...[
-              _Row(title: '导出当前人设', chevron: true, onTap: _exportPersona),
+              _Row(
+                title: '导出当前人设',
+                chevron: true,
+                onTap: () => _exportPersona(active.id),
+              ),
               _Row(title: '删除当前人设', chevron: true, onTap: _removePersona),
             ],
             _Row(
@@ -717,6 +746,30 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
         _Section(
           title: '对话',
           children: [
+            if (personaClient.supportsHotSwitch &&
+                roleInbox.pauseBackground != null)
+              ListenableBuilder(
+                listenable: roleInbox,
+                builder: (context, _) => _Row(
+                  title: '允许后台活动',
+                  desc: '切换到其他角色后，仍可主动联系和提醒。关闭后会先完成正在处理的回复。',
+                  action: OndraSwitch(
+                    value: !roleInbox[active.id].muted,
+                    onChanged: (enabled) async {
+                      try {
+                        await roleInbox.pauseBackground?.call(
+                          active.id,
+                          !enabled,
+                        );
+                      } on Object catch (error) {
+                        if (context.mounted) {
+                          OndraToast.show(context, '后台设置未保存。$error', ok: false);
+                        }
+                      }
+                    },
+                  ),
+                ),
+              ),
             _specRow('dialog.busySend'),
             _specRow('dialog.enterSend'),
             _specRow('dialog.replyLength'),
@@ -921,17 +974,17 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
     OndraToast.show(context, r.message, ok: r.ok);
   }
 
-  Future<void> _exportPersona() async {
+  Future<void> _exportPersona(String id) async {
     if (!ondraCapabilities.filePicker) {
       OndraToast.show(context, '这台系统还没有接入文件选择面板', ok: false);
       return;
     }
     final path = await DesktopPicker.saveFile(
-      prompt: '导出当前人设',
-      defaultName: '${personaClient.active.id}.skill.zip',
+      prompt: '导出人设包',
+      defaultName: '$id.skill.zip',
     );
     if (path == null) return;
-    final result = await personaClient.exportActive(targetZip: path);
+    final result = await personaClient.exportPack(id, targetZip: path);
     if (mounted) OndraToast.show(context, result.message, ok: result.ok);
   }
 
@@ -2389,7 +2442,10 @@ class _AvatarEditorState extends State<_AvatarEditor> {
                     // 常驻一个相机角标会让默认头像看起来「坏了一块」。
                     AnimatedOpacity(
                       opacity: _hover ? 1 : 0,
-                      duration: OndraMotion.durationOf(context, OndraMotion.hover),
+                      duration: OndraMotion.durationOf(
+                        context,
+                        OndraMotion.hover,
+                      ),
                       child: Container(
                         width: 54,
                         height: 54,

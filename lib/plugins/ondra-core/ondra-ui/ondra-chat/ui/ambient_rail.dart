@@ -22,6 +22,7 @@ import '../../../../../design/primitives.dart';
 import '../../../../../design/skin.dart';
 import '../../../../../design/tokens.dart';
 import './chat_client.dart';
+import './role_picker.dart';
 import './relationship_builder.dart';
 import './relationship_reading.dart';
 import './neuron_backdrop.dart';
@@ -82,9 +83,15 @@ class OndraAmbientRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _RailBody(
-      focusAmount: focusAmount,
-      onPolicyChanged: onPolicyChanged,
+    return ValueListenableBuilder<ChatClient>(
+      valueListenable: foregroundChat,
+      builder: (context, client, _) => KeyedSubtree(
+        key: ObjectKey(client),
+        child: _RailBody(
+          focusAmount: focusAmount,
+          onPolicyChanged: onPolicyChanged,
+        ),
+      ),
     );
   }
 }
@@ -189,7 +196,6 @@ class _RailBody extends StatelessWidget {
                       padding: EdgeInsets.symmetric(horizontal: inset),
                       child: _RailComposer(
                         hint: '想聊点什么？',
-                        onSend: chatClient.send,
                         policyChanged: onPolicyChanged,
                       ),
                     ),
@@ -310,7 +316,6 @@ class _RailHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = OndraSkin.of(context);
     return SizedBox(
       height: OndraAmbientRail.headerHeight,
       child: Padding(
@@ -320,25 +325,7 @@ class _RailHeader extends StatelessWidget {
           // 整行垂直居中：48 高的表头，文字与图标都落在中线上，
           // 和左栏第一项图标、中栏标题同一条水平线。
           children: [
-            Expanded(
-              // 标题只有一行。上一版在名字下面还压了一句「内容由 AI 生成，仅供参考」，
-              // 那是把免责声明当副标题用：它既不是信息，也不该常驻在每一次对话的顶端。
-              child: AnimatedBuilder(
-                animation: personaClient,
-                builder: (context, _) => Text(
-                  ondraPersonaName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  // 14/500/leading-none：`text-[14px] font-medium leading-none text-black/85`。
-                  style: ondraText(
-                    14,
-                    weight: OndraWeight.control,
-                    color: s.ink85,
-                    height: 1,
-                  ),
-                ),
-              ),
-            ),
+            const Expanded(child: ChatRoleTitle()),
             const SizedBox(width: 8),
             // 新建对话：24 圆。图标按**墨迹**对齐，不是按画布：
             // 气泡那条 SVG 描边几乎顶满 24 的 viewBox，渲染 20 时墨迹 18px；
@@ -1147,12 +1134,10 @@ class _WithdrawalRecoveryState extends State<_WithdrawalRecovery> {
 class _RailComposer extends StatefulWidget {
   const _RailComposer({
     required this.hint,
-    required this.onSend,
     this.policyChanged,
   });
 
   final String hint;
-  final Future<SendOutcome> Function(String text) onSend;
 
   /// 键盘投递模式改变时调用，参数是是否「插话」。
   /// 默认提交走设置里的普通模式，⌘/Ctrl+Enter 走互补模式。
@@ -1163,25 +1148,28 @@ class _RailComposer extends StatefulWidget {
 }
 
 class _RailComposerState extends State<_RailComposer> {
-  final _controller = TextEditingController();
+  final ChatClient _client = chatClient;
+  late final _controller = TextEditingController(text: _client.composerDraft);
   final _focus = FocusNode();
   bool _hasText = false;
-  bool _busy = chatClient.busy;
+  late bool _busy = _client.busy;
   bool _steerNext = false;
   DateTime? _lastEscape;
 
   /// 同一直觉按钮：有可发送内容时是 Send，运行时空草稿时是 Stop。
   /// 二者共用同一个位置，成熟客户端就是这样在 busy 时保留「停止」出口的。
   bool get _sendMode =>
-      _hasText || chatClient.attachments.isNotEmpty || !chatClient.busy;
+      _hasText || _client.attachments.isNotEmpty || !_client.busy;
 
   @override
   void initState() {
     super.initState();
-    // 发送键的可用性取决于附件（只带图也能发），所以要跟着 chatClient 刷新；
+    // 发送键的可用性取决于附件（只带图也能发），所以要跟着 _client 刷新；
     // 不监听的话，挂上附件后那颗键还是灰的，用户只能先打一个字。
-    chatClient.addListener(_onChatChanged);
-    _controller.addListener(_onChatChanged);
+    _restoreFailedDraft();
+    _hasText = _controller.text.trim().isNotEmpty || _client.attachments.isNotEmpty;
+    _client.addListener(_onChatChanged);
+    _controller.addListener(_updateSendMode);
     // 设置里的「回车发送」改了要立刻反映到输入框：这项只在按键那一刻判定，
     // 不需要重建整棵树，但要让 setState 触发一次以更新 textInputAction。
     settingsClient.addListener(_onSettingsChanged);
@@ -1195,14 +1183,30 @@ class _RailComposerState extends State<_RailComposer> {
     }
   }
 
+  // 发出消息的输入框可能已经随切换销毁，只有当前角色的输入框能领回它。
+  void _restoreFailedDraft() {
+    if (!identical(_client, chatClient)) return;
+    final failed = _client.takeFailedDraft();
+    if (failed == null) return;
+    if (_controller.text.isEmpty) _controller.text = failed.text;
+    for (final attachment in failed.attachments) {
+      _client.attach(attachment);
+    }
+  }
+
   void _onChatChanged() {
     if (!mounted) return;
+    _restoreFailedDraft();
+    _updateSendMode();
+  }
+
+  void _updateSendMode() {
     final canSend =
-        _controller.text.trim().isNotEmpty || chatClient.attachments.isNotEmpty;
-    if (canSend != _hasText || _busy != chatClient.busy) {
+        _controller.text.trim().isNotEmpty || _client.attachments.isNotEmpty;
+    if (canSend != _hasText || _busy != _client.busy) {
       setState(() {
         _hasText = canSend;
-        _busy = chatClient.busy;
+        _busy = _client.busy;
       });
     }
   }
@@ -1216,11 +1220,12 @@ class _RailComposerState extends State<_RailComposer> {
   bool get _enterSend => settingsClient.boolean('dialog.enterSend');
 
   /// 普通提交当前的投递模式。⌘/Ctrl+Enter 用它的反面。
-  bool get _normalIsSteer => chatClient.busyPolicy == 'steer';
+  bool get _normalIsSteer => _client.busyPolicy == 'steer';
 
   @override
   void dispose() {
-    chatClient.removeListener(_onChatChanged);
+    _client.composerDraft = _controller.text;
+    _client.removeListener(_onChatChanged);
     settingsClient.removeListener(_onSettingsChanged);
     _controller.dispose();
     _focus.dispose();
@@ -1254,9 +1259,9 @@ class _RailComposerState extends State<_RailComposer> {
 
   Future<void> _submit() async {
     final text = _controller.text.trim();
-    final hasAttachments = chatClient.attachments.isNotEmpty;
+    final hasAttachments = _client.attachments.isNotEmpty;
     // 只带图不打字也允许：内核的 prompt 接受非文本块，图片本身就是一句话。
-    // 生成期间不拦：交给 chatClient 按「繁忙时的发送行为」处理
+    // 生成期间不拦：交给 _client 按「繁忙时的发送行为」处理
     // （排队 / 插话）。这里再拦一次，那两个设置就永远轮不到生效。
     if (text.isEmpty && !hasAttachments) return;
     // 焦点要留住。回车发送走的是 TextInputAction.send 这条路，
@@ -1267,33 +1272,18 @@ class _RailComposerState extends State<_RailComposer> {
     if (!_focus.hasFocus) _focus.requestFocus();
     // 数据维护期间发送层会明确拒绝。这里不能先乐观清空，再等 rejected
     // 后把原文塞回来：用户会看到草稿闪一下，附件也会短暂消失。
-    if (chatClient.maintenance) {
-      await widget.onSend(text);
+    if (_client.maintenance || _client.updatingPersona) {
+      await _client.send(text);
       return;
     }
-    debugChatCaptureReply(client: chatClient, userText: text);
+    debugChatCaptureReply(client: _client, userText: text);
     _controller.clear();
     final steer = _steerNext;
     _steerNext = false;
     widget.policyChanged?.call(steer);
-    chatClient.setSteerOverride(steer);
-    final outcome = await widget.onSend(text);
-    if (outcome == SendOutcome.failed && mounted) {
-      final failed = chatClient.takeFailedDraft();
-      if (failed != null && _controller.text.isEmpty) {
-        _controller.text = failed.text;
-        for (final attachment in failed.attachments) {
-          chatClient.attach(attachment);
-        }
-      } else if (failed != null && mounted) {
-        // 失败发生在用户继续编辑之后：原文已经不在这条草稿里了，
-        // 附件仍可补回来，但不能把新输入覆盖掉。
-        for (final attachment in failed.attachments) {
-          chatClient.attach(attachment);
-        }
-      }
-    }
-    // 附件的清理在 chatClient.send 里做：随消息一起发出，发完就撤——
+    _client.setSteerOverride(steer);
+    await _client.send(text);
+    // 附件的清理在 _client.send 里做：随消息一起发出，发完就撤——
     // 之前在发送前就清掉，附件从没真的交给内核，界面却像发过了。
   }
 
@@ -1304,7 +1294,7 @@ class _RailComposerState extends State<_RailComposer> {
   }
 
   void _requestStop() {
-    chatClient.stop();
+    _client.stop();
   }
 
   void _handleEscape() {
@@ -1319,7 +1309,7 @@ class _RailComposerState extends State<_RailComposer> {
     _requestStop();
   }
 
-  /// 选附件。选完挂在 chatClient 上，输入盒上方会出现一行小标签。
+  /// 选附件。选完挂在 _client 上，输入盒上方会出现一行小标签。
   ///
   /// 一次最多 5 个：再多的话那行标签会占掉输入盒的两行，
   /// 而用户其实也记不清自己选了哪几个。
@@ -1345,7 +1335,7 @@ class _RailComposerState extends State<_RailComposer> {
         rejected++;
         continue;
       }
-      chatClient.attach(a);
+      _client.attach(a);
     }
     if (rejected > 0 && mounted) {
       OndraToast.show(context, '只支持图片附件，$rejected 个文件没有加入');
@@ -1365,14 +1355,14 @@ class _RailComposerState extends State<_RailComposer> {
           // 附件行在输入盒**上面**：它属于「这条消息要带什么」，
           // 是发送前的状态；放到下面会和「刚才发了什么」混在一起。
           AnimatedBuilder(
-            animation: chatClient,
-            builder: (context, _) => chatClient.attachments.isEmpty
+            animation: _client,
+            builder: (context, _) => _client.attachments.isEmpty
                 ? const SizedBox.shrink()
                 : Padding(
                     padding: const EdgeInsets.only(bottom: 6),
                     child: _AttachmentStrip(
-                      items: chatClient.attachments,
-                      onRemove: chatClient.detach,
+                      items: _client.attachments,
+                      onRemove: _client.detach,
                     ),
                   ),
           ),
@@ -1382,13 +1372,13 @@ class _RailComposerState extends State<_RailComposer> {
           // 没有这一行的话，「排队发送」与「点了没反应」在界面上长得一模一样——
           // 用户会以为自己的话被吞了，然后再打一遍。
           AnimatedBuilder(
-            animation: chatClient,
+            animation: _client,
             builder: (context, _) {
-              final n = chatClient.queued.length;
+              final n = _client.queued.length;
               if (n == 0) return const SizedBox.shrink();
               return Padding(
                 padding: const EdgeInsets.only(bottom: 6),
-                child: _QueueStrip(count: n, onClear: chatClient.clearQueue),
+                child: _QueueStrip(count: n, onClear: _client.clearQueue),
               );
             },
           ),
@@ -1490,10 +1480,10 @@ class _RailComposerState extends State<_RailComposer> {
               ? _SendButton(
                   // 生成期间也能按：这正是「繁忙时的发送行为」两项设置生效的地方——
                   // 排队与插话都发生在 busy 的那一刻。上一版这里写了
-                  // `&& !chatClient.busy`，那颗键在生成时一直是灰的，
+                  // `&& !_client.busy`，那颗键在生成时一直是灰的，
                   // 于是那两个选项无论怎么设都没有机会被触发。
                   // 有文字或有附件都允许发送：只带图不打字是一条完整的消息。
-                  // 附件状态在这里实时反映——这个 build 由输入区监听 chatClient
+                  // 附件状态在这里实时反映——这个 build 由输入区监听 _client
                   // 触发，见下面 _submit 的说明。
                   enabled: _sendMode,
                   onTap: _submit,

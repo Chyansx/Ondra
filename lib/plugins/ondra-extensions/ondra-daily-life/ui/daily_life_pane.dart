@@ -10,14 +10,26 @@ import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_client.dart
 import 'weekly_schedule.dart';
 import 'weekly_schedule_dialogs.dart';
 
-class DailyLifePane extends StatefulWidget {
+class DailyLifePane extends StatelessWidget {
   const DailyLifePane({super.key});
 
   @override
-  State<DailyLifePane> createState() => _DailyLifePaneState();
+  Widget build(BuildContext context) => ValueListenableBuilder<ChatClient>(
+    valueListenable: foregroundChat,
+    builder: (context, client, _) =>
+        _RoleLife(key: ObjectKey(client), client: client),
+  );
 }
 
-class _DailyLifePaneState extends State<DailyLifePane> {
+class _RoleLife extends StatefulWidget {
+  const _RoleLife({super.key, required this.client});
+  final ChatClient client;
+  @override
+  State<_RoleLife> createState() => _DailyLifePaneState();
+}
+
+class _DailyLifePaneState extends State<_RoleLife> {
+  late final _client = widget.client;
   LifeRecord? _week;
   LifeRecord? _draft;
   String? _error;
@@ -55,7 +67,7 @@ class _DailyLifePaneState extends State<DailyLifePane> {
   }
 
   Future<void> _load([String? date]) => _run(() async {
-    final value = await chatClient.dailyLife({'action': 'week', 'date': ?date});
+    final value = await _client.dailyLife({'action': 'week', 'date': ?date});
     _showWeek(value);
   });
 
@@ -97,7 +109,7 @@ class _DailyLifePaneState extends State<DailyLifePane> {
     if (!mounted || instruction == null) return;
     _instruction = instruction;
     await _run(() async {
-      final draft = await chatClient.dailyLife(
+      final draft = await _client.dailyLife(
         _request('draft', {
           'instruction': instruction.isEmpty
               ? '按人设生成这一周的日程安排，保留已有事项，适当补充空档。'
@@ -114,7 +126,7 @@ class _DailyLifePaneState extends State<DailyLifePane> {
   }
 
   Future<void> _save() => _run(() async {
-    final week = await chatClient.dailyLife(
+    final week = await _client.dailyLife(
       _request('save', {'rules': _rules, 'enable': _week!['mode'] == 'legacy'}),
     );
     _showWeek(week);
@@ -123,7 +135,7 @@ class _DailyLifePaneState extends State<DailyLifePane> {
 
   Future<void> _toggle(bool enabled) => _run(() async {
     _showWeek(
-      await chatClient.dailyLife(_request('enable', {'enabled': enabled})),
+      await _client.dailyLife(_request('enable', {'enabled': enabled})),
     );
   });
 
@@ -199,7 +211,7 @@ class _DailyLifePaneState extends State<DailyLifePane> {
       }
     }
     await _run(() async {
-      final preview = await chatClient.dailyLife(
+      final preview = await _client.dailyLife(
         _request('preview', {'rules': rules}),
       );
       if (mounted) setState(() => _draft = preview);
@@ -252,8 +264,8 @@ class _DailyLifePaneState extends State<DailyLifePane> {
     );
     if (!mounted || input == null) return;
     await _run(() async {
-      await chatClient.dailyLife(_request('change', input));
-      final value = await chatClient.dailyLife(
+      await _client.dailyLife(_request('change', input));
+      final value = await _client.dailyLife(
         _request('week', {'date': _week!['weekStart']}),
       );
       _showWeek(value);
@@ -267,6 +279,7 @@ class _DailyLifePaneState extends State<DailyLifePane> {
     OndraDialog.show<void>(
       context,
       _WeeklyDiary(
+        client: _client,
         dates: dates,
         initial: initial,
         personaId: _week!['personaId'] as String,
@@ -310,7 +323,7 @@ class _DailyLifePaneState extends State<DailyLifePane> {
       final sharedAction = action == 'auto-supplement-sharing';
       await _run(() async {
         _showWeek(
-          await chatClient.dailyLife(
+          await _client.dailyLife(
             _request(action, {
               'enabled': sharedAction ? !sharing : !supplement,
             }),
@@ -579,10 +592,12 @@ class _LifeChangeDialogState extends State<_LifeChangeDialog> {
 
 class _WeeklyDiary extends StatefulWidget {
   const _WeeklyDiary({
+    required this.client,
     required this.dates,
     required this.initial,
     required this.personaId,
   });
+  final ChatClient client;
   final List<String> dates;
   final String initial;
   final String personaId;
@@ -594,7 +609,7 @@ class _WeeklyDiary extends StatefulWidget {
 class _WeeklyDiaryState extends State<_WeeklyDiary> {
   late String _date = widget.initial;
   late Future<LifeRecord> _entry = _read(_date);
-  Future<LifeRecord> _read(String date) => chatClient.dailyLife({
+  Future<LifeRecord> _read(String date) => widget.client.dailyLife({
     'action': 'view',
     'date': date,
     'personaId': widget.personaId,

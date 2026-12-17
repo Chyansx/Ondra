@@ -7,6 +7,7 @@ import '../../../../../design/page_frame.dart';
 import '../../../../../design/primitives.dart';
 import '../../../../../design/skin.dart';
 import '../../../../../design/tokens.dart';
+import '../../ondra-chat/ui/chat_client.dart';
 import 'history_sessions.dart';
 
 /// 历史对话：作为模块页时铺满内容槽，作为浮层时收成 520 宽的卡片。
@@ -100,14 +101,23 @@ class _HistoryOverlay extends StatelessWidget {
   }
 }
 
-class _HistoryList extends StatefulWidget {
+class _HistoryList extends StatelessWidget {
   const _HistoryList();
 
   @override
-  State<_HistoryList> createState() => _HistoryListState();
+  Widget build(BuildContext context) => ValueListenableBuilder<ChatClient>(
+    valueListenable: foregroundChat,
+    builder: (_, client, _) => _RoleHistory(key: ObjectKey(client)),
+  );
 }
 
-class _HistoryListState extends State<_HistoryList> {
+class _RoleHistory extends StatefulWidget {
+  const _RoleHistory({super.key});
+  @override
+  State<_RoleHistory> createState() => _HistoryListState();
+}
+
+class _HistoryListState extends State<_RoleHistory> {
   /// 会话列表：直接读内核落盘的会话库（`~/.ondra/dsh/sessions`）。
   /// 读不到就是空表——不摆「截图整理与重命名」这种演示标题。
   List<SessionSummary> _items = const [];
@@ -211,19 +221,23 @@ class _HistoryListState extends State<_HistoryList> {
   /// 之前整行有 hover 高亮与点击光标、点了却没有任何反应——用户会以为
   /// 坏了。看历史是历史页的本职，读文件就够，不需要动右栏的活会话。
   Future<void> _openSession(SessionSummary item) async {
+    final owner = chatClient;
     final entries = await readSessionMessages(
       item.id,
-      dshHome: sessionsHome(),
       sourcePath: item.sourcePath,
     );
-    if (!mounted) return;
+    if (!mounted || !identical(owner, chatClient)) return;
     await Navigator.of(context).push(
       PageRouteBuilder<void>(
         opaque: false,
         barrierColor: Colors.black.withValues(alpha: 0.32),
         transitionDuration: OndraMotion.durationOf(context, OndraMotion.snap),
-        pageBuilder: (_, _, _) =>
-            _SessionDetailOverlay(title: item.title, entries: entries),
+        pageBuilder: (_, _, _) => ValueListenableBuilder<ChatClient>(
+          valueListenable: foregroundChat,
+          builder: (_, client, _) => identical(owner, client)
+              ? _SessionDetailOverlay(title: item.title, entries: entries)
+              : const SizedBox.shrink(),
+        ),
         transitionsBuilder: (_, animation, _, child) =>
             FadeTransition(opacity: animation, child: child),
       ),

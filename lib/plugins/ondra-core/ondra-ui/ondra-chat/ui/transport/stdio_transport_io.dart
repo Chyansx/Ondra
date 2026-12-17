@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../../../../../app/bundled_runtime.dart';
+import '../../../../../../app/data_maintenance.dart';
 import '../../../../../../app/home_dir.dart';
 import '../../../../../../app/independent_chat.dart';
 import '../../../../../../app/model_api_connection_io.dart';
@@ -15,6 +16,10 @@ import '../../../ondra-settings/ui/profile_config.dart';
 import '../chat_history.dart';
 import '../chat_history_io.dart';
 import '../withdrawal_source_error.dart';
+import 'desktop_role_io.dart';
+import 'desktop_records_io.dart';
+import 'desktop_roster_io.dart';
+import 'desktop_model_pool_io.dart';
 import 'desktop_session_io.dart';
 import 'rpc_frames.dart';
 
@@ -41,6 +46,8 @@ class _Connection {
   _Connection(this.dailyLifeEndpoint);
 
   final File? dailyLifeEndpoint;
+  Directory? roleLaunch;
+  String? modelKey;
   final ready = Completer<void>();
   final closed = Completer<void>();
   final pending = <int, Completer<RpcFrame>>{};
@@ -133,6 +140,7 @@ class StdioDshTransport
 
   StdioDshTransport({
     this.binary,
+    this.modelPool,
     this.onReady,
     this.modelId = 'group/ntars',
     this.provider = 'magpie',
@@ -150,14 +158,16 @@ class StdioDshTransport
     this.previousClosed,
     String? resumeSessionId,
     bool desktopProactive = false,
-  }) : desktopProactive =
-           desktopProactive &&
-           (Platform.isWindows || Platform.isMacOS || Platform.isLinux),
+  }) : desktopProactive = desktopProactive && supportsDesktopSessions,
        environment = Map.unmodifiable(environment ?? Platform.environment),
        binaryArgs = List.unmodifiable(binaryArgs),
        _sessionId = resumeSessionId;
 
+  static bool get supportsDesktopSessions =>
+      Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+
   final String? binary;
+  final DesktopModelPool? modelPool;
   final void Function(StdioDshTransport, int)? onReady;
   static int _connectionSerial = 0;
   final String modelId;
@@ -231,6 +241,92 @@ class StdioDshTransport
   String? _personaId;
   String? get chatPersonaId => _personaId;
   JsonlChatHistoryStore? _personaHistory;
+  DesktopRole? _role;
+  DesktopRole? get role => _role;
+  bool get replying =>
+      _active != null ||
+      _connection?.proactiveTurn != null ||
+      _connection?.proactiveQueued == true;
+  // 归档等操作走 RPC，生活表走独立的 HTTP 通道。两者都要在休眠、
+  // 更新人设和停机维护前排空，但不应该在角色列表里显示为“正在回复”。
+  int _dailyRequests = 0;
+  bool get working =>
+      replying ||
+      _dailyRequests > 0 ||
+      _warmupTask != null ||
+      _connection?.opening == true ||
+      _connection?.pending.isNotEmpty == true;
+  Directory get roleDirectory => _desktop.pointer.parent;
+  String get avatarDirectory => _role!.original ? '$_home/.ondra' : _role!.root;
+  Set<String> ownedSessions() => _desktop.ownedSessions();
+
+  bool _allowProactive = false;
+  void Function()? onUnexpectedClose;
+  void Function()? onActivity;
+  void allowProactive(bool enabled, {bool wake = false}) {
+    _allowProactive = enabled;
+    final connection = _connection;
+    if (connection == null || connection.roleLaunch == null ||
+        connection.opening || connection.closing) {
+      return;
+    }
+    _signalActivity(connection, wake: wake);
+  }
+
+  void _signalActivity(_Connection connection, {bool wake = false}) {
+    final launch = connection.roleLaunch;
+    if (launch == null) return;
+    final file = File('${launch.path}/activity');
+    if (!_allowProactive) {
+      if (file.existsSync()) file.deleteSync();
+      return;
+    }
+    writeDesktopRecord(file, wake ? 'wake' : 'active');
+  }
+
+  // Before the first upgrade, a fixed persona-core ID took precedence over
+  // the loader's preference. Subsequent launches use the saved hot selection.
+  String? previousDesktopPersona() {
+    final dir = DesktopSession.directoryFor(_dshHome, '$_home/.ondra');
+    return DesktopRoster.followsLoader(dir) ? null : _configuredPersona();
+  }
+
+  /// Multi-role transports are bound once, including all reconnects. A switch
+  /// selects another client, it never repurposes an existing child process.
+  ChatHistoryStore bindRole(String id, {required String initialId}) {
+    if (!desktopProactive || _connection != null || _personaId != null) {
+      throw StateError('角色只能在新建的桌面连接上绑定。');
+    }
+    final home = '$_home/.ondra';
+    final root = readPluginConfigField(
+      'ondra-path-layout',
+      'root',
+      dshHome: _dshHome,
+    )?.trim();
+    final path = root != null && root.isNotEmpty
+        ? root
+        : environment['ONDRA_HOME'] ?? home;
+    final original = _configuredPersona() ?? initialId;
+    final desktop = DesktopSession.forPersona(
+      home: _dshHome,
+      workspace: _workspace,
+      personaId: id,
+      dataRoot: home,
+      legacyOwner: original,
+    );
+    _role = DesktopRole.bind(
+      personaId: id,
+      initialId: original,
+      dataRoot: path.startsWith('~/') || path.startsWith('~\\')
+          ? '$_home/${path.substring(2)}'
+          : path,
+      dshHome: _dshHome,
+      sessions: desktop.pointer.parent.parent,
+    );
+    _desktop = desktop;
+    _personaId = id;
+    return _personaHistory = JsonlChatHistoryStore(path: desktop.historyPath);
+  }
 
   /// 和内核一样优先使用手动固定的人设，其余跟随加载器。
   String? _configuredPersona() {
@@ -255,7 +351,7 @@ class StdioDshTransport
   /// 仅在内核停机时绑定。单改关系身份不影响会话，重新连接复用原历史。
   ChatHistoryStore? preparePersona(String fallbackId, {bool reload = false}) {
     if (!desktopProactive) return null;
-    if (_connection != null) throw StateError('请在内核停止后切换人设。');
+    if (_connection != null || _role != null) throw StateError('请在内核停止后切换人设。');
     final id = _configuredPersona() ?? fallbackId;
     if (id == _personaId && !reload && _desktop.pointer.parent.existsSync()) {
       return _personaHistory;
@@ -291,6 +387,15 @@ class StdioDshTransport
 
   @override
   Future<Map<String, dynamic>> dailyLife(Map<String, Object?> request) async {
+    _dailyRequests++;
+    try {
+      return await _dailyLife(request);
+    } finally {
+      _dailyRequests--;
+    }
+  }
+
+  Future<Map<String, dynamic>> _dailyLife(Map<String, Object?> request) async {
     await connect();
     final connection = _connection;
     final file = connection?.dailyLifeEndpoint;
@@ -319,7 +424,11 @@ class StdioDshTransport
       call.headers.contentType = ContentType.json;
       call.write(jsonEncode(request));
       final response = await call.close().timeout(const Duration(seconds: 90));
-      final data = jsonDecode(await utf8.decoder.bind(response).join()) as Map;
+      final body = await utf8.decoder
+          .bind(response)
+          .timeout(const Duration(seconds: 5))
+          .join();
+      final data = jsonDecode(body) as Map;
       _checkConnection(connection);
       if (response.statusCode != HttpStatus.ok) {
         throw StateError(data['error']?.toString() ?? '每日生活请求失败');
@@ -410,9 +519,11 @@ class StdioDshTransport
     );
   }
 
-  /// 所有内核进程共用同一个应用专用工作区。GUI 启动时 cwd 可能是 `/` 或
-  /// 用户主目录；沙箱不能把边界建立在这种不可控值上。
+  /// 原角色保留原工作区，后来加入的角色分别使用自己的工作区。
   String get _workspace {
+    if (_role case final role? when !role.original) {
+      return '${role.root}/workspace';
+    }
     final configured = environment['ONDRA_WORKSPACE_ROOT'];
     if (configured != null && configured.trim().isNotEmpty) {
       return configured;
@@ -437,7 +548,9 @@ class StdioDshTransport
       _checkConnection(connection);
       final seed = seedRuntimeProfile(dshHome: _dshHome);
       // 自动断线重连不能拿上个角色的会话号启动已改过人设的内核。
-      if (_personaId != null &&
+      final role = _role;
+      if (role == null &&
+          _personaId != null &&
           (_configuredPersona() ?? _personaId) != _personaId) {
         throw StateError('人设已改变，请在设置中重连内核。');
       }
@@ -499,6 +612,16 @@ class StdioDshTransport
         childEnvironment['PATH'] ??
             (Platform.isWindows ? '' : '/usr/bin:/bin:/usr/sbin:/sbin'),
       ].join(Platform.isWindows ? ';' : ':');
+      File? rolePatch, acknowledgement;
+      if (role != null) {
+        final directory = connection.roleLaunch = Directory(_dshHome)
+            .createTempSync('.desktop-');
+        rolePatch = File('${directory.path}/role.patch.yml')
+          ..writeAsStringSync(role.overlay);
+        acknowledgement = File('${directory.path}/bound.json');
+      }
+      final admission = role == null ? null : modelPool?.register(role.id);
+      connection.modelKey = admission?['ONDRA_MODEL_POOL_KEY'];
       final process = await Process.start(
         launch.exe,
         [
@@ -512,9 +635,12 @@ class StdioDshTransport
             launch.securityPatch!,
           ],
           if (route != null) ...['--patch', route],
+          if (rolePatch != null) ...['--patch', rolePatch.absolute.path],
         ],
         environment: {
           ...childEnvironment,
+          ...?admission,
+          if (role != null) ...role.environment(acknowledgement!),
           'DSH_HOME': _dshHome,
           if (connection.dailyLifeEndpoint case final file?)
             'ONDRA_DAILY_LIFE_ENDPOINT_FILE': file.absolute.path,
@@ -617,10 +743,12 @@ class StdioDshTransport
           capabilities is Map && capabilities['identifiedTurns'] == true;
       _checkConnection(connection);
       final sessionId = _sessionId;
+      if (role != null) role.verify(acknowledgement!, process.pid);
       if (desktopProactive) {
         _rebinding = _bindDesktop(connection);
         await _rebinding;
         _checkConnection(connection);
+        _signalActivity(connection);
       } else if (sessionId != null) {
         await _call(connection, 'session/resume', {'sessionId': sessionId});
         _checkConnection(connection);
@@ -677,7 +805,9 @@ class StdioDshTransport
     if (_sessionId != id) return;
     _newDesktopSession = false;
     try {
-      for (final record in _desktop.replay(id)) {
+      final role = _role;
+      final ledger = role == null ? null : '${role.root}/user/proactive-state.json';
+      for (final record in _desktop.replay(id, ledger: ledger)) {
         _proactive.add(record);
       }
     } on Object catch (error) {
@@ -713,10 +843,12 @@ class StdioDshTransport
     if (type == 'turn/start' && connection.proactiveQueued) {
       connection.proactiveTurn = data['turn'] as int?;
       connection.proactiveQueued = false;
+      onActivity?.call();
     }
     if (connection.proactiveTurn == null) return false;
     if (type == 'turn/end' && data['turn'] == connection.proactiveTurn) {
       connection.proactiveTurn = null;
+      onActivity?.call();
     }
     return true;
   }
@@ -1073,6 +1205,7 @@ class StdioDshTransport
         _active = null;
       }
       _log('disconnected: $error');
+      if (!connection.closing && !connection.opening) onUnexpectedClose?.call();
     }
     for (final pending in connection.pending.values) {
       pending.completeError(error, stack);
@@ -1151,6 +1284,15 @@ class StdioDshTransport
       await connection.stderr?.cancel();
       await connection.frames.close();
     } finally {
+      if (connection.modelKey case final key?) modelPool?.revoke(key);
+      final launch = connection.roleLaunch;
+      if (launch != null) {
+        try {
+          await launch.delete(recursive: true);
+        } on FileSystemException {
+          // A stale private launch directory is never used again.
+        }
+      }
       final endpoint = connection.dailyLifeEndpoint;
       if (endpoint != null) {
         try {
@@ -1163,13 +1305,17 @@ class StdioDshTransport
     }
   }
 
-  Future<Map<String, dynamic>?> memoryArchive(Map<String, dynamic> params) async {
+  Future<Map<String, dynamic>?> memoryArchive(
+    Map<String, dynamic> params,
+  ) async {
     final connection = _connection;
     final owner = chatPersonaId;
     if (owner == null ||
         owner != params['personaId'] ||
+        dataMaintenance.locked ||
         !isConnected ||
-        connection == null) {
+        connection == null ||
+        connection.closing) {
       return null;
     }
     final response = await _call(

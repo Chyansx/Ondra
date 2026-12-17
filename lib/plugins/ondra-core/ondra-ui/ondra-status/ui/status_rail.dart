@@ -46,17 +46,27 @@ class OndraStatusRail extends StatefulWidget {
 
 class _OndraStatusRailState extends State<OndraStatusRail> {
   StatusSnapshot? _snapshot;
+  ChatClient? _client;
+  int _request = 0;
 
   @override
   void initState() {
     super.initState();
-    chatClient.addListener(_onChatChanged);
+    foregroundChat.addListener(_bind);
+    _bind();
+  }
+
+  void _bind() {
+    _client?.removeListener(_onChatChanged);
+    _client = chatClient..addListener(_onChatChanged);
+    if (_snapshot != null) setState(() => _snapshot = null);
     _load();
   }
 
   @override
   void dispose() {
-    chatClient.removeListener(_onChatChanged);
+    foregroundChat.removeListener(_bind);
+    _client?.removeListener(_onChatChanged);
     super.dispose();
   }
 
@@ -66,8 +76,9 @@ class _OndraStatusRailState extends State<OndraStatusRail> {
   }
 
   Future<void> _load() async {
+    final request = ++_request;
     final snapshot = await statusSnapshotLoader();
-    if (!mounted) return;
+    if (!mounted || request != _request) return;
     setState(() => _snapshot = snapshot);
   }
 

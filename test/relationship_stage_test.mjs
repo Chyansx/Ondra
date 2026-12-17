@@ -101,6 +101,30 @@ const seven = `
     ${start - 70 * DAY}, 'settled', ${start - 5 * DAY}, 1, ${start - DAY}, ${start - 10000});
 `
 
+test('后台角色先醒也不能认领未标注角色的旧关系和日额', t => {
+  const f = fixture(t, five)
+  const env = process.env
+  for (const key of ['ONDRA_DESKTOP_ROLE', 'ONDRA_DESKTOP_PRIVATE_STATE']) {
+    const old = env[key]
+    t.after(() => { if (old === undefined) delete env[key]; else env[key] = old })
+  }
+  env.ONDRA_DESKTOP_ROLE = 'second'
+  env.ONDRA_DESKTOP_PRIVATE_STATE = '1'
+  f.switchTo('second')
+  const other = f.boot()
+  assert.equal(other.peerId, 'owner:second')
+  assert.notEqual(other.snapshot().trust, 0.57)
+  assert.throws(() => other.peerFor('first'), /不一致/)
+  other.recordExchange('second', 'new')
+  env.ONDRA_DESKTOP_ROLE = 'first'
+  env.ONDRA_DESKTOP_PRIVATE_STATE = '0'
+  f.switchTo('first')
+  const original = f.boot()
+  assert.equal(original.snapshot().trust, 0.57)
+  assert.equal(original.checkProactive().reason, '今日额度用完')
+  assert.equal(original.peerId, 'owner')
+})
+
 test('两份旧档同时存在时保留面板原值，只补缺项，保留日额、零值和未改写的旧表', t => {
   const f = fixture(t, five + seven)
   const original = f.db.prepare('SELECT * FROM emotion_relation_state').get()

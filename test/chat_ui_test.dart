@@ -10,6 +10,7 @@ import 'package:ondra/app/prefs.dart';
 import 'package:ondra/design/theme.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/ambient_rail.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_client.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_history_stub.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/withdrawal_source_error.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ui/settings_client.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ui/shell_state.dart';
@@ -18,24 +19,27 @@ void main() {
   late Directory home;
   late ShellState shell;
   late _ControlledTransport transport;
+  late ChatClient original;
 
-  setUp(() async {
+  setUp(() {
     home = Directory.systemTemp.createTempSync('ondra-chat-ui-');
     setPrefHome(home.path);
     Notifier.probe = NotifierProbe();
     shell = ShellState(initialId: 'status');
     transport = _ControlledTransport();
-    chatClient.useTransport(transport);
-    chatClient.takeFailedDraft();
-    await chatClient.newConversation();
+    original = chatClient;
+    foregroundChat.value = ChatClient(
+      transport: transport,
+      history: MemoryChatHistoryStore(),
+    );
     settingsClient.set('dialog.enterSend', true);
     settingsClient.set('dialog.busySend', 'queue');
   });
 
-  tearDown(() async {
-    chatClient.stop();
-    chatClient.useTransport(const UnavailableTransport());
-    await chatClient.newConversation();
+  tearDown(() {
+    final client = chatClient;
+    foregroundChat.value = original;
+    client.dispose();
     shell.dispose();
     Notifier.probe = null;
     setPrefHome(null);

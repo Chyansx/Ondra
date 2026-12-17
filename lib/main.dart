@@ -17,6 +17,7 @@ import 'app/runtime_seed.dart';
 import 'app/window_geometry.dart';
 import 'plugins/ondra-core/ondra-ui/ondra-settings/ondra-persona/ui/persona_client.dart';
 import 'plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_client.dart';
+import 'plugins/ondra-core/ondra-ui/ondra-chat/ui/desktop_sessions.dart';
 import 'plugins/ondra-core/ondra-ui/ondra-chat/ui/transport/stdio_transport.dart';
 import 'plugins/ondra-core/ondra-ui/ondra-plugins/ui/plugins_client.dart';
 import 'plugins/ondra-core/ondra-ui/ondra-memory/ui/memory_archive.dart';
@@ -113,8 +114,19 @@ Future<void> main() async {
     },
   );
 
+  final desktop = createDesktopSessions(transport);
   var reloadHistory = false;
   Future<void> restorePersonaChat() async {
+    if (desktop != null) {
+      try {
+        await desktop.prepare(reload: reloadHistory);
+      } on Object catch (error) {
+        chatClient.markDisconnected('无法安全恢复角色，已停止加载。$error');
+        rethrow;
+      }
+      reloadHistory = false;
+      return;
+    }
     final history = transport.preparePersona(
       personaClient.active.id,
       reload: reloadHistory,
@@ -129,13 +141,14 @@ Future<void> main() async {
   // 客户端的停机协调接进 DataMaintenance。alpha.10 Windows 审查第 2 项：
   // 未注册时这些入口全部被「未接入内核停机协调」拦下。
   dataMaintenance
-    ..pause = chatClient.pauseKernel
-    ..closeTransport = chatClient.closeTransport
+    ..pause = desktop?.pause ?? chatClient.pauseKernel
+    ..closeTransport = desktop?.closeTransports ?? chatClient.closeTransport
     ..resume = () async {
       final revision = personaClient.configurationRevision;
       final configuration = settingsClient.captureKernelConfiguration();
       await restorePersonaChat();
       await chatClient.resumeKernel();
+      desktop?.beginScheduling();
       if (chatClient.connected) {
         personaClient.markKernelApplied(revision);
         settingsClient.markKernelApplied(configuration);
@@ -169,9 +182,14 @@ Future<void> main() async {
       StartupStep('runtime.start', () async {
         // P1 后模型来源由 profile 里的 magpie 插件决定，Dart 侧只负责接上传输层。
         // 与旧的启动绑定一样放在首帧之后，8 秒超时不挡界面。
-        chatClient.useTransport(transport);
-        pluginsClient.readRuntime = transport.readPluginStatus;
-        memoryArchiveRequest = transport.memoryArchive;
+        if (desktop == null) {
+          chatClient.useTransport(transport);
+          pluginsClient.readRuntime = transport.readPluginStatus;
+          memoryArchiveRequest = transport.memoryArchive;
+        } else {
+          if (chatClient.desktopScope == null) return;
+          desktop.beginScheduling();
+        }
         final bootConfiguration = settingsClient.captureKernelConfiguration();
         final personaRevision = personaClient.configurationRevision;
         await chatClient.connect().timeout(

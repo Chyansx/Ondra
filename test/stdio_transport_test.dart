@@ -103,7 +103,11 @@ void main() {
     await open('role-a');
     expect(client.messages.single.text, '旧约定');
     expect(transport.sessionId, oldId);
-    expect((await transport.memoryArchive(firstArchive))?['items'], isEmpty);
+    final pendingArchive = transport.memoryArchive(firstArchive);
+    final reading = transport.working;
+    expect((await pendingArchive)?['items'], isEmpty);
+    expect(reading, isTrue, reason: '归档读取尚未完成，不能让角色休眠');
+    expect(transport.working, isFalse);
     expect(fixture.requests('session/prompt'), isEmpty);
     expect(transport.sessionId, oldId);
     await say('history');
