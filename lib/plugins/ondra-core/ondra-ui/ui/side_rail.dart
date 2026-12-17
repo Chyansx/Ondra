@@ -428,7 +428,10 @@ class _MenuItemState extends State<_MenuItem> {
                 SizedBox(width: phone ? 14 : 10),
                 Expanded(
                   child: Text(
-                    OndraI18nScope.translate(context, widget.module.label),
+                    OndraI18nScope.translate(
+                      context,
+                      widget.module.label,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: ondraText(

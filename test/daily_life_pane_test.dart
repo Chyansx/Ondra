@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 import 'dart:ui' as ui;
@@ -33,10 +34,27 @@ class _ExtensionsFixture extends PluginsClient {
       glyph: '',
       profileBacked: true,
     ),
+    const OndraPluginInfo(
+      id: 'ondra-diary',
+      name: '日记',
+      version: '0.1.0',
+      kind: 'plugin',
+      group: 'extensions',
+      layer: '扩展插件',
+      desc: '按天查看日记',
+      builtIn: false,
+      enabled: true,
+      glyph: '',
+      profileBacked: true,
+    ),
   ];
 }
 
 class _LifeFixture extends DshTransport implements DailyLifeTransport {
+  _LifeFixture({this.personaId = 'xia-ningqi'});
+
+  final String personaId;
+  Completer<void>? waitForWeek;
   var enabled = true;
   var isLegacy = true;
   var autoSupplement = true;
@@ -60,6 +78,7 @@ class _LifeFixture extends DshTransport implements DailyLifeTransport {
   @override
   Future<Map<String, dynamic>> dailyLife(Map<String, Object?> request) async {
     requests.add(request);
+    if (request['action'] == 'week') await waitForWeek?.future;
     switch (request['action']) {
       case 'view':
         return {
@@ -94,6 +113,10 @@ class _LifeFixture extends DshTransport implements DailyLifeTransport {
         savedRules = (request['rules'] as List).cast<Map<String, dynamic>>();
         if (request['enable'] == true) isLegacy = false;
       case 'enable':
+        if (isLegacy && savedRules.isEmpty && request['enabled'] == true) {
+          throw StateError('请先保存一张生活表');
+        }
+        isLegacy = false;
         enabled = request['enabled'] as bool;
       case 'auto-supplement':
         autoSupplement = request['enabled'] as bool;
@@ -109,7 +132,7 @@ class _LifeFixture extends DshTransport implements DailyLifeTransport {
   };
 
   Map<String, dynamic> _week(List<Map<String, dynamic>> rules) => {
-    'personaId': 'xia-ningqi',
+    'personaId': personaId,
     'today': '2026-12-09',
     'nowMinute': 17 * 60 + 10,
     'autoSupplement': autoSupplement,
@@ -151,6 +174,106 @@ class _LifeFixture extends DshTransport implements DailyLifeTransport {
 }
 
 void main() {
+  testWidgets(
+    '切人后丢弃迟到的课表，首次开启和已打开的日记不跟到另一个人',
+    (tester) async {
+      final previous = chatClient;
+      final old = _LifeFixture()..waitForWeek = Completer<void>();
+      final next = _LifeFixture(personaId: 'other')..isLegacy = false;
+      ChatClient bind(_LifeFixture life) => ChatClient(
+        transport: life,
+        desktopScope: (
+          id: life.personaId,
+          database: '',
+          emotionDatabase: '',
+          original: false,
+          sessions: () => <String>{},
+        ),
+      );
+      final first = bind(old);
+      final second = bind(next);
+      final plugins = _ExtensionsFixture('');
+      addTearDown(() {
+        foregroundChat.value = previous;
+        first.dispose();
+        second.dispose();
+        plugins.dispose();
+      });
+      foregroundChat.value = first;
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: PluginsPage(client: plugins))),
+      );
+      expect(old.requests.single['action'], 'week');
+      foregroundChat.value = second;
+      await tester.pumpAndSettle();
+      old.waitForWeek!.complete();
+      await tester.pumpAndSettle();
+      final slider = find.byType(OndraSwitch).first;
+      expect(tester.widget<OndraSwitch>(slider).value, isTrue);
+      foregroundChat.value = first;
+      await tester.pumpAndSettle();
+      await tester.tap(slider);
+      await tester.pumpAndSettle();
+      expect(find.text('先添加或生成安排，保存后开启每日生活'), findsOneWidget);
+      next.isLegacy = true;
+      foregroundChat.value = second;
+      await tester.pumpAndSettle();
+      expect(next.requests.last, {'action': 'week'});
+      expect(find.text('每日生活未开启，保存后可在插件列表开启'), findsOneWidget);
+      await tester.tap(find.text('生活选项'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('日记'));
+      await tester.pumpAndSettle();
+      expect(next.requests.last['personaId'], next.personaId);
+      expect(find.textContaining('书还了吗？'), findsOneWidget);
+      foregroundChat.value = first;
+      await tester.pumpAndSettle();
+      expect(find.textContaining('书还了吗？'), findsNothing);
+      expect(find.text('角色已经切换，请重新打开日记。'), findsOneWidget);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
+
+  testWidgets(
+    '直接配置每日生活只保存安排，列表开关按需启动',
+    (tester) async {
+      final transport = _LifeFixture();
+      chatClient.useTransport(transport);
+      final client = _ExtensionsFixture('');
+      addTearDown(client.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: PluginsPage(client: client)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder finder) async {
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('配置').first);
+      await tap(find.text('新增安排'));
+      await tester.enterText(find.byType(TextField).first, '散步');
+      await tester.enterText(find.byType(TextField).at(1), '公园');
+      await tap(find.text('预览调整'));
+      await tap(find.text('保存安排'));
+      expect(transport.requests.last['enable'], isFalse);
+      await tap(find.text('返回插件扩展'));
+      final slider = find.byType(OndraSwitch).first;
+      expect(tester.widget<OndraSwitch>(slider).value, isFalse);
+      await tap(slider);
+      expect(transport.requests.last['action'], 'enable');
+      expect(transport.requests.last['enabled'], isTrue);
+      expect(tester.widget<OndraSwitch>(slider).value, isTrue);
+      await tester.pump(const Duration(seconds: 4));
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+    }),
+  );
+
   testWidgets(
     '周课表同屏显示七天，模型草稿和手动调整共用保存流程',
     (tester) async {
@@ -195,10 +318,45 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('扩展插件'), findsOneWidget);
+      Finder action(String id, String label) => find.descendant(
+        of: find.byKey(ValueKey(id)),
+        matching: find.text(label),
+      );
+      expect(find.text('插件扩展'), findsOneWidget);
+      expect(find.text('常用功能'), findsOneWidget);
+      expect(find.text('日常生活'), findsOneWidget);
+      final slider = find.descendant(
+        of: find.byKey(const ValueKey('ondra-daily-life')),
+        matching: find.byType(OndraSwitch),
+      );
+      expect(tester.widget<OndraSwitch>(slider).value, isFalse);
+      expect(find.text('打开'), findsNothing);
+      await tester.tap(action('ondra-diary', '配置'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('书还了吗？'), findsOneWidget);
+      expect(transport.requests.last, {
+        'action': 'view',
+        'date': '2026-12-09',
+        'personaId': 'xia-ningqi',
+      });
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
+      await tester.tap(slider);
+      await tester.pumpAndSettle();
+      expect(find.text('先添加或生成安排，保存后开启每日生活'), findsOneWidget);
+      await tester.tap(find.text('返回插件扩展'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<OndraSwitch>(slider).value, isFalse);
+      expect(
+        transport.requests.map((req) => req['action']),
+        isNot(contains('enable')),
+      );
       expect(find.text('每日生活（ondra-daily-life）'), findsOneWidget);
       expect(find.textContaining('每天最多发起一次自动补充'), findsNothing);
-      await tester.tap(find.text('跳到扩展插件'));
+      await tester.tap(find.text('高级管理'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('ondra-daily-life'), findsNothing);
+      await tester.tap(find.text('功能扩展'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('每日生活（ondra-daily-life）'));
       await tester.pumpAndSettle();
@@ -209,13 +367,13 @@ void main() {
       expect(find.textContaining('每天最多发起一次自动补充'), findsOneWidget);
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('配置'));
+      await tester.tap(slider);
       await tester.pumpAndSettle();
       expect(find.text('每日生活（ondra-daily-life）'), findsOneWidget);
       expect(find.text('周一'), findsOneWidget);
       expect(find.text('周日'), findsOneWidget);
       expect(find.text('生成本周日程'), findsOneWidget);
-      await tester.tap(find.byTooltip('更多操作'));
+      await tester.tap(find.text('生活选项'));
       await tester.pumpAndSettle();
       final switches = find.byType(OndraSwitch);
       expect(tester.widget<OndraSwitch>(switches.at(0)).value, isTrue);
@@ -223,7 +381,14 @@ void main() {
       await tester.tap(switches.at(0));
       await tester.pumpAndSettle();
       expect(transport.autoSupplement, isFalse);
-      await tester.tap(find.byTooltip('更多操作'));
+      expect(transport.requests.last, {
+        'action': 'auto-supplement',
+        'personaId': 'xia-ningqi',
+        'weekStart': '2026-12-07',
+        'revision': 1,
+        'enabled': false,
+      });
+      await tester.tap(find.text('生活选项'));
       await tester.pumpAndSettle();
       await tester.tap(switches.at(1));
       await tester.pumpAndSettle();
@@ -235,7 +400,7 @@ void main() {
       await tester.enterText(find.byType(TextField).at(1), '学校');
       await tester.tap(find.text('预览调整'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('保存安排'));
+      await tester.tap(find.text('保存并开启'));
       await tester.pumpAndSettle();
       expect(
         transport.requests.map((request) => request['action']),
@@ -299,13 +464,24 @@ void main() {
           image.dispose();
         });
       }
-      await tester.tap(find.byTooltip('更多操作'));
+      await tester.tap(find.text('返回插件扩展'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('暂停生活运行'));
+      expect(tester.widget<OndraSwitch>(slider).value, isTrue);
+      await tester.tap(slider);
       await tester.pumpAndSettle();
+      expect(transport.requests.last, {
+        'action': 'enable',
+        'personaId': 'xia-ningqi',
+        'weekStart': '2026-12-07',
+        'revision': 1,
+        'enabled': false,
+      });
       expect(transport.enabled, isFalse);
+      await tester.tap(action('ondra-daily-life', '配置'));
+      await tester.pumpAndSettle();
+      expect(find.text('生活运行已暂停'), findsOneWidget);
       expect(find.text('买水果'), findsOneWidget);
-      await tester.tap(find.byTooltip('更多操作'));
+      await tester.tap(find.text('生活选项'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('日记'));
       await tester.pumpAndSettle();
@@ -314,7 +490,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('返回插件扩展'));
       await tester.pumpAndSettle();
-      expect(find.text('配置'), findsOneWidget);
+      expect(tester.widget<OndraSwitch>(slider).value, isFalse);
+      await tester.tap(slider);
+      await tester.pumpAndSettle();
+      expect(transport.enabled, isTrue);
+      expect(transport.requests.last['revision'], 2);
+      expect(find.text('周一'), findsNothing);
+      expect(tester.widget<OndraSwitch>(slider).value, isTrue);
       expect(tester.takeException(), isNull);
     },
     variant: const TargetPlatformVariant({

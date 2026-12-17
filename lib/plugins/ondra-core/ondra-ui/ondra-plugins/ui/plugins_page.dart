@@ -1,11 +1,14 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart' hide Text;
 import 'package:ondra/plugins/ondra-extensions/ondra-daily-life/ui/daily_life_pane.dart';
 
-import '../../../../../../app/platform_capabilities.dart';
+import '../../../../../app/i18n.dart';
+import '../../../../../app/platform_capabilities.dart';
 import '../../../../../design/text_i18n.dart';
 
+import '../../ondra-settings/ui/settings_client.dart';
 import './plugin_config_catalog.dart';
 import './plugin_config_dialog.dart';
 import './plugin_display_names.dart';
@@ -20,20 +23,9 @@ import '../../../../../design/primitives.dart';
 import '../../../../../design/skin.dart';
 import '../../../../../design/tokens.dart';
 
-/// 插件扩展：**按 `lib/plugins` 的四个分类归档**，不是一条平铺的长表。
-///
-/// 分类与目录一一对应，装进来的东西落在哪，页面上就归到哪：
-///
-/// | 分类 | 目录 | 规则 |
-/// |---|---|---|
-/// | 应用核心 | `cordis/` | 框架本体，所有插件都挂在它上面 |
-/// | 核心插件 | `ondra-core/` | 随包默认加载，不可关闭 |
-/// | 对话内核 | `dsh-base/` | agent 循环与会话，随包加载 |
-/// | 扩展插件 | `ondra-extensions/` | 随包附带，可以关 |
-/// | 自定义插件 | `ondra-custom/` | 用户自己装的（如 `dsh-xxx`），可以关 |
-///
-/// 空的分类也照样列出来：它回答「装进来的插件会落在哪」，藏起来反而让人以为
-/// 只有这些。开关只对可关闭的分类出现——关掉框架或内核等于关掉应用本身。
+part 'desktop_extensions.dart';
+
+/// 手机沿用原有目录视图。桌面按用户用途展示，共用配置、依赖保护和启停逻辑。
 class PluginsPage extends StatefulWidget {
   const PluginsPage({super.key, this.client});
 
@@ -46,7 +38,12 @@ class PluginsPage extends StatefulWidget {
 class _PluginsPageState extends State<PluginsPage> {
   static const _dailyLifeId = 'ondra-daily-life';
   String _query = '';
+  _ExtensionTab _tab = kIsWeb
+      ? _ExtensionTab.management
+      : _ExtensionTab.features;
+  bool _showTechnicalMatches = false;
   bool _dailyLifeOpen = false;
+  String? _setupPersona;
   final _search = TextEditingController();
   final _listScroll = ScrollController();
   final _extensionsGroup = GlobalKey();
@@ -70,6 +67,7 @@ class _PluginsPageState extends State<PluginsPage> {
 
   void _closeDailyLife() {
     setState(() => _dailyLifeOpen = false);
+    if (!ondraIsMobile) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _showExtensions();
     });
@@ -78,7 +76,11 @@ class _PluginsPageState extends State<PluginsPage> {
   Future<void> _edit(OndraPluginInfo entry, PluginConfigSpec spec) async {
     final changed = await OndraDialog.show<bool>(
       context,
-      PluginConfigDialog(id: entry.id, spec: spec),
+      PluginConfigDialog(
+        id: entry.id,
+        spec: spec,
+        title: ondraIsMobile ? null : _featureTitle(entry),
+      ),
     );
     if (changed == true && mounted) {
       OndraToast.show(context, '已保存。重启空谷后生效。', ok: true);
@@ -111,7 +113,11 @@ class _PluginsPageState extends State<PluginsPage> {
         if (_dailyLifeOpen) {
           return OndraPage(
             key: const ValueKey('daily-life-detail'),
-            title: pluginDisplayName(_dailyLifeId, '每日生活'),
+            title: pluginDisplayName(
+              _dailyLifeId,
+              '每日生活',
+              label: ondraIsMobile ? null : t('每日生活'),
+            ),
             scroll: false,
             actions: [
               OndraSmallButton(
@@ -120,10 +126,38 @@ class _PluginsPageState extends State<PluginsPage> {
                 onTap: _closeDailyLife,
               ),
             ],
-            child: const Material(
+            child: Material(
               type: MaterialType.transparency,
-              child: DailyLifePane(),
+              child: DailyLifePane(
+                desktopSettings: !ondraIsMobile,
+                setupPersona: _setupPersona,
+              ),
             ),
+          );
+        }
+        if (!ondraIsMobile) {
+          return _DesktopExtensions(
+            plugins: plugins,
+            tab: _tab,
+            search: _search,
+            query: _query,
+            scroll: _listScroll,
+            onTab: (value) => setState(() => _tab = value),
+            showTechnicalMatches: _showTechnicalMatches,
+            onToggleMatches: () =>
+                setState(() => _showTechnicalMatches = !_showTechnicalMatches),
+            onQuery: (value) {
+              if (_query.isNotEmpty &&
+                  value.trim().isNotEmpty &&
+                  _listScroll.hasClients) {
+                _listScroll.jumpTo(0);
+              }
+              setState(() {
+                _query = value.trim().toLowerCase();
+                _showTechnicalMatches = false;
+              });
+            },
+            row: (entry) => _row(entry, plugins),
           );
         }
         final entries = plugins.entries.where((entry) {
@@ -161,14 +195,12 @@ class _PluginsPageState extends State<PluginsPage> {
             children: [
               if (plugins.entries.isNotEmpty)
                 Padding(
-                  padding: ondraIsMobile
-                      ? const EdgeInsets.fromLTRB(16, 0, 16, 14)
-                      : const EdgeInsets.fromLTRB(28, 0, 28, 14),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
                   child: OndraField(
                     controller: _search,
                     hint: '搜索插件',
-                    height: ondraIsMobile ? 48 : 40,
-                    fontSize: ondraIsMobile ? 16 : 13,
+                    height: 48,
+                    fontSize: 16,
                     prefixIcon: Glyph(Glyphs.search, size: 16, color: s.ink40),
                     onChanged: (text) {
                       if (_listScroll.hasClients) _listScroll.jumpTo(0);
@@ -265,22 +297,72 @@ class _PluginsPageState extends State<PluginsPage> {
 
   Widget _row(OndraPluginInfo entry, PluginsClient plugins) {
     final spec = pluginConfigCatalog[entry.id];
-    final canConfigureDailyLife =
-        entry.id == _dailyLifeId &&
-        entry.profileBacked &&
+    final local = entry.profileBacked && ondraCapabilities.localModel;
+    final available =
+        local &&
         entry.enabled &&
-        ondraCapabilities.localModel;
-    return _PluginRow(
+        entry.runtime != PluginRuntimeState.policyBlocked;
+    final daily = entry.id == _dailyLifeId;
+    void openWeek([String? setupPersona]) => setState(() {
+      _dailyLifeOpen = true;
+      _setupPersona = setupPersona;
+    });
+    final ValueChanged<bool>? toggle = plugins.saving
+        ? null
+        : (value) => plugins.toggle(entry.id, value);
+    if (ondraIsMobile) {
+      return _MobilePluginRow(
+        key: ValueKey(entry.id),
+        entry: entry,
+        onChanged: toggle,
+        onConfigure: local && entry.enabled && daily
+            ? openWeek
+            : local && spec != null
+            ? () => _edit(entry, spec)
+            : null,
+      );
+    }
+
+    // 插件装配与用户偏好是两层设置。仅独立接入项和自定义插件提供装配开关。
+    final managedByUser =
+        _features[entry.id]?.tab == _ExtensionTab.connections ||
+        entry.group == 'custom' ||
+        _desktopIntegrations.contains(entry.id);
+    final canRestore =
+        local &&
+        !entry.enabled &&
+        !managedByUser &&
+        (spec != null || daily) &&
+        entry.switchable &&
+        entry.runtime != PluginRuntimeState.policyBlocked;
+
+    VoidCallback? configure;
+    if (available && daily) {
+      configure = openWeek;
+    } else if (available && entry.id == 'ondra-diary') {
+      configure = () => showCurrentLifeDiary(context);
+    } else if ((available || (local && managedByUser)) &&
+        spec != null &&
+        spec.fields.isNotEmpty) {
+      configure = () => _edit(entry, spec);
+    }
+
+    Widget? control;
+    if (available && daily) {
+      control = DailyLifeSwitch(onSetup: openWeek);
+    } else if (available && spec?.toggle != null) {
+      control = _FeatureSwitch(id: entry.id, field: spec!.toggle!);
+    } else if ((managedByUser && entry.switchable) || canRestore) {
+      control = Tooltip(
+        message: t(canRestore ? '先启用插件，重启空谷后可用' : '修改后重启空谷生效'),
+        child: OndraSwitch(value: entry.enabled, onChanged: toggle),
+      );
+    }
+    return _DesktopExtensionRow(
       key: ValueKey(entry.id),
       entry: entry,
-      onChanged: plugins.saving
-          ? null
-          : (value) => plugins.toggle(entry.id, value),
-      onConfigure: canConfigureDailyLife
-          ? () => setState(() => _dailyLifeOpen = true)
-          : entry.profileBacked && spec != null && ondraCapabilities.localModel
-          ? () => _edit(entry, spec)
-          : null,
+      configure: configure,
+      control: control,
     );
   }
 }
@@ -337,7 +419,7 @@ class _GroupHeader extends StatelessWidget {
   }
 }
 
-/// 让出图标宽度的发丝线：8 内距 + 30 图标 + 12 间距。
+/// 手机列表行内分隔线。
 class _InsetHairline extends StatelessWidget {
   const _InsetHairline({required this.color});
 
@@ -346,47 +428,14 @@ class _InsetHairline extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.only(left: ondraIsMobile ? 8 : 50),
+      padding: const EdgeInsets.only(left: 8),
       child: OndraHairline(color: color),
     );
   }
 }
 
-/// 插件图标：**统一用空谷自己的应用图标**（白底圆角 + 标记），
-/// 只有 dsh 内核例外——它是上游的内核，用官方图标，一眼能和空谷的区分开。
-class _PluginIcon extends StatelessWidget {
-  const _PluginIcon({required this.kind});
-
-  final String kind;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = OndraSkin.of(context);
-    return Container(
-      width: 30,
-      height: 30,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(7),
-        // 白底图标在白底卡片上会「浮不起来」，靠一圈发丝线定边界。
-        border: Border.all(color: s.lineFaint),
-      ),
-      child: kind == 'kernel'
-          ? Image.asset(
-              'assets/icons/dsh.png',
-              width: 30,
-              height: 30,
-              fit: BoxFit.cover,
-              filterQuality: FilterQuality.high,
-            )
-          : const Glyph(Glyphs.plugin, size: 30),
-    );
-  }
-}
-
-class _PluginRow extends StatefulWidget {
-  const _PluginRow({
+class _MobilePluginRow extends StatelessWidget {
+  const _MobilePluginRow({
     super.key,
     required this.entry,
     required this.onChanged,
@@ -397,15 +446,7 @@ class _PluginRow extends StatefulWidget {
   final ValueChanged<bool>? onChanged;
   final VoidCallback? onConfigure;
 
-  @override
-  State<_PluginRow> createState() => _PluginRowState();
-}
-
-class _PluginRowState extends State<_PluginRow> {
-  bool _hover = false;
-
-  void _showDescription() {
-    final entry = widget.entry;
+  void _showDescription(BuildContext context) {
     final skin = OndraSkin.of(context);
     unawaited(
       OndraDialog.show<void>(
@@ -430,160 +471,62 @@ class _PluginRowState extends State<_PluginRow> {
   @override
   Widget build(BuildContext context) {
     final s = OndraSkin.of(context);
-    final e = widget.entry;
+    final e = entry;
     final name = pluginDisplayName(e.id, e.name);
 
-    if (ondraIsMobile) {
-      final state = switch (e.runtime) {
-        PluginRuntimeState.running => '内核已启动',
-        PluginRuntimeState.stopped => '内核未启动',
-        PluginRuntimeState.policyBlocked => '平台策略已关闭',
-        PluginRuntimeState.unknown =>
-          e.profileBacked ? (e.enabled ? '已启用' : '已禁用') : '随包声明',
-      };
-      return OndraPressable(
-        onTap: _showDescription,
-        scale: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      name,
-                      style: ondraText(16, weight: 500, color: s.ink),
-                    ),
-                  ),
-                  if (e.switchable)
-                    Semantics(
-                      label: name,
-                      child: OndraSwitch(
-                        value: e.enabled,
-                        onChanged: widget.onChanged,
-                      ),
-                    ),
-                ],
-              ),
-              if (e.desc.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  e.desc,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: ondraText(14, color: s.ink80, height: 1.5),
-                ),
-              ],
-              const SizedBox(height: 7),
-              Wrap(
-                spacing: 10,
-                runSpacing: 4,
-                children: [
-                  Text(state, style: ondraText(12, color: s.ink60)),
-                  if (e.version != '-')
-                    Text('v${e.version}', style: ondraText(12, color: s.ink60)),
-                  if (e.blockedReason != null)
-                    Text(
-                      e.blockedReason!,
-                      style: ondraText(12, color: s.ink60),
-                    ),
-                ],
-              ),
-              if (widget.onConfigure != null)
-                TextButton(
-                  onPressed: widget.onConfigure,
-                  child: const Text('配置'),
-                ),
-            ],
-          ),
-        ),
-      );
-    }
-    return InkWell(
-      onTap: _showDescription,
-      onHover: (hover) => setState(() => _hover = hover),
-      borderRadius: BorderRadius.circular(OndraRadius.md),
-      hoverColor: Colors.transparent,
-      child: AnimatedContainer(
-        duration: OndraMotion.durationOf(context, OndraMotion.snap),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
-        decoration: BoxDecoration(
-          color: _hover ? s.fillHover : Colors.transparent,
-          borderRadius: BorderRadius.circular(OndraRadius.md),
-        ),
-        child: Row(
+    final state = switch (e.runtime) {
+      PluginRuntimeState.running => '内核已启动',
+      PluginRuntimeState.stopped => '内核未启动',
+      PluginRuntimeState.policyBlocked => '平台策略已关闭',
+      PluginRuntimeState.unknown =>
+        e.profileBacked ? (e.enabled ? '已启用' : '已禁用') : '随包声明',
+    };
+    return OndraPressable(
+      onTap: () => _showDescription(context),
+      scale: false,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _PluginIcon(kind: e.kind),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          name,
-                          style: ondraText(
-                            13,
-                            weight: 500,
-                            color: e.enabled ? s.ink : s.ink60,
-                            height: 18 / 13,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        e.version == '-' ? '版本未知' : 'v${e.version}',
-                        style: ondraText(10, color: s.ink25, height: 18 / 10),
-                      ),
-                    ],
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    name,
+                    style: ondraText(16, weight: 500, color: s.ink),
                   ),
-                  const SizedBox(height: 2),
-                  if (e.runtime != PluginRuntimeState.unknown)
-                    Text(switch (e.runtime) {
-                      PluginRuntimeState.running => '内核已启动',
-                      PluginRuntimeState.stopped => '内核未启动',
-                      PluginRuntimeState.policyBlocked => '平台策略已关闭',
-                      PluginRuntimeState.unknown => '',
-                    }, style: ondraText(11, color: s.ink60)),
-                  Text(
-                    e.desc,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: ondraText(12, color: s.ink60, height: 17 / 12),
+                ),
+                if (e.switchable)
+                  Semantics(
+                    label: name,
+                    child: OndraSwitch(value: e.enabled, onChanged: onChanged),
                   ),
-                ],
-              ),
+              ],
             ),
-            const SizedBox(width: 10),
-            if (widget.onConfigure != null) ...[
-              Semantics(
-                label: '配置${pluginConfigCatalog[e.id]?.title ?? name}',
-                child: OndraSmallButton(
-                  label: '配置',
-                  height: 28,
-                  filled: false,
-                  onTap: widget.onConfigure,
-                ),
+            if (e.desc.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                e.desc,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: ondraText(14, color: s.ink80, height: 1.5),
               ),
-              const SizedBox(width: 8),
             ],
-            // 框架 / 内核 / 核心插件：显示状态而不是开关；扩展与自定义才给开关。
-            if (e.switchable)
-              OndraSwitch(value: e.enabled, onChanged: widget.onChanged)
-            else
-              Tooltip(
-                message: e.blockedReason ?? '随包清单项，没有独立的装配开关',
-                child: Text(
-                  e.profileBacked
-                      ? (e.enabled ? '已启用 · 受保护' : '已禁用 · 受保护')
-                      : '随包声明',
-                  style: ondraText(11, color: s.ink30, height: 18 / 11),
-                ),
-              ),
+            const SizedBox(height: 7),
+            Wrap(
+              spacing: 10,
+              runSpacing: 4,
+              children: [
+                Text(state, style: ondraText(12, color: s.ink60)),
+                if (e.version != '-')
+                  Text('v${e.version}', style: ondraText(12, color: s.ink60)),
+                if (e.blockedReason != null)
+                  Text(e.blockedReason!, style: ondraText(12, color: s.ink60)),
+              ],
+            ),
+            if (onConfigure != null)
+              TextButton(onPressed: onConfigure, child: const Text('配置')),
           ],
         ),
       ),

@@ -12,11 +12,42 @@ import '../../ondra-settings/ui/profile_config.dart';
 import 'plugin_config_catalog.dart';
 import 'plugin_config_files.dart';
 
+// 列表开关与详情表单共用同一套字段命名和迁移规则。
+String _camel(String key) =>
+    key.replaceAllMapped(RegExp(r'-([a-z])'), (m) => m[1]!.toUpperCase());
+
+String readPluginOption(String id, PluginField field) {
+  final key = _camel(field.key);
+  return readPluginConfigField(id, key) ??
+      (key == field.key ? null : readPluginConfigField(id, field.key)) ??
+      '${field.initial}';
+}
+
+({bool ok, bool changed, String? error}) savePluginOptions(
+  String id,
+  Map<String, Object?> edits, {
+  bool allowInactive = false,
+}) {
+  final canonical = <String, Object?>{};
+  for (final edit in edits.entries) {
+    final key = _camel(edit.key);
+    if (key != edit.key) canonical[edit.key] = null;
+    canonical[key] = edit.value;
+  }
+  return writePluginConfigFields(id, canonical, allowInactive: allowInactive);
+}
+
 class PluginConfigDialog extends StatefulWidget {
-  const PluginConfigDialog({super.key, required this.id, required this.spec});
+  const PluginConfigDialog({
+    super.key,
+    required this.id,
+    required this.spec,
+    this.title,
+  });
 
   final String id;
   final PluginConfigSpec spec;
+  final String? title;
 
   @override
   State<PluginConfigDialog> createState() => _PluginConfigDialogState();
@@ -35,10 +66,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
     super.initState();
     _initial = {
       for (final field in widget.spec.fields)
-        field.key:
-            readPluginConfigField(widget.id, _camel(field.key)) ??
-            readPluginConfigField(widget.id, field.key) ??
-            '${field.initial}',
+        field.key: readPluginOption(widget.id, field),
     };
     for (final field in widget.spec.fields) {
       _values[field.key] = _initial[field.key]!;
@@ -47,9 +75,6 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
       );
     }
   }
-
-  static String _camel(String key) =>
-      key.replaceAllMapped(RegExp(r'-([a-z])'), (m) => m[1]!.toUpperCase());
 
   @override
   void dispose() {
@@ -147,17 +172,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
         if (!result.ok) throw FormatException(result.message);
         written.add(credential.key);
       }
-      final canonical = <String, Object?>{};
-      for (final edit in edits.entries) {
-        final key = _camel(edit.key);
-        if (key != edit.key) canonical[edit.key] = null;
-        canonical[key] = edit.value;
-      }
-      final result = writePluginConfigFields(
-        widget.id,
-        canonical,
-        allowInactive: true,
-      );
+      final result = savePluginOptions(widget.id, edits, allowInactive: true);
       if (!result.ok) throw FormatException(result.error ?? '配置未保存');
       if (mounted) OndraDialog.close(context, result.changed);
     } catch (error) {
@@ -191,7 +206,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
     final skin = OndraSkin.of(context);
     final help = widget.spec.help;
     return OndraDialog(
-      title: widget.spec.title,
+      title: widget.title ?? widget.spec.title,
       width: 448,
       body: [?help, '保存后重启空谷，内核会读取新配置。'].join('\n'),
       content: Column(
@@ -233,21 +248,41 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
       );
     }
     if (field.kind == PluginValueKind.choice) {
-      return DropdownButtonFormField<String>(
-        initialValue: field.options.containsKey(value) ? value : null,
-        isExpanded: true,
-        decoration: InputDecoration(labelText: field.label),
-        items: [
-          for (final entry in field.options.entries)
-            DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+      // 桌面弹窗在根 Overlay 中，Navigator 的下拉菜单可能被它遮挡。
+      // 选项直接在当前弹窗里按可用宽度换行，选中后仍由「保存」统一提交。
+      final skin = OndraSkin.of(context);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(field.label),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final option in field.options.entries)
+                ChoiceChip(
+                  label: Text(option.value),
+                  selected: value == option.key,
+                  showCheckmark: true,
+                  checkmarkColor: skin.ink,
+                  selectedColor: skin.fillSelected,
+                  backgroundColor: skin.surface,
+                  labelStyle: TextStyle(color: skin.ink),
+                  side: BorderSide(
+                    color: value == option.key ? skin.ink60 : skin.lineSoft,
+                  ),
+                  onSelected: _saving
+                      ? null
+                      : (selected) {
+                          if (selected) {
+                            setState(() => _values[field.key] = option.key);
+                          }
+                        },
+                ),
+            ],
+          ),
         ],
-        onChanged: _saving
-            ? null
-            : (selection) {
-                if (selection != null) {
-                  setState(() => _values[field.key] = selection);
-                }
-              },
       );
     }
     final secret = field.kind == PluginValueKind.secret;
