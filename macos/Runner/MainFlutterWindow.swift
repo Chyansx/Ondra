@@ -154,6 +154,7 @@ class MainFlutterWindow: NSWindow {
       NSWindow.didBecomeMainNotification,
       NSWindow.didResizeNotification,
       NSWindow.didEndLiveResizeNotification,
+      NSWindow.didExitFullScreenNotification,
       NSApplication.didBecomeActiveNotification,
     ] {
       NotificationCenter.default.addObserver(
@@ -176,6 +177,10 @@ class MainFlutterWindow: NSWindow {
 
   @objc private func onWindowEvent(_ note: Notification) {
     moveTrafficLights()
+    if note.name == NSWindow.didExitFullScreenNotification {
+      // 退出全屏的最后一帧 AppKit 还会重排一次标题栏，下一轮再校验位置。
+      DispatchQueue.main.async { [weak self] in self?.moveTrafficLights() }
+    }
   }
 
   deinit {
@@ -373,19 +378,28 @@ class MainFlutterWindow: NSWindow {
 
   /// 红绿灯放在 (24, 24)。
   ///
-  /// 系统默认把它们摆在 28 高的标题栏正中（约 y=14），参考应用显式下移到 24——
-  /// 这样三颗点和侧栏 48 高表头的中心对齐。整组平移，间距保持系统原样。
+  /// 24 是**按钮中心**：这样三颗点的圆心落在侧栏 48 高表头的中线上，
+  /// 与页面表头对齐。旧实现把它当上边距，在 32 高的标题栏容器里算出
+  /// y=-6，圆点下半截视觉上还在，但已经超出容器的命中范围——点上半截
+  /// 有反应、点下半截没反应。这里按中心算再夹进容器 bounds，保证每颗
+  /// 按钮的完整 14×14 都参与 AppKit 的 hitTest / 鼠标跟踪。
   private func moveTrafficLights() {
+    // 全屏时标题栏由 AppKit 管理；退出全屏的通知里会再校准。
+    guard !styleMask.contains(.fullScreen) else { return }
     let inset = NSPoint(x: 24, y: 24)
     guard let close = standardWindowButton(.closeButton),
           let container = close.superview else { return }
 
     // 以三颗点当前的相对位置为准，算一次整体位移，避免依赖具体系统版本的间距。
     let anchor = close.frame
-    let targetX = inset.x
-    let targetTopFromWindow = inset.y
-    // 按钮视图在标题栏容器里：容器顶边就是窗口顶边。
-    let targetY = container.bounds.height - targetTopFromWindow - anchor.height
+    let bounds = container.bounds
+    let maxX = bounds.maxX - anchor.width
+    let maxY = bounds.maxY - anchor.height
+    let targetX = min(max(inset.x, bounds.minX), max(bounds.minX, maxX))
+    let targetY = min(
+      max(bounds.maxY - inset.y - anchor.height / 2, bounds.minY),
+      max(bounds.minY, maxY)
+    )
     let dx = targetX - anchor.minX
     let dy = targetY - anchor.minY
     lastLightDelta = NSPoint(x: dx, y: dy)
@@ -423,6 +437,12 @@ class MainFlutterWindow: NSWindow {
   private func logGeometry(stage: String) {
     let content = contentView?.frame.size ?? .zero
     let glassClass = glass.map { String(describing: type(of: $0)) } ?? "none"
+    let close = standardWindowButton(.closeButton)
+    let titlebarH = close?.superview?.bounds.height ?? -1
+    let closeInside = {
+      guard let close, let bar = close.superview else { return false }
+      return bar.bounds.contains(close.frame)
+    }()
     let line = """
     [\(stage)] frame=\(Int(frame.width))x\(Int(frame.height)) \
     content=\(Int(content.width))x\(Int(content.height)) \
@@ -430,7 +450,9 @@ class MainFlutterWindow: NSWindow {
     fullSize=\(styleMask.contains(.fullSizeContentView)) \
     glass=\(glassClass) \
     lights=\(Int(lastLightDelta.x)),\(Int(lastLightDelta.y)) \
-    closeY=\(Int(standardWindowButton(.closeButton)?.frame.minY ?? -999))\n
+    titlebarH=\(Int(titlebarH)) \
+    closeY=\(Int(close?.frame.minY ?? -999)) \
+    closeInside=\(closeInside)\n
     """
     let home = FileManager.default.homeDirectoryForCurrentUser
     let dir = home.appendingPathComponent(".ondra/logs")

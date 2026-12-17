@@ -164,7 +164,7 @@
 | 插件 | 功能 | 状态 |
 |---|---|---|
 | ondra-ui | 三栏外壳、注册表、引导挂载点 | ✓ |
-| ondra-onboarding | 首次启动引导（一屏，prefs 判据） | ✓ |
+| ondra-onboarding | 首次启动五步配置（称呼/人设/通道/API/权限，prefs 判据） | ✓ |
 | ondra-status | 状态面板：真读 ondra.db / 日志 / 端口探活 | ✓ |
 | ondra-memory | 记忆星图：真读 memory_fact / memory_link | ✓ |
 | ondra-history | 历史对话 + 会话行点开只读详情 | ✓ |

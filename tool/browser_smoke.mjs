@@ -90,9 +90,16 @@ try {
   await call('Page.navigate', { url });
   await waitFor('!!document.querySelector("flt-semantics-placeholder")');
   await evaluate('document.querySelector("flt-semantics-placeholder").click()');
-  await waitFor(`${text}.includes('开始使用')`);
-  await click('开始使用');
-  await waitFor(`!${text}.includes('欢迎使用 空谷')`);
+  await waitFor(`${text}.includes('认识彼此')`);
+  // 桌面端左侧步骤条从第一步起就列出全部标题，等标题会误判；
+  // 这里等的是每一步独有的正文标记，保证上一步已保存完再点下一步。
+  for (const marker of ['人格浓度', '本机应用', '模型 API', '本机权限']) {
+    await click('下一步');
+    await waitFor(`${text}.includes(${JSON.stringify(marker)})`);
+  }
+  await waitFor(`${text}.includes('授予权限并开始使用')`);
+  await click('授予权限并开始使用');
+  await waitFor(`!${text}.includes('初次设置')`);
   console.log('PASS onboarding');
   for (const label of ['记忆星图', '历史对话', '插件扩展', '备份还原', '导入导出', '使用教程', '对话日志', '插件日志', '系统日志', '状态面板']) {
     await click(label);
@@ -113,7 +120,7 @@ try {
   assert(['true', '1'].includes(onboardingPref), `onboarding preference was not persisted: ${onboardingPref}`);
   await call('Page.reload', { ignoreCache: true });
   await delay(1500);
-  assert(!(await evaluate(text)).includes('欢迎使用 空谷'), 'welcome overlay returned after reload');
+  assert(!(await evaluate(text)).includes('初次设置'), 'onboarding overlay returned after reload');
   await evaluate('document.querySelector("flt-semantics-placeholder").click()');
   await waitFor(`${text}.includes('状态面板')`);
   console.log('PASS preference persistence + no welcome overlay after reload');

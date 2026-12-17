@@ -127,7 +127,8 @@ class _SideHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // 只在浏览器预览里画三键：桌面构建的红绿灯是系统画的，Dart 再画一遍
-    // 就会在同一个位置出现两组圆点。系统那三颗在 (24,24)，圆心约 y=31。
+    // 就会在同一个位置出现两组圆点。系统三颗左缘 x=24、圆心 y=24，
+    // 与这里 top=18、直径 12 的表头中线对齐。
     final showDots = kIsWeb && MediaQuery.sizeOf(context).width >= 620;
 
     return DragStrip(
