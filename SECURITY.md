@@ -12,7 +12,7 @@
 
 使用 GitHub 私密安全公告，不要开公开 Issue：
 
-<https://github.com/ntars/Ondra/security/advisories/new>
+<https://github.com/ntars/ondra/security/advisories/new>
 
 报告请包含：受影响版本、复现步骤、影响范围、可能的修复方向。不要附带真实用户数据。
 

@@ -12,11 +12,11 @@ class UpdateChecker {
   const UpdateChecker._();
 
   static const String releasesUrl =
-      'https://github.com/ntars/Ondra/releases/latest';
+      'https://github.com/ntars/ondra/releases/latest';
   static const String _apiLatest =
-      'https://api.github.com/repos/ntars/Ondra/releases/latest';
+      'https://api.github.com/repos/ntars/ondra/releases/latest';
   static const String _apiList =
-      'https://api.github.com/repos/ntars/Ondra/releases';
+      'https://api.github.com/repos/ntars/ondra/releases';
 
   /// timeout 覆盖连接、响应头、完整响应体以及 nightly 的全部分页。
   /// fetch / clientFactory 仅用于离线测试，不改变生产 API 地址。

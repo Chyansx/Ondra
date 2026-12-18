@@ -513,7 +513,7 @@ export function validatePlugin(rootDir, options = {}) {
             );
             if (source?.type === 'git') {
                 assert(/^[0-9a-f]{40}$/.test(source.commit ?? ''), '市场索引 git source 含 40 位 commit SHA', `市场索引 commit=${JSON.stringify(source.commit)}`);
-                assert(source.url === 'https://github.com/ntars/Ondra' && source.path === 'dsh-plugin', '市场索引 git source 指向 Ondra/dsh-plugin', `市场索引 source=${JSON.stringify(source)}`);
+                assert(source.url === 'https://github.com/ntars/ondra' && source.path === 'dsh-plugin', '市场索引 git source 指向 Ondra/dsh-plugin', `市场索引 source=${JSON.stringify(source)}`);
             }
             assert(Number.isInteger(versions[0]?.publishTimestamp) && versions[0].publishTimestamp > 0, '市场索引含正整数 publishTimestamp', `市场索引 publishTimestamp=${JSON.stringify(versions[0]?.publishTimestamp)}`);
             const meta = entry.metadata ?? {};

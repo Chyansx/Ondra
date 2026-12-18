@@ -62,7 +62,7 @@
 `check_dart_table_access.py`）、`v_link_all` 视图。下一条命令看整体状态：
 
 ```bash
-cd /Users/ntars/Documents/Github/Ondra && \
+cd /Users/ntars/Documents/Github/ondra && \
   python3 tool/check_inject_dag.py && python3 tool/check_dart_table_access.py && \
   sqlite3 ~/.ondra/user/ondra.db "select (select count(*) from memory_fact), (select count(*) from memory_progress);"
 ```
@@ -82,7 +82,7 @@ cd /Users/ntars/Documents/Github/Ondra && \
 第一条命令（看清现状，不改任何东西）：
 
 ```bash
-cd /Users/ntars/Documents/Github/Ondra && sqlite3 ~/.ondra/user/ondra.db \
+cd /Users/ntars/Documents/Github/ondra && sqlite3 ~/.ondra/user/ondra.db \
   "select count(*) as facts, (select count(*) from memory_revision) as revs, (select count(*) from memory_clue) as clues from memory_fact;"
 ```
 
@@ -91,7 +91,7 @@ cd /Users/ntars/Documents/Github/Ondra && sqlite3 ~/.ondra/user/ondra.db \
 判据 4/8/11/12/14 不依赖上面那个裁决，可以并行先做，第一条命令：
 
 ```bash
-cd /Users/ntars/Documents/Github/Ondra && sqlite3 ~/.ondra/user/ondra.db \
+cd /Users/ntars/Documents/Github/ondra && sqlite3 ~/.ondra/user/ondra.db \
   "select type, name from sqlite_master where type='view';" ; \
   grep -rn "from memory_fact\|from memory_raw" lib --include=*.dart | wc -l
 ```

@@ -29,7 +29,7 @@ SessionSummary _session(String id, String title, int messages, int hoursAgo) {
     title: demoText(title, english),
     messages: messages,
     updatedAt: demoNow.subtract(Duration(hours: hoursAgo)),
-    cwd: '/Users/yg/Documents/Github/Ondra',
+    cwd: '/Users/yg/Documents/Github/ondra',
     sourcePath: '/Users/yg/.ondra/dsh/sessions/$id/session.v4.jsonl',
   );
 }

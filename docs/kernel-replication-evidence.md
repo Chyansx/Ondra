@@ -4,7 +4,7 @@
 
 ## 环境与范围
 
-- 工作区：`/Users/ntars/Documents/Github/Ondra`
+- 工作区：`/Users/ntars/Documents/Github/ondra`
 - 手册：`/Users/ntars/Downloads/空谷-内核复刻开发手册.md`（文件标题 v1.2；目标按 v1.1 阶段判据执行）
 - 随包运行时：`runtime/macos-arm64`（仅本地装配，未下载发布包）
 - 本次不涉及 Windows / Android 虚拟机。
@@ -442,7 +442,7 @@ TURN_END: {"kind":"completed"}
 
 ```text
 $ ONDRA_DSH_PKG=/tmp/ondra-dsh-src node tool/assemble_runtime.mjs --dry-run
-profile  : /Users/ntars/Documents/Github/Ondra/plugin-profile  [仓库快照（plugin-profile/）]
+profile  : /Users/ntars/Documents/Github/ondra/plugin-profile  [仓库快照（plugin-profile/）]
 本机 profile 与仓库快照不一致（1 处），本次打的是**快照**：
     cordis.patch.yml 内容不同
   想让本机的新插件进包：node tool/sync_plugin_profile.mjs，再提交 plugin-profile/

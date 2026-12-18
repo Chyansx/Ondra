@@ -54,7 +54,7 @@ class OpenReleaseResult {
 /// 只接受本仓库的 HTTPS 发行页，不接受附件下载、凭据、查询或跳转参数。
 bool isTrustedReleaseUrl(String value) {
   try {
-    if (!value.startsWith('https://github.com/ntars/Ondra/releases/') ||
+    if (!value.startsWith('https://github.com/ntars/ondra/releases/') ||
         RegExp(r'[\s\\\x00-\x1f\x7f]').hasMatch(value)) {
       return false;
     }

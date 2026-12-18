@@ -45,8 +45,8 @@
 
 | 版本 | 正文 | Full Changelog | 资产 | 草稿 |
 |---|---|---|---|---|
-| [v1.0.2](https://github.com/ntars/Ondra/releases/tag/v1.0.2) | 810 字中文条目（CHANGELOG 明文） | 已无 | 7 | 否 |
-| [v1.0.1](https://github.com/ntars/Ondra/releases/tag/v1.0.1) | 733 字中文条目（CHANGELOG 明文） | 已无 | 7 | 否 |
+| [v1.0.2](https://github.com/ntars/ondra/releases/tag/v1.0.2) | 810 字中文条目（CHANGELOG 明文） | 已无 | 7 | 否 |
+| [v1.0.1](https://github.com/ntars/ondra/releases/tag/v1.0.1) | 733 字中文条目（CHANGELOG 明文） | 已无 | 7 | 否 |
 
 `latest` = v1.0.2。notes-only 工作流实跑两次成功（48050684520 / 48050801010，11s）。
 

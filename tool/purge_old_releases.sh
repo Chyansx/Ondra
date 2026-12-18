@@ -14,7 +14,7 @@
 
 set -uo pipefail
 
-REPO="ntars/Ondra"
+REPO="ntars/ondra"
 KEEP="v1.0.0"
 CONFIRM="${1:-}"
 

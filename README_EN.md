@@ -12,7 +12,7 @@ That value is immediate for left-behind children, empty-nest elders and others w
 
 ![Status](https://img.shields.io/badge/status-stable-2ea44f?style=flat-square)
 [![Version](https://img.shields.io/badge/version-1.0.6-8957e5.svg?style=flat-square)](#)
-[![GitHub license](https://img.shields.io/github/license/ntars/Ondra?style=flat-square)](./LICENSE)
+[![GitHub license](https://img.shields.io/github/license/ntars/ondra?style=flat-square)](./LICENSE)
 [![Flutter](https://img.shields.io/badge/Flutter-desktop-02569B.svg?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev/)
 [![Local](https://img.shields.io/badge/data-local--only-2ea44f.svg?style=flat-square)](#)
 [![Tests](https://img.shields.io/badge/tests-906%20pass%20%2F%2020%20skip-2ea44f.svg?style=flat-square)](#)
@@ -34,7 +34,7 @@ That value is immediate for left-behind children, empty-nest elders and others w
 | Version | 1.0.6 (tag `1.0.6`) |
 | Status | Stable release; see "Direct download" and the Release page for installers |
 | Platforms | macOS (`.dmg` / `.zip`) · Windows (installer / `.zip`, runtime bundled) · Android (`.apk`) · Web (builds, browser subprocess limits apply) |
-| Repository | <https://github.com/ntars/Ondra> |
+| Repository | <https://github.com/ntars/ondra> |
 | License | MIT |
 
 **No back end, no invented data.** The list shows exactly as many plugins as exist; memory, sessions, backups and logs show empty states when there is no source, never a set of plausible-looking sample rows. The screenshots below use a fixed demo fixture that is off by default and documented as such.
@@ -225,14 +225,14 @@ Full third-party disclosure (including fonts and icons) is in [THIRD-PARTY.md](T
 ### 7.2 Install and run
 
 ```sh
-git clone https://github.com/ntars/Ondra.git
+git clone https://github.com/ntars/ondra.git
 cd Ondra && flutter pub get
 flutter run -d macos
 ```
 
 ### 7.3 Direct download
 
-Installers for all three platforms live under `1.0.6` in [Releases](https://github.com/ntars/Ondra/releases/tag/1.0.6), with `SHA256SUMS.txt`:
+Installers for all three platforms live under `1.0.6` in [Releases](https://github.com/ntars/ondra/releases/tag/1.0.6), with `SHA256SUMS.txt`:
 
 | Platform | Asset | Notes |
 |---|---|---|

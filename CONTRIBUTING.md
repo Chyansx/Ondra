@@ -9,7 +9,7 @@
 | Xcode | 完整安装（macOS 构建） |
 
 ```sh
-git clone https://github.com/ntars/Ondra.git
+git clone https://github.com/ntars/ondra.git
 cd Ondra && flutter pub get
 flutter analyze && flutter test
 ```

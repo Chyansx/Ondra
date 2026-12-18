@@ -53,9 +53,9 @@
         "zh": "为空谷注入人格语气与最小本地记忆的 DeepSeek Harness 原生聊天插件；只做核心对话，仅依赖官方 cordis。"
       },
       "author": "ntars",
-      "homepage": "https://github.com/ntars/Ondra/tree/main/dsh-plugin",
+      "homepage": "https://github.com/ntars/ondra/tree/main/dsh-plugin",
       "repository": {
-        "url": "https://github.com/ntars/Ondra",
+        "url": "https://github.com/ntars/ondra",
         "directory": "dsh-plugin"
       },
       "metadata": {
@@ -81,7 +81,7 @@
           "publishTimestamp": 1797341677,
           "source": {
             "type": "git",
-            "url": "https://github.com/ntars/Ondra",
+            "url": "https://github.com/ntars/ondra",
             "commit": "98d27e2a967ea0b574aa82d2f89499b797c08a91",
             "path": "dsh-plugin"
           },

@@ -27,7 +27,7 @@
 
 ## 隐私
 
-隐私政策全文：`privacy-policy.md`；公开链接：<https://github.com/ntars/Ondra/blob/main/web-extension/store/privacy-policy.md>。
+隐私政策全文：`privacy-policy.md`；公开链接：<https://github.com/ntars/ondra/blob/main/web-extension/store/privacy-policy.md>。
 
 ## 提交前自检
 

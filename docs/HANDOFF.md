@@ -12,10 +12,10 @@
 
 ### 1.0.6 发布结果（2026-12-15）
 
-- tag `1.0.6` → `9eac8ca`；Release <https://github.com/ntars/Ondra/releases/tag/1.0.6> 已发布并设为 Latest，正文与 `node tool/release_notes.mjs 1.0.6` 输出逐字一致。
+- tag `1.0.6` → `9eac8ca`；Release <https://github.com/ntars/ondra/releases/tag/1.0.6> 已发布并设为 Latest，正文与 `node tool/release_notes.mjs 1.0.6` 输出逐字一致。
 - 13 个资产：6 个三端安装包、4 个 `Ondra-web-1.0.6` 侧载包、`dsh-ondra-1.0.6.tgz`、`dsh-ondra-market-index.json`、`SHA256SUMS.txt`。
 - CI：`gates`、`Desktop plugin features`、发布任务里的 `plugins` / `android` / `windows` 成功；`macos` hosted runner 排队后被取消，macOS arm64 产物由本机同版本 Flutter 构建并 ad-hoc 签名补发，Release 由 `gh release create` 发布（未另改 tag）。
-- npm 公开渠道未发布：本机与 CI 均无 npm 登录凭据；当前可用渠道为 GitHub Releases + 市场索引 <https://raw.githubusercontent.com/ntars/Ondra/main/dsh-plugin/market/index.json>（git `source`）+ Release 的 `dsh-ondra-1.0.6.tgz`。
+- npm 公开渠道未发布：本机与 CI 均无 npm 登录凭据；当前可用渠道为 GitHub Releases + 市场索引 <https://raw.githubusercontent.com/ntars/ondra/main/dsh-plugin/market/index.json>（git `source`）+ Release 的 `dsh-ondra-1.0.6.tgz`。
 
 ## 动效收敛（2026-12-15 · 并入 1.0.6）
 
@@ -239,7 +239,7 @@ M1–M14 状态表，进度以仓库为准；本章各阶段的落地情况按 �
 ## 一条命令复核
 
 ```bash
-cd /Users/ntars/Documents/Github/Ondra && \
+cd /Users/ntars/Documents/Github/ondra && \
 bash tool/typecheck_plugins.sh && \
 for f in tool/check_*.mjs; do node "$f" >/dev/null || { echo "FAIL $f"; exit 1; }; done && \
 for f in tool/check_*.py; do python3 "$f" >/dev/null || { echo "FAIL $f"; exit 1; }; done && \
@@ -306,7 +306,7 @@ flutter test 2>&1 | tail -1
 ### 第一条可复制的命令（全量复核）
 
 ```bash
-cd /Users/ntars/Documents/Github/Ondra && \
+cd /Users/ntars/Documents/Github/ondra && \
 tool/typecheck_plugins.sh && \
 for t in layout plugin_dag write_owners leak_surfaces; do python3 tool/check_$t.py || exit 1; done && \
 sqlite3 ~/.ondra/user/ondra.db "select count(*) from memory_fact where (archived=1) <> (status in ('dormant','deleted'));" && \
@@ -358,7 +358,7 @@ grep -rn "super(ctx, '" lib/plugins | wc -l && flutter test
 ### 下一条命令（贴了就能继续）
 
 ```bash
-cd /Users/ntars/Documents/Github/Ondra && sqlite3 ~/.ondra/user/ondra.db \
+cd /Users/ntars/Documents/Github/ondra && sqlite3 ~/.ondra/user/ondra.db \
   "select count(*) facts, (select count(*) from memory_revision) revs, (select count(*) from memory_clue) clues from memory_fact;"
 ```
 
@@ -722,7 +722,7 @@ dart run tool/gen_proposals.dart    → 3 份提案
   - 日志原文：`收到一轮：2 行` → `提炼返回：ok=true written=3 路径=propose+settle`
   - 落库事实：`用户叫陈默`(person) / `陈默在杭州做后端`(place) / `陈默养了一只叫豆豆的猫`(misc) / `用户下周三要去上海出差…`(event)
 - **验证陷阱（写进后续卡）**：`tool/probe.mjs` 收到 `TURN_END` 立刻杀内核，而提炼是轮次收尾后的异步动作（3–5 秒）。原样跑 probe 查 `memory_fact` 永远读到 0——不是没写，是没等。本轮用 `/tmp/probe-wait.mjs`（`finish` 前 `setTimeout(…, 25000)`）才拿到真实结果。
-- **下一步**：`cd /Users/ntars/Documents/Github/Ondra && grep -n "memory-graph\|store-sqlite\|记忆内核就绪" ~/.ondra/logs/ondra-code.log | tail -20`（T-P0-03：用恢复的日志重测真实 apply 顺序）
+- **下一步**：`cd /Users/ntars/Documents/Github/ondra && grep -n "memory-graph\|store-sqlite\|记忆内核就绪" ~/.ondra/logs/ondra-code.log | tail -20`（T-P0-03：用恢复的日志重测真实 apply 顺序）
 - **阻塞**：无。已排除：`llm-magpie` 顺序（网关 240 次启动均「上游已就绪」）；模型能力（候选 4 条语义全对）；闸门过严（拒得正确，素材本身就错）。
 
 ## 交接 · 2026-12-02（T-P0-04 结案）
@@ -739,7 +739,7 @@ dart run tool/gen_proposals.dart    → 3 份提案
   - `for i in 1 2; do … node tool/probe.mjs …` → 两次 `exit=0`、WARN `170 → 170`、增量 **0**
   - `node test/plugin_profile_integration_test.mjs` → `tests 14 / pass 13 / fail 1`（唯一失败是既有红：断言 `ondra-tts` 带 `enable: false`，HEAD 的 patch 无此段）
   - `md5 -q` 运行态与快照两份 `service.js` → 同为 `6f2628686059cc33836b95ced1de39cd`
-- **下一步**：`cd /Users/ntars/Documents/Github/Ondra && sed -n '/id: llm-magpie/,+12p;/id: ondra-llm-gateway/,+12p' plugin-profile/cordis.patch.yml`（T-P0-02：把 `llm-magpie` 提到 gateway 之前并给 gateway 声明 `inject`，恢复 `memory_fact`）
+- **下一步**：`cd /Users/ntars/Documents/Github/ondra && sed -n '/id: llm-magpie/,+12p;/id: ondra-llm-gateway/,+12p' plugin-profile/cordis.patch.yml`（T-P0-02：把 `llm-magpie` 提到 gateway 之前并给 gateway 声明 `inject`，恢复 `memory_fact`）
 - **阻塞**：无。已排除项：`inject` 缺失（装配树里已有 `inject: [ondra-path-layout]`）；GUI 与 probe 两路不同源（probe 单跑即复现）；`provide` 在 effect 阶段（`lib/index.js:331` 在 apply 内同步执行）。
 
 ## 交接 · 2026-12-01
@@ -753,7 +753,7 @@ dart run tool/gen_proposals.dart    → 3 份提案
 - **验证证据**：
   - `python3 -c "import json;d=json.load(open('docs/STATE.json'));print(d['phase'],d['card'],d['nextCard'])"` → 退出 0，关键行：`P0 T-P0-00 T-P0-01`
   - `test -f docs/STATE.json && test -f docs/HANDOFF.md` → 退出 0
-- **下一步**：`cd /Users/ntars/Documents/Github/Ondra && sed -n '95,125p;215,265p' plugin-profile/cordis.patch.yml`（先读 8 个目标插件条目原文，再按 §8.1 D-01 逐个补 `inject: [ondra-path-layout]`）
+- **下一步**：`cd /Users/ntars/Documents/Github/ondra && sed -n '95,125p;215,265p' plugin-profile/cordis.patch.yml`（先读 8 个目标插件条目原文，再按 §8.1 D-01 逐个补 `inject: [ondra-path-layout]`）
 - **阻塞**：无。已排除项：文档不存在（已建）；`docs/audits/` 目录已存在但缺 `2026-12-01-p0.md`，将在 T-P0-01 验收时同时落盘
 
 ## P0 计数基线（2026-12-01 15:44 实测）

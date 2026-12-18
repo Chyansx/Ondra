@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ondra/app/update_check_io.dart';
 import 'package:ondra/app/update_check_stub.dart' as web;
 
-const _release = 'https://github.com/ntars/Ondra/releases/tag/';
+const _release = 'https://github.com/ntars/ondra/releases/tag/';
 
 Map<String, Object> _entry(
   String tag, {
@@ -41,7 +41,7 @@ void main() {
       );
       expect(
         requested.toString(),
-        'https://api.github.com/repos/ntars/Ondra/releases/latest',
+        'https://api.github.com/repos/ntars/ondra/releases/latest',
       );
       expect(result.status, UpdateStatus.available);
       expect(result.latest, '3.0.0');
@@ -207,7 +207,7 @@ void main() {
   test('invalid or missing selected html_url fails, never falls back to latest or an older release', () async {
     for (final url in [
       'https://evil.example/release',
-      'http://github.com/ntars/Ondra/releases/tag/v4',
+      'http://github.com/ntars/ondra/releases/tag/v4',
       '',
     ]) {
       final result = await UpdateChecker.check(
@@ -227,27 +227,27 @@ void main() {
 
   test('URL validation rejects foreign origins, traversal, shell-like inputs and non-release pages', () async {
     final invalid = [
-      'https://github.com.evil.example/ntars/Ondra/releases/tag/v4',
-      'https://github.com@evil.example/ntars/Ondra/releases/tag/v4',
-      'https://user@github.com/ntars/Ondra/releases/tag/v4',
-      'https://github.com:443/ntars/Ondra/releases/tag/v4',
-      'http://github.com/ntars/Ondra/releases/tag/v4',
+      'https://github.com.evil.example/ntars/ondra/releases/tag/v4',
+      'https://github.com@evil.example/ntars/ondra/releases/tag/v4',
+      'https://user@github.com/ntars/ondra/releases/tag/v4',
+      'https://github.com:443/ntars/ondra/releases/tag/v4',
+      'http://github.com/ntars/ondra/releases/tag/v4',
       'file:///tmp/release',
       'javascript:alert(1)',
       '--help',
       'https://github.com/other/Ondra/releases/tag/v4',
-      'https://github.com/ntars/Ondra/releases/download/v4/app.zip',
-      'https://github.com/ntars/Ondra/releases/tag/v4?redirect=https://evil.example',
-      'https://github.com/ntars/Ondra/releases/tag/v4#fragment',
-      'https://github.com/ntars/Ondra/releases/tag/../latest',
-      'https://github.com/ntars/Ondra/releases/tag/%2e%2e/latest',
-      'https://github.com/ntars/Ondra/releases/tag/%252e%252e',
-      'https://github.com/ntars/Ondra/releases/tag/a%2fb',
-      'https://github.com/ntars/Ondra/releases/tag/v4%0A',
-      'https://github.com/ntars/Ondra/releases/tag/v4\n',
-      'https://github.com/ntars/Ondra/releases/tag/v4; touch /tmp/pwned',
-      r'https://github.com/ntars/Ondra/releases/tag/v4\evil',
-      'https://github.com/ntars/Ondra/releases/tag/',
+      'https://github.com/ntars/ondra/releases/download/v4/app.zip',
+      'https://github.com/ntars/ondra/releases/tag/v4?redirect=https://evil.example',
+      'https://github.com/ntars/ondra/releases/tag/v4#fragment',
+      'https://github.com/ntars/ondra/releases/tag/../latest',
+      'https://github.com/ntars/ondra/releases/tag/%2e%2e/latest',
+      'https://github.com/ntars/ondra/releases/tag/%252e%252e',
+      'https://github.com/ntars/ondra/releases/tag/a%2fb',
+      'https://github.com/ntars/ondra/releases/tag/v4%0A',
+      'https://github.com/ntars/ondra/releases/tag/v4\n',
+      'https://github.com/ntars/ondra/releases/tag/v4; touch /tmp/pwned',
+      r'https://github.com/ntars/ondra/releases/tag/v4\evil',
+      'https://github.com/ntars/ondra/releases/tag/',
     ];
     for (final url in invalid) {
       expect(isTrustedReleaseUrl(url), isFalse, reason: url);

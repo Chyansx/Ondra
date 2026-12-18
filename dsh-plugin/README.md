@@ -14,7 +14,7 @@ dsh plugin --profile "${DSH_PROFILE:-desktop}" add ./dsh-plugin
 sh dsh-plugin/install.sh --profile desktop
 
 # 市场索引源（官方 dsh「插件 → 发现 → 添加索引源」）
-# https://raw.githubusercontent.com/ntars/Ondra/main/dsh-plugin/market/index.json
+# https://raw.githubusercontent.com/ntars/ondra/main/dsh-plugin/market/index.json
 
 # 门禁（结构 + 负向探针 + 运行时冒烟）
 node tool/check_dsh_plugin.mjs
