@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """门禁：审计文档里的 `文件:行号` 引用必须还在那个位置（手册 §0.5「证据可复算」）。
 
-为什么需要它：`docs/audits/2026-12-02-p3-06.md` 里记的是
+为什么需要它：审计记录（`docs/audits/`，现已移出仓库）里曾记的是
 `transfer_engine_io.dart:1203 / 1243 / 1285`，2026-12-02 复核实测是
 `1203 / 1248 / 1290`——后两处偏了 5 行。文件被改过，文档没跟着走。
 **证据一旦漂移，整张卡的结论就变成「我说过」而不是「它在那儿」。**
@@ -110,6 +110,9 @@ def scan() -> tuple[int, int, list[str]]:
 
 
 def main() -> int:
+    if not AUDITS.is_dir():
+        print('OK 文档引用：docs/audits/ 不在仓库内，本门禁跳过')
+        return 0
     refs, checked, problems = scan()
     problems = list(dict.fromkeys(problems))
     for line in problems:
