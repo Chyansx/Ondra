@@ -1,4 +1,4 @@
-[简体中文](README.md) | [English](README_EN.md)
+[简体中文](README.md) | [English](README.en.md)
 
 # Ondra (空谷)
 
@@ -503,6 +503,8 @@ Full inventory, font restrictions and trademark terms are in [THIRD-PARTY.md](TH
 - Platform support matrix: [`docs/platforms.md`](./docs/platforms.md)
 - Feature list: [`docs/features.md`](./docs/features.md)
 - Design notes: [`docs/design-notes.md`](./docs/design-notes.md)
+- Architecture: [`docs/architecture.md`](./docs/architecture.md) · Naming: [`docs/naming.md`](./docs/naming.md)
+- Release process: [`docs/release.md`](./docs/release.md) · API and module reference: [`docs/api.md`](./docs/api.md)
 - Architecture decision records (from D-001, 10 in total): [`docs/decisions/D-001.md`](./docs/decisions/D-001.md)
 - Contributing: [`CONTRIBUTING.md`](./CONTRIBUTING.md) · Contributors: [`CONTRIBUTORS.md`](./CONTRIBUTORS.md)
 - Code of conduct: [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md) · Security policy: [`SECURITY.md`](./SECURITY.md)

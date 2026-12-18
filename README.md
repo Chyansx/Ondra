@@ -1,4 +1,4 @@
-[简体中文](README.md) | [English](README_EN.md)
+[简体中文](README.md) | [English](README.en.md)
 
 # 空谷 Ondra
 
@@ -649,8 +649,10 @@ Copyright © 2024-2026 星玖工作室 Ntarstudio. Licensed under the MIT Licens
 - 平台支持矩阵：[`docs/platforms.md`](./docs/platforms.md)
 - 功能清单：[`docs/features.md`](./docs/features.md)
 - 设计札记：[`docs/design-notes.md`](./docs/design-notes.md)
+- 架构说明：[`docs/architecture.md`](./docs/architecture.md) · 命名规范：[`docs/naming.md`](./docs/naming.md)
+- 发布流程：[`docs/release.md`](./docs/release.md) · API 与模块参考：[`docs/api.md`](./docs/api.md)
 - 架构决策记录（D-001 起，共 10 条）：[`docs/decisions/D-001.md`](./docs/decisions/D-001.md)
 - 参与贡献：[`CONTRIBUTING.md`](./CONTRIBUTING.md) · 贡献者名单：[`CONTRIBUTORS.md`](./CONTRIBUTORS.md)
 - 行为准则：[`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md) · 安全策略：[`SECURITY.md`](./SECURITY.md)
 - 许可全文：[`LICENSE`](./LICENSE) · 第三方组件与商标：[`THIRD-PARTY.md`](./THIRD-PARTY.md)
-- English version: [`README_EN.md`](./README_EN.md)
+- English version: [`README.en.md`](./README.en.md)
