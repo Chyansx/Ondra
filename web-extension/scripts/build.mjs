@@ -159,7 +159,7 @@ function safariProject(safariDir) {
 }
 
 function flutterWeb() {
-  const flutter = process.env.FLUTTER_BIN || '/Users/ntars/.local/flutter-3.50.0/bin/flutter';
+  const flutter = process.env.FLUTTER_BIN || join(process.env.HOME || '', '.local', 'flutter-3.50.0', 'bin', 'flutter');
   const command = existsSync(flutter) ? flutter : 'flutter';
   const built = join(ROOT, 'build', 'web');
   if (wantFlutter || !existsSync(join(EXT, 'newtab', 'flutter', 'index.html'))) {

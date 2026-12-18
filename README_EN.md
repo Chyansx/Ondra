@@ -175,7 +175,7 @@ Frozen prefix + incremental injection + budget packing. Reassembling the system 
 
 ### 4.6 Boot-order self-healing
 
-Kernel plugins turn "unavailable" when a dependency is missing, and the loader applies them concurrently. `ondra-boot-settle` restarts the ones that raced ahead once dependencies are truly ready; current regression numbers live in `docs/HANDOFF.md`.
+Kernel plugins turn "unavailable" when a dependency is missing, and the loader applies them concurrently. `ondra-boot-settle` restarts the ones that raced ahead once dependencies are truly ready; gate scripts live under `tool/`.
 
 ---
 
@@ -379,7 +379,7 @@ Measured locally on macOS:
 
 | Item | Result | Condition |
 |---|---|---|
-| Gates and regression | Seven gates exit 0 | See `docs/HANDOFF.md` |
+| Gates and regression | 148 gates (126 JS + 21 Python + 1 shell) all green | Gate scripts under `tool/` |
 | Backup deduplication | second snapshot added 0 bytes | 32 files / 437 KB, identical content |
 | Memory import dedup | two imports added 0, skipped 10 | 10 memories / 55 source passages |
 | Tests | 814 pass / 4 skip | `flutter test --reporter expanded` |
@@ -509,10 +509,7 @@ Full inventory, font restrictions and trademark terms are in [THIRD-PARTY.md](TH
 - Platform support matrix: [`docs/platforms.md`](./docs/platforms.md)
 - Feature list: [`docs/features.md`](./docs/features.md)
 - Design notes: [`docs/design-notes.md`](./docs/design-notes.md)
-- Kernel replication evidence: [`docs/kernel-replication-evidence.md`](./docs/kernel-replication-evidence.md)
 - Architecture decision records (from D-001, 10 in total): [`docs/decisions/D-001.md`](./docs/decisions/D-001.md)
-- Three-platform scenario audit: [`docs/audits/2026-11-22-three-platform-scenario-audit.md`](./docs/audits/2026-11-22-three-platform-scenario-audit.md)
-- Progress: [`PROGRESS.md`](./PROGRESS.md)
 - Contributing: [`CONTRIBUTING.md`](./CONTRIBUTING.md) · Contributors: [`CONTRIBUTORS.md`](./CONTRIBUTORS.md)
 - Code of conduct: [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md) · Security policy: [`SECURITY.md`](./SECURITY.md)
 - Licence text: [`LICENSE`](./LICENSE) · Third-party components and trademark: [`THIRD-PARTY.md`](./THIRD-PARTY.md)
