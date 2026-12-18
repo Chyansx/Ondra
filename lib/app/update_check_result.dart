@@ -70,7 +70,7 @@ bool isTrustedReleaseUrl(String value) {
     final segments = uri.pathSegments;
     if (segments.length < 4 ||
         segments[0] != 'ntars' ||
-        segments[1] != 'Ondra' ||
+        segments[1] != 'ondra' ||
         segments[2] != 'releases') {
       return false;
     }

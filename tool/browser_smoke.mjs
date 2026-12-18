@@ -97,18 +97,18 @@ try {
     await click('下一步');
     await waitFor(`${text}.includes(${JSON.stringify(marker)})`);
   }
-  await waitFor(`${text}.includes('授予权限并开始使用')`);
-  await click('授予权限并开始使用');
+  await waitFor(`${text}.includes('完成并开始使用')`);
+  await click('完成并开始使用');
   await waitFor(`!${text}.includes('初次设置')`);
   console.log('PASS onboarding');
-  for (const label of ['记忆星图', '历史对话', '插件扩展', '备份还原', '导入导出', '使用教程', '对话日志', '插件日志', '系统日志', '状态面板']) {
+  for (const label of ['记忆星图', '历史对话', '插件扩展', '备份还原', '导入导出', '使用教程', '对话日志', '插件日志', '系统日志']) {
     await click(label);
     await waitFor(`${text}.split('\\n').filter(line => line === ${JSON.stringify(label)}).length >= 2`);
     console.log(`PASS navigation ${label}`);
   }
   await click('哦鲸鲸');
   await waitFor(`${text}.includes('通用设置')`);
-  for (const [label, content] of [['通用设置', '网页白名单'], ['模型基座', '默认模型'], ['人设设定', '当前人设'], ['关于空谷', '开源许可']]) {
+  for (const [label, content] of [['通用设置', '网页白名单'], ['人设设定', '人设包'], ['关于空谷', '开源许可']]) {
     await click(label);
     await waitFor(`${text}.includes(${JSON.stringify(content)})`);
     console.log(`PASS settings ${label}`);
@@ -126,7 +126,7 @@ try {
   console.log('PASS preference persistence + no welcome overlay after reload');
   await click('哦鲸鲸');
   await waitFor(`${text}.includes('通用设置')`);
-  for (const [label, content] of [['通用设置', '网页白名单'], ['模型基座', '默认模型'], ['人设设定', '当前人设'], ['关于空谷', '开源许可']]) {
+  for (const [label, content] of [['通用设置', '网页白名单'], ['人设设定', '人设包'], ['关于空谷', '开源许可']]) {
     await click(label);
     await waitFor(`${text}.includes(${JSON.stringify(content)})`);
     console.log(`PASS settings after reload ${label}`);

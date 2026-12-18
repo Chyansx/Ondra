@@ -15,7 +15,7 @@ That value is immediate for left-behind children, empty-nest elders and others w
 [![GitHub license](https://img.shields.io/github/license/ntars/ondra?style=flat-square)](./LICENSE)
 [![Flutter](https://img.shields.io/badge/Flutter-desktop-02569B.svg?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev/)
 [![Local](https://img.shields.io/badge/data-local--only-2ea44f.svg?style=flat-square)](#)
-[![Tests](https://img.shields.io/badge/tests-906%20pass%20%2F%2020%20skip-2ea44f.svg?style=flat-square)](#)
+[![Tests](https://img.shields.io/badge/tests-924%20pass%20%2F%2020%20skip-2ea44f.svg?style=flat-square)](#)
 
 ---
 
@@ -130,7 +130,6 @@ The UI is a runtime client, not a plugin framework. There is exactly one plugin 
 | Sandbox disabled on macOS | Cannot ship on the Mac App Store | Distribute a `.dmg` directly; documented in README and build script |
 | No subprocess on web | The right pane cannot reach the local kernel and says so | Use the desktop build |
 | Narrow screens are a non-goal | iOS / Android degrade to drawers | Preview targets only |
-| Keychain write not implemented | Model keys come from environment variables | Inject `DEEPSEEK_API_KEY` / `MAGPIE_API_KEY` |
 
 ---
 
@@ -419,16 +418,13 @@ Runtime: Flutter 3.50.0 stable / Dart 3.14.0; the kernel needs Node.js 18+. Miss
 
 | Issue | Scope | Workaround | Tracking |
 |---|---|---|---|
-| Model keys only via environment | Keychain writing is unfinished | `export DEEPSEEK_API_KEY=...` | Platform layer pending |
 | Web cannot reach the kernel | Right pane unusable in browsers | Use the desktop build | By design |
-| Five plugins call `schema.register()` outside `ctx.effect` | Would collide on restart | Not in the restart list today | Logged |
 | Narrow-screen degradation | Limited mobile experience | Preview only | Unscheduled |
 
 ### 15.2 Unimplemented features
 
 | Feature | Reason | Status |
 |---|---|---|
-| Keychain storage | Needs platform layer | Planned |
 | Native window sizing on Windows / Linux | Needs per-platform entry | Planned |
 | `asr` / `vision` plugins | Privacy and manifest dependencies missing | Unscheduled |
 | Multi-user and cloud sync | Conflicts with the local-data positioning | Not planned |
@@ -445,10 +441,8 @@ Follows Keep a Changelog and semantic versioning.
 
 | Item | Target | Status |
 |---|---|---|
-| Keychain storage and key management | Later stable release | Planned |
 | Windows package bundling the runtime and exe installer | `1.0.0` | Delivered |
 | Native window sizing on Windows / Linux | Later stable release | Planned |
-| Wrap five `schema.register()` calls in `ctx.effect` | Later stable release | Planned |
 | End-to-end memory pipeline visualisation | Later stable release | Planned |
 | Frame-rate and cold-start benchmarks | Later stable release | Planned |
 

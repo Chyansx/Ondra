@@ -5,7 +5,9 @@ class ModelApiConnection {
 
   String get credentialRef => '';
 
-  static ModelApiConnection? load() => null;
-  static void useAutomatic() => throw UnsupportedError('需要桌面端');
-  Future<void> save(String key) async => throw UnsupportedError('需要桌面端');
+  static ModelApiConnection? load([String? dshHome]) => null;
+  static void useAutomatic([String? dshHome]) =>
+      throw UnsupportedError('需要桌面端');
+  Future<void> save(String key, {String? dshHome}) async =>
+      throw UnsupportedError('需要桌面端');
 }

@@ -9,7 +9,10 @@ Future<List<MemoryVersion>> loadMemoryHistory(String id) async => const [];
 /// 拿不到 `~/.ondra/user/ondra.db`。这里如实返回一条说明，
 /// 让空态写「这个环境读不到本地库」，而不是含糊地写「还没有记忆点」——
 /// 后者会让人以为插件没写数据。
-Future<MemorySnapshot> loadMemorySnapshot() async {
+Future<MemorySnapshot> loadMemorySnapshot({
+  String? dbPath,
+  String? personaId,
+}) async {
   // TEMP-DEMO：`?demo=1` 时返回一份演示记忆，只为截图。
   if (demoMode) return _demoSnapshot();
   return const MemorySnapshot(

@@ -20,7 +20,7 @@ void main() {
       return;
     }
     // 名字来自 PATH 时不是路径，只有绝对路径才做存在性检查。
-    if (path!.contains(Platform.pathSeparator)) {
+    if (path.contains(Platform.pathSeparator)) {
       expect(File(path).existsSync(), isTrue, reason: '解析结果应当指向真实文件');
     }
     expect(path, isNotEmpty);
@@ -39,15 +39,15 @@ void main() {
   });
 
   test('找不到 sqlite3 时，记忆页给的是说明而不是崩溃或假 0', () async {
-    final home = Platform.environment['HOME'] ?? '';
-    final db = File('$home/.ondra/user/ondra.db');
-    if (!db.existsSync()) {
-      markTestSkipped('本机还没有记忆库，读不到「有库但缺工具」这一态');
-      return;
-    }
+    final tmp = Directory.systemTemp.createTempSync('ondra-sqlite-cli-test');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final db = File('${tmp.path}/ondra.db')..writeAsBytesSync(const []);
 
     debugOverrideSqliteCli(null);
-    final snapshot = await loadMemorySnapshot();
+    final snapshot = await loadMemorySnapshot(
+      dbPath: db.path,
+      personaId: 'test-persona',
+    );
 
     expect(snapshot.facts, isEmpty);
     expect(

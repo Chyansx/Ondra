@@ -855,7 +855,7 @@ class BackupEngine {
       await file.rename(target.path);
       // 原子替换之后收紧权限：新建文件走 umask 是 644，同机其它用户可读。
       // 备份里可能包含对话日志、密钥配置等敏感内容，权限必须收紧。
-      await tightenFilePermissions(target);
+      tightenFilePermissions(target);
       // zip 条目带着快照时的 mtime；恢复后必须还给文件，否则旧会话在
       // 历史列表里被排到「今天」。只对备份/恢复链路传这个参数，普通
       // 配置写入不该被改时间。

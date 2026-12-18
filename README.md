@@ -12,10 +12,10 @@
 
 ![Status](https://img.shields.io/badge/status-stable-2ea44f?style=flat-square)
 [![Version](https://img.shields.io/badge/version-1.0.6-8957e5.svg?style=flat-square)](#)
-[![GitHub license](https://img.shields.io/github/license/ntars/Ondra?style=flat-square)](./LICENSE)
+[![GitHub license](https://img.shields.io/github/license/ntars/ondra?style=flat-square)](./LICENSE)
 [![Flutter](https://img.shields.io/badge/Flutter-desktop-02569B.svg?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev/)
 [![Local](https://img.shields.io/badge/data-local--only-2ea44f.svg?style=flat-square)](#)
-[![Tests](https://img.shields.io/badge/tests-906%20pass%20%2F%2020%20skip-2ea44f.svg?style=flat-square)](#)
+[![Tests](https://img.shields.io/badge/tests-924%20pass%20%2F%2020%20skip-2ea44f.svg?style=flat-square)](#)
 
 ---
 
@@ -34,7 +34,7 @@
 | 版本 | 1.0.6（tag `1.0.6`） |
 | 状态 | 已发布正式版；安装说明以本文「直接下载」与 Release 页面为准 |
 | 平台 | macOS（`.dmg` / `.zip`）· Windows（安装包 / `.zip`，自带运行时）· Android（`.apk`）· dsh 插件（`dsh-ondra`）· 浏览器扩展（`Ondra-web`）· Web（可构建，受浏览器子进程限制） |
-| 仓库 | <https://github.com/ntars/Ondra> |
+| 仓库 | <https://github.com/ntars/ondra> |
 | 许可 | MIT |
 
 **没有后端，也没有演示数据。** 清单里有几条插件就画几条；记忆、会话、备份、日志没有数据源时显示空态，不摆一组看起来像真的示例条目。
@@ -132,7 +132,6 @@
 | macOS 关闭沙箱 | 无法上架 Mac App Store | 直接分发 `.dmg`，README 与构建脚本均写明 |
 | Web 端无子进程 | 中栏聊天无法连本机内核，如实报错 | 用桌面端体验完整功能 |
 | 窄屏形态非目标 | iOS / Android 三栏退化为抽屉 | 作为预览端，不作主力 |
-| 钥匙串写入未完成 | 模型密钥需环境变量 | 用 `DEEPSEEK_API_KEY` / `MAGPIE_API_KEY` 注入 |
 
 ---
 
@@ -164,7 +163,7 @@
 | 插件 | 功能 | 状态 |
 |---|---|---|
 | ondra-ui | 三栏外壳、注册表、引导挂载点 | ✓ |
-| ondra-onboarding | 首次启动五步配置（称呼/人设/通道/API/权限，prefs 判据） | ✓ |
+| ondra-onboarding | 首次启动五步配置（称呼/人设/通道/API/权限，进度可续接，prefs 判据） | ✓ |
 | ondra-status | 状态面板：真读 ondra.db / 日志 / 端口探活 | ✓ |
 | ondra-memory | 记忆星图：真读 memory_fact / memory_link | ✓ |
 | ondra-history | 历史对话 + 会话行点开只读详情 | ✓ |
@@ -244,7 +243,7 @@ chat 链路上游 `deepseek-official` 与 `magpie` 两条路由由装配层声�
 | 插件源码 | TypeScript | 随 `~/.ondra/dsh/profiles/ondra` |
 | 本地存储 | SQLite（经 `/usr/bin/sqlite3 -json` 读取） | 不引入原生包 |
 | 模型网关 | magpie（OpenAI 兼容） | `127.0.0.1:3425` |
-| 测试 | `flutter test` | 906 通过 / 20 跳过 |
+| 测试 | `flutter test` | 924 通过 / 20 跳过 |
 
 完整第三方披露（含字体与图标）见 [THIRD-PARTY.md](THIRD-PARTY.md)。
 
@@ -264,7 +263,7 @@ chat 链路上游 `deepseek-official` 与 `magpie` 两条路由由装配层声�
 ### 8.2 安装与运行
 
 ```sh
-git clone https://github.com/ntars/Ondra.git
+git clone https://github.com/ntars/ondra.git
 cd Ondra && flutter pub get
 flutter run -d macos
 ```
@@ -302,7 +301,7 @@ llama 本地模型、开机自启（安卓没有系统级 API）。
 
 ### 8.3 直接下载
 
-三端安装包在 [Releases](https://github.com/ntars/Ondra/releases/tag/1.0.6) 的 `1.0.6` 资产中，附 `SHA256SUMS.txt`：
+三端安装包在 [Releases](https://github.com/ntars/ondra/releases/tag/1.0.6) 的 `1.0.6` 资产中，附 `SHA256SUMS.txt`：
 
 | 平台 | 资产 | 说明 |
 |---|---|---|
@@ -401,7 +400,7 @@ Windows 的运行时装配已接进 `release.yml`：发布 job 先跑
 
 ### 8.4.1 dsh-ondra 与 Ondra-web
 
-- **dsh 插件**：`dsh-plugin/` 是官方 DeepSeek Harness 0.2.2-rc.5 的 `dsh-ondra` 核心对话插件，注入空谷人格语气与最小本地记忆，只依赖官方 cordis。安装：`sh dsh-plugin/install.sh`；或从本版 Release 下载 `dsh-ondra-1.0.6.tgz` 后 `dsh plugin --profile <name> add dsh-ondra-1.0.6.tgz`。市场索引：<https://raw.githubusercontent.com/ntars/Ondra/main/dsh-plugin/market/index.json>。
+- **dsh 插件**：`dsh-plugin/` 是官方 DeepSeek Harness 0.2.2-rc.5 的 `dsh-ondra` 核心对话插件，注入空谷人格语气与最小本地记忆，只依赖官方 cordis。安装：`sh dsh-plugin/install.sh`；或从本版 Release 下载 `dsh-ondra-1.0.6.tgz` 后 `dsh plugin --profile <name> add dsh-ondra-1.0.6.tgz`。市场索引：<https://raw.githubusercontent.com/ntars/ondra/main/dsh-plugin/market/index.json>。
 - **浏览器扩展**：`web-extension/` 提供 `Ondra-web` 侧边栏 + 新标签页双形态，用户自填 OpenAI 兼容 API，不依赖本地内核；`node web-extension/scripts/build.mjs --flutter --package` 产出 Chromium `.zip` / `.crx`、Firefox `.xpi` 与 Safari 工程 / zip，随本版 Release 以侧载包提供。商店 listing、截图、隐私政策在 `web-extension/store/`。
 - 两个产物共用 `shared/persona/ondra-persona.json`，版本随空谷同号同 release，不创建插件或扩展专用 tag。商店上架、AMO 签名、Apple 签名公证与真机验收属于账号 / 人工环节。
 
@@ -512,7 +511,7 @@ Ondra/
 ├── assets/                       品牌、人设、图标
 ├── docs/                         design-notes.md、platforms.md
 ├── tool/                         dev.sh、icons.sh、typecheck_plugins.sh
-└── test/                         906 pass / 20 skip（`flutter test`）
+└── test/                         924 pass / 20 skip（`flutter test`）
 ```
 
 ---
@@ -526,7 +525,7 @@ Ondra/
 | 门禁与回归 | 148 道门禁（126 JS + 21 Python + 1 shell）全绿 | 脚本见 `tool/` |
 | 备份去重 | 第二份快照新增 0 字节 | 32 个文件 / 437 KB，内容全同 |
 | 记忆导入去重 | 原样导回两次均 0 新增、10 条跳过 | 10 条记忆 / 55 条原文 |
-| 测试 | 906 通过 / 20 跳过 | `flutter test` |
+| 测试 | 924 通过 / 20 跳过 | `flutter test` |
 
 未实测项：帧率、内存占用、冷启动耗时。这些数字未做基准测试前不写入文档。
 
@@ -563,16 +562,13 @@ Ondra/
 
 | 问题 | 影响范围 | 临时规避 | 跟踪 |
 |---|---|---|---|
-| 模型密钥只能走环境变量 | 设置页写钥匙串未完成 | `export DEEPSEEK_API_KEY=...` | 待平台层 |
 | Web 端无法连内核 | 右栏在浏览器里不可用 | 使用桌面端 | 设计边界 |
-| 五个插件 `schema.register()` 未挂 `ctx.effect` | 重启时会撞「段键已登记」 | 当前不在重启名单，未触发 | 已记录待办 |
 | 窄屏三栏退化 | 移动端体验受限 | 作预览端 | 未排期 |
 
 ### 15.2 未实现功能
 
 | 功能 | 原因 | 计划状态 |
 |---|---|---|
-| 钥匙串写入 | 需平台层实现 | 计划中 |
 | Windows / Linux 窗口尺寸下沉 | 需各平台原生入口 | 计划中 |
 | `asr` / `vision` 插件 | 依赖（隐私、清单）未就绪 | 未排期 |
 | 多用户与云同步 | 与「数据留本机」定位冲突 | 不做 |
@@ -591,10 +587,8 @@ Ondra/
 
 | 计划项 | 目标 | 状态 |
 |---|---|---|
-| 钥匙串写入与密钥管理 | 后续正式版 | 计划中 |
 | Windows 发布包自带运行时与 exe 安装程序 | `1.0.0` | 已交付 |
 | Windows / Linux 原生窗口尺寸下沉 | 后续正式版 | 计划中 |
-| 五处 `schema.register()` 改为 effect 包裹 | 后续正式版 | 计划中 |
 | 记忆链路端到端可视化 | 后续正式版 | 计划中 |
 | 帧率与冷启动基准测试 | 后续正式版 | 计划中 |
 

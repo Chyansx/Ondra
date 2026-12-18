@@ -10,6 +10,7 @@ import '../../../../../design/primitives.dart';
 import '../../../../../design/skin.dart';
 import '../../../../../design/text_i18n.dart';
 import '../../../../../design/tokens.dart';
+import '../../../../../app/i18n.dart' show t;
 import '../../ondra-plugins/ui/plugin_config_catalog.dart';
 import '../../ondra-settings/ondra-persona/ui/persona_model.dart';
 import 'onboarding_actions.dart';
@@ -131,13 +132,16 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
         _baseUrl.text = defaults.apiBaseUrl;
         _modelId.text = defaults.apiModelId;
         _channelControllers.addAll(controllers);
+        final savedStep = defaults.initialStep;
+        _step = savedStep < 0 ? 0 : (savedStep > 4 ? 4 : savedStep);
         _loading = false;
       });
+      if (_step == 4) unawaited(_loadPermissions());
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = '读取现有配置失败：$error';
+        _error = t('读取现有配置失败：{error}', {'error': error});
       });
     }
   }
@@ -159,7 +163,7 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
       if (!mounted) return;
       setState(() {
         _permissionsLoading = false;
-        _permissionError = '读取权限状态失败：$error';
+        _permissionError = t('读取权限状态失败：{error}', {'error': error});
       });
     }
   }
@@ -173,10 +177,7 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
   }
 
   Future<void> _pickAvatar() async {
-    if (!avatarStore.pickerSupported) {
-      _setError('这台系统还没有接入头像选择，换头像需要桌面版。');
-      return;
-    }
+    if (!avatarStore.pickerSupported) return;
     final changed = await avatarStore.pick();
     if (!mounted) return;
     if (changed) setState(() => _error = null);
@@ -219,6 +220,8 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
   }
 
   void _changeChannel(String id) {
+    final channel = onboardingChannelById(id);
+    if (channel.external && !_defaults.externalChannelsAvailable) return;
     setState(() {
       _channelId = id;
       _error = null;
@@ -360,7 +363,7 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = '保存失败：$error';
+        _error = t('保存失败：{error}', {'error': error});
       });
     }
   }
@@ -386,7 +389,7 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
     widget.onDone();
   }
 
-  Future<void> _handlePermission(String id) async {
+  Future<void> _handlePermission(String id, String? actionLabel) async {
     if (_permissionBusy != null) return;
     setState(() {
       _permissionBusy = id;
@@ -394,9 +397,11 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
     });
     OnboardingActionResult result;
     try {
-      result = await _actions.handlePermission(id);
+      result = await _actions.handlePermission(id, actionLabel: actionLabel);
     } catch (error) {
-      result = OnboardingActionResult.failure('操作失败：$error');
+      result = OnboardingActionResult.failure(
+        t('操作失败：{error}', {'error': error}),
+      );
     }
     if (!mounted) return;
     await _loadPermissions();
@@ -668,7 +673,7 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
   String get _primaryLabel {
     if (_busy) return '正在保存…';
     if (_step != 4) return '下一步';
-    if (_permissionConsent) return '授予权限并开始使用';
+    if (_permissionConsent) return '完成并开始使用';
     return '暂不授权，开始使用';
   }
 
@@ -788,31 +793,33 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
     return AnimatedBuilder(
       animation: avatarStore,
       builder: (context, _) {
+        final pickable = avatarStore.pickerSupported;
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             OndraPressable(
-              onTap: _pickAvatar,
+              onTap: pickable ? _pickAvatar : null,
               radius: OndraRadius.pill,
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
                   const OndraAvatar(size: 72),
-                  Positioned(
-                    right: -2,
-                    bottom: -2,
-                    child: Container(
-                      width: 24,
-                      height: 24,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: s.surface,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: s.line),
+                  if (pickable)
+                    Positioned(
+                      right: -2,
+                      bottom: -2,
+                      child: Container(
+                        width: 24,
+                        height: 24,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: s.surface,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: s.line),
+                        ),
+                        child: Glyph(Glyphs.edit, size: 12, color: s.ink60),
                       ),
-                      child: Glyph(Glyphs.edit, size: 12, color: s.ink60),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -820,7 +827,11 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _TextLink(label: '更换头像', compact: true, onTap: _pickAvatar),
+                _TextLink(
+                  label: pickable ? '更换头像' : '暂不支持更换头像',
+                  compact: true,
+                  onTap: pickable ? _pickAvatar : null,
+                ),
                 if (avatarStore.isCustom) ...[
                   Text(' · ', style: ondraText(11, color: s.ink25, height: 1)),
                   _TextLink(label: '恢复默认', compact: true, onTap: _resetAvatar),
@@ -842,7 +853,7 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
             const _SectionLabel('人格浓度'),
             const Spacer(),
             Text(
-              '${_toneLabel(_tone)} ${_tone.toString().padLeft(2, '0')}',
+              '${t(_toneLabel(_tone))} ${_tone.toString().padLeft(2, '0')}',
               style: ondraText(
                 11.5,
                 weight: 500,
@@ -952,9 +963,18 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
   }
 
   Widget _channelStep(OndraSkin s, bool compact) {
+    final externalAvailable = _defaults.externalChannelsAvailable;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (!externalAvailable) ...[
+          _InlineBanner(
+            message: _defaults.externalChannelsUnavailableReason.isEmpty
+                ? '当前环境不能保存外部通道凭据，请使用桌面端接入。'
+                : _defaults.externalChannelsUnavailableReason,
+          ),
+          const SizedBox(height: 10),
+        ],
         LayoutBuilder(
           builder: (context, constraints) {
             final twoColumns = constraints.maxWidth >= 360;
@@ -972,8 +992,11 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
                       title: channel.name,
                       subtitle: channel.description,
                       mark: channel.mark,
-                      badge: channel.badge,
+                      badge: channel.external && !externalAvailable
+                          ? '需桌面端'
+                          : channel.badge,
                       selected: _channelId == channel.id,
+                      enabled: !channel.external || externalAvailable,
                       onTap: () => _changeChannel(channel.id),
                     ),
                   ),
@@ -1070,7 +1093,7 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
         ],
         if (spec != null) ...[
           const SizedBox(height: 22),
-          _SectionLabel('${channel.name} 凭据'),
+          _SectionLabel(t('{name} 凭据', {'name': t(channel.name)})),
           const SizedBox(height: 5),
           Text(
             '填写后会保存到本机并启用该通道；也可以先空着，稍后在「插件扩展」里配置。',
@@ -1096,7 +1119,9 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
           key,
           () => TextEditingController(),
         ),
-        hint: configured ? '已保存，留空沿用' : '填写${field.label}',
+        hint: configured
+            ? '已保存，留空沿用'
+            : t('填写{label}', {'label': t(field.label)}),
         secret: true,
       );
     }
@@ -1107,7 +1132,7 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
     String? helper;
     TextInputType? keyboard;
     if (field.kind == PluginValueKind.integer) {
-      helper = '范围 ${field.min}–${field.max}';
+      helper = t('范围 {min}–{max}', {'min': field.min, 'max': field.max});
       keyboard = TextInputType.number;
     } else if (field.kind == PluginValueKind.url) {
       helper = 'HTTP 或 HTTPS 地址';
@@ -1173,7 +1198,10 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
                     busy: _permissionBusy == _permissions[i].id,
                     onAction: _permissions[i].actionLabel == null
                         ? null
-                        : () => _handlePermission(_permissions[i].id),
+                        : () => _handlePermission(
+                            _permissions[i].id,
+                            _permissions[i].actionLabel,
+                          ),
                   ),
               ],
             ),
@@ -1579,6 +1607,7 @@ class _ChoiceCard extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.badge,
+    this.enabled = true,
   });
 
   final String title;
@@ -1587,12 +1616,13 @@ class _ChoiceCard extends StatelessWidget {
   final String? badge;
   final bool selected;
   final VoidCallback onTap;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
     final s = OndraSkin.of(context);
-    return OndraPressable(
-      onTap: onTap,
+    final card = OndraPressable(
+      onTap: enabled ? onTap : null,
       radius: OndraRadius.xl,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 140),
@@ -1696,6 +1726,7 @@ class _ChoiceCard extends StatelessWidget {
         ),
       ),
     );
+    return Opacity(opacity: enabled ? 1 : 0.45, child: card);
   }
 }
 
@@ -1737,7 +1768,7 @@ class _ConnectedChannelHint extends StatelessWidget {
           const SizedBox(width: 9),
           Expanded(
             child: Text(
-              '正在设置：${channel.name}',
+              t('正在设置：{name}', {'name': t(channel.name)}),
               style: ondraText(12, weight: 500, color: s.ink, height: 17 / 12),
             ),
           ),

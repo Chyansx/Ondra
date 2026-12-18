@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-beichen-api/ui/entry.dart';
 
@@ -8,7 +6,7 @@ void main() {
   test('入口常量与指纹自洽', () {
     expect(verifyEntry(), isTrue);
     expect(fnv1a(entryUrl), entryFp);
-    expect(entryUrl, '${entryOrigin}${entryPath}?aff=$affCode');
+    expect(entryUrl, '$entryOrigin$entryPath?aff=$affCode');
   });
 
   test('改一位常量后指纹不符（open 应拒绝）', () {

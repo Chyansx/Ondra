@@ -94,6 +94,7 @@ const makeMemory = (store) => {
 function seedDue(store, id, text, dueInHours = 5) {
   store.insert('memory_promise', {
     id,
+    owner_key: '@local',
     fact_id: `f-${id}`,
     text,
     due_at: NOW + dueInHours * HOUR,

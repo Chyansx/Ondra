@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ondra/app/prefs_io.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ui/maintenance_io.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late Directory tmp;
   late String root;
   late OndraMaintenance maintenance;
@@ -218,5 +220,26 @@ void main() {
       'persona.nickname': 'new',
       'onboardingDone': '1',
     });
+  });
+
+  test('权限查询通过原生通道读取屏幕录制与通知状态', () async {
+    if (!Platform.isMacOS && !Platform.isAndroid) return;
+    const channel = MethodChannel('ondra/permissions');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'screenCapture') return true;
+      if (call.method == 'notifications') return false;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final list = await maintenance.permissions();
+    final screen = list.firstWhere((p) => p.name == '屏幕录制');
+    final notifications = list.firstWhere((p) => p.name == '通知');
+    expect(screen.granted, isTrue);
+    expect(screen.detail, contains('已'));
+    expect(notifications.granted, isFalse);
+    expect(notifications.detail, contains('关闭'));
   });
 }

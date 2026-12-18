@@ -1,6 +1,8 @@
 import Cocoa
+import CoreGraphics
 import FlutterMacOS
 import UniformTypeIdentifiers
+import UserNotifications
 import WebKit
 
 /// 主窗：**没有系统标题栏，内容按 960×600 铺满整窗，侧栏是一层毛玻璃**。
@@ -28,6 +30,7 @@ class MainFlutterWindow: NSWindow {
   private var dimmer: NSView?
   private var windowChannel: FlutterMethodChannel?
   private var avatarChannel: FlutterMethodChannel?
+  private var permissionsChannel: FlutterMethodChannel?
   /// 桌宠窗的强引用：`NSWindow` 是 `isReleasedWhenClosed` 语义，不留引用会被 ARC 立刻回收。
   private var petWindow: PetWindow?
   private var petChannel: FlutterMethodChannel?
@@ -93,6 +96,48 @@ class MainFlutterWindow: NSWindow {
       }
     }
     self.avatarChannel = avatar
+
+    // 权限查询：系统没有把 TCC 状态暴露给 Flutter，只能在原生侧问。
+    // - 屏幕录制：CGPreflightScreenCaptureAccess 只读当前授权，不触发弹窗；
+    // - 通知：UNUserNotificationCenter 的 authorizationStatus，未知状态照实回 nil。
+    let permissions = FlutterMethodChannel(
+      name: "ondra/permissions",
+      binaryMessenger: controller.engine.binaryMessenger
+    )
+    permissions.setMethodCallHandler { call, reply in
+      switch call.method {
+      case "screenCapture":
+        if #available(macOS 10.15, *) {
+          reply(CGPreflightScreenCaptureAccess())
+        } else {
+          reply(nil)
+        }
+      case "notifications":
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+          let granted: Bool?
+          switch settings.authorizationStatus {
+          case .authorized, .provisional, .ephemeral:
+            granted = true
+          case .denied:
+            granted = false
+          case .notDetermined:
+            granted = nil
+          @unknown default:
+            granted = nil
+          }
+          DispatchQueue.main.async {
+            if let granted {
+              reply(granted)
+            } else {
+              reply(nil)
+            }
+          }
+        }
+      default:
+        reply(FlutterMethodNotImplemented)
+      }
+    }
+    self.permissionsChannel = permissions
 
     // 桌宠窗：**独立的一个 NSWindow**，不是主窗里的一层。
     //
