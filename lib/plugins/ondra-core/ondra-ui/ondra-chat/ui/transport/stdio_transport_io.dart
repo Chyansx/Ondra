@@ -281,11 +281,28 @@ class StdioDshTransport
   // 保存方法引用时固定这次绑定，手机复用连接后不能跟到下一个角色。
   Set<String> Function() get ownedSessions => _desktop.ownedSessions;
 
-  bool _allowProactive = false;
+  bool _allowProactive = true;
+  bool _chatBusy = false;
   void Function()? onUnexpectedClose;
   void Function()? onActivity;
   void allowProactive(bool enabled, {bool wake = false}) {
     _allowProactive = enabled;
+    _refreshActivity(wake: wake);
+  }
+
+  @override
+  void setChatBusy(bool busy) {
+    if (!desktopProactive) return;
+    _chatBusy = busy;
+    try {
+      _refreshActivity();
+    } on FileSystemException catch (error) {
+      // A temporary grant failure must not lose the user's submission.
+      _log('desktop activity sync failed: ${error.message}');
+    }
+  }
+
+  void _refreshActivity({bool wake = false}) {
     final connection = _connection;
     if (connection == null || connection.roleLaunch == null ||
         connection.opening || connection.closing) {
@@ -298,7 +315,7 @@ class StdioDshTransport
     final launch = connection.roleLaunch;
     if (launch == null) return;
     final file = File('${launch.path}/activity');
-    if (!_allowProactive) {
+    if (!_allowProactive || _chatBusy) {
       if (file.existsSync()) file.deleteSync();
       return;
     }
@@ -345,6 +362,8 @@ class StdioDshTransport
       sessions: desktop.pointer.parent.parent,
     );
     _desktop = desktop;
+    // The roster grants permission after the role binding is verified.
+    _allowProactive = false;
     _personaId = id;
     return _personaHistory = JsonlChatHistoryStore(path: desktop.historyPath);
   }
@@ -636,9 +655,11 @@ class StdioDshTransport
             (Platform.isWindows ? '' : '/usr/bin:/bin:/usr/sbin:/sbin'),
       ].join(Platform.isWindows ? ';' : ':');
       File? rolePatch, acknowledgement;
+      if (desktopProactive) {
+        connection.roleLaunch = Directory(_dshHome).createTempSync('.desktop-');
+      }
       if (role != null) {
-        final directory = connection.roleLaunch = Directory(_dshHome)
-            .createTempSync('.desktop-');
+        final directory = connection.roleLaunch!;
         rolePatch = File('${directory.path}/role.patch.yml')
           ..writeAsStringSync(role.overlay);
         acknowledgement = File('${directory.path}/bound.json');
@@ -667,8 +688,10 @@ class StdioDshTransport
           'DSH_HOME': _dshHome,
           if (connection.dailyLifeEndpoint case final file?)
             'ONDRA_DAILY_LIFE_ENDPOINT_FILE': file.absolute.path,
-          if (desktopProactive)
+          if (desktopProactive) ...{
             'ONDRA_DESKTOP_SESSION_FILE': _desktop.pointer.absolute.path,
+            'ONDRA_DESKTOP_ACTIVITY': '${connection.roleLaunch!.absolute.path}/activity',
+          },
           'ONDRA_ACTIVE_PROFILE': '$_dshHome/profiles/$ondraRuntimeProfileName',
           if (launch.bundledRoot != null)
             'ONDRA_RUNTIME_ROOT': Directory(launch.bundledRoot!).parent.path,

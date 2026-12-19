@@ -353,6 +353,15 @@ class ChatClient extends ChangeNotifier {
   int get spokenTurns => _spoken.length;
   bool _busy = false;
 
+  // 等连发时内核还没有收到请求，需要从第一条发出起就让主动消息让路。
+  void _setBusy(bool busy) {
+    if (_busy == busy) return;
+    _busy = busy;
+    if (_transport case ProactiveTransport transport) {
+      transport.setChatBusy(busy);
+    }
+  }
+
   /// 每次从空闲进入发送时换号。停止、重置或释放后旧回调不得再修改界面。
   /// 见 [_sendNow] 的说明。
   int _generation = 0;
@@ -590,7 +599,7 @@ class ChatClient extends ChangeNotifier {
       notifyListeners();
       return SendOutcome.queued;
     }
-    _busy = true;
+    _setBusy(true);
     final gen = ++_generation;
     var outcome = SendOutcome.sent;
     try {
@@ -619,7 +628,7 @@ class ChatClient extends ChangeNotifier {
       return gen == _generation ? outcome : SendOutcome.stopped;
     } finally {
       if (gen == _generation) {
-        _busy = false;
+        _setBusy(false);
         notifyListeners();
       }
     }
@@ -874,7 +883,7 @@ class ChatClient extends ChangeNotifier {
     _firstTurnHintTimer?.cancel();
     _firstTurnHintTimer = null;
     _cancelWindow();
-    _busy = false;
+    _setBusy(false);
     final id = _activeId;
     _activeId = null;
     if (id != null) {
@@ -970,7 +979,7 @@ class ChatClient extends ChangeNotifier {
   /// 磁盘清空已提交。即使后续重连失败，也不能在后台页面留下旧消息和草稿。
   void discardAfterWipe() {
     _generation++;
-    _busy = false;
+    _setBusy(false);
     inspection.clear();
     _inactiveChats.clear();
     _deliveries.clear();
@@ -1235,6 +1244,7 @@ abstract class DshTransport {
 /// 内核主动投递的消息从连接接收，即使当前没有用户发起的轮次。
 abstract interface class ProactiveTransport {
   Stream<ChatHistoryRecord> get proactiveMessages;
+  void setChatBusy(bool busy);
 }
 
 /// 支持跨连接恢复会话的传输层。

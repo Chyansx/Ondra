@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_client.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_history_io.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/reply_window.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/transport/stdio_transport_io.dart';
 
 const first = '翻那本旧书的时候掉出来一张蓝色车票，我正要把它夹回原来的地方，翻到背面才发现上头画了一只没画完的鸭子。';
@@ -32,6 +33,7 @@ void main() {
     'delivery',
     'change-topic',
     'interrupt',
+    'interrupt-brief',
     'empty',
     'stranger',
     'quiet',
@@ -59,6 +61,7 @@ void main() {
     'deadline-muted',
     'deadline-cancel',
     'deadline-decline',
+    'deadline-decline-brief',
   ]) {
     test(
       'desktop proactive / $mode',
@@ -97,7 +100,7 @@ void main() {
                 (resumed && requests.length == 2) ||
                 (mode.startsWith('deadline') && requests.length == 1);
             if (!drafting.isCompleted && !isHuman) drafting.complete();
-            if (!isHuman && (mode == 'interrupt' || mode == 'pause-while-drafting' || mode == 'settled-while-drafting' ||
+            if (!isHuman && (mode.startsWith('interrupt') || mode == 'pause-while-drafting' || mode == 'settled-while-drafting' ||
                 mode == 'deadline-cancel')) {
               await release.future;
             }
@@ -270,9 +273,15 @@ void main() {
             expect(before['reminded_at'], 0);
             final budgetBefore = quota.existsSync() ? quota.readAsStringSync() : null;
             final gateBefore = jsonDecode(ledger.readAsStringSync());
-            if (mode == 'deadline-decline') {
-              expect(await client!.send('面试材料不用提醒我了'), SendOutcome.sent);
+            if (mode.startsWith('deadline-decline')) {
+              final waiting = mode.endsWith('-brief');
+              final reply = client!.send(
+                '面试材料不用提醒我了',
+                wait: waiting ? ReplyWait.brief : ReplyWait.immediate,
+              );
+              if (!waiting) expect(await reply, SendOutcome.sent);
               await advance.writeAsString('2');
+              if (waiting) expect(await reply, SendOutcome.sent);
               await Future<void>.delayed(const Duration(seconds: 4));
               expect(requests, hasLength(2));
               expect((await snapshot())['reminded_at'], 0);
@@ -552,13 +561,24 @@ void main() {
             expect((await history.load()).records, hasLength(1));
             final diary = await client!.dailyLife({'action': 'view'});
             expect(diary['chats'], hasLength(1));
-          } else if (mode == 'interrupt') {
+          } else if (mode.startsWith('interrupt')) {
             await drafting.future.timeout(const Duration(seconds: 15));
-            final human = client!.send('我到家了');
+            final waiting = mode.endsWith('-brief');
+            final human = client!.send(
+              '我到家了',
+              wait: waiting ? ReplyWait.brief : ReplyWait.immediate,
+            );
             await Future<void>.delayed(const Duration(milliseconds: 300));
             release.complete();
+            if (waiting) {
+              await Future<void>.delayed(const Duration(milliseconds: 650));
+              expect(await client!.send('有件事想和你说'), SendOutcome.queued);
+            }
             expect(await human, SendOutcome.sent);
-            expect(client!.messages.map((m) => m.text), ['我到家了', '到家就好。']);
+            expect(client!.messages.map((m) => m.text), [
+              '我到家了', if (waiting) '有件事想和你说', '到家就好。',
+            ]);
+            if (waiting) expect(jsonEncode(requests.last), contains('有件事想和你说'));
             expect(requests, hasLength(2));
             expect(systemText(requests.last), isNot(contains(openingCue)));
             expect(systemText(requests.last), isNot(contains(replyCue)));

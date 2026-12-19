@@ -158,7 +158,6 @@ class DesktopRole {
   Map<String, String> environment(File acknowledgement) => {
     'ONDRA_DESKTOP_ROLE': id,
     'ONDRA_DESKTOP_ROLE_READY': acknowledgement.absolute.path,
-    'ONDRA_DESKTOP_ACTIVITY': '${acknowledgement.parent.absolute.path}/activity',
     'ONDRA_DESKTOP_DATABASE': database,
     'ONDRA_DESKTOP_PACKS': packs,
     'ONDRA_DESKTOP_DAILY_SETTINGS': dailySettings,

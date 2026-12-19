@@ -309,6 +309,7 @@ const legacyPluginHashes = <String, Set<String>>{
     '52abad7fedb7cb2dde05251b54d88ee37eaea91498eaaf804faa6f0d852fc598',
   },
   'node_modules/@ondra/cordis-plugin-ondra-proactive-reason/lib/desktop.js': {
+    'c019ed3c67296542f242a132dbc159239993e091368d6caad2cf36b90891632d',
     '96256ee55029f6a8d316dc1f1f23f14ac8f114d5b5b71cabafaea83904331ffd',
     '43240a9db9fc11d069d3b2036c4dc269fa3b965d953b857447ab1ea51cc6bba0',
     'e525dd78000498eca09a43492a335815d26a054043bcf9b364544467da2af2e3',
