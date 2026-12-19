@@ -32,7 +32,7 @@ void main() {
       // 关于空谷（隐私已并入）
       'privacy.voiceCloud', 'privacy.imageCloud',
       'privacy.screenRead', 'privacy.redactLogs',
-      'about.channel',
+      'about.channel', 'about.developerMode',
       // 日志页底部
       'logs.usageDetail',
     ];

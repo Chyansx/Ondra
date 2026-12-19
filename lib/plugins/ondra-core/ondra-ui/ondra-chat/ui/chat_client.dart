@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show ChangeNotifier, ValueListenable, V
 
 import '../../../../../app/data_maintenance.dart';
 import '../../../../../app/demo_flag.dart';
+import '../../ondra-developer/ui/inspection.dart';
 import '../../ondra-settings/ui/settings_client.dart';
 import '../../ondra-settings/ui/notify.dart';
 import 'speech_plan.dart';
@@ -89,6 +90,29 @@ class ChatClient extends ChangeNotifier {
   // ── TEMP-DEMO 结束 ───────────────────────────────────────────────────
 
   DshTransport _transport;
+  final inspection = DeveloperJournal();
+
+  InspectedTurn? inspectionFor(ChatMessage message) =>
+      inspection.lookup(message._inspectionId);
+
+  Future<Map<String, dynamic>?> readInspectionStatus() async {
+    final current = _transport;
+    if (!inspection.enabled || maintenance || updatingPersona ||
+        current is! ObservableTransport) {
+      return null;
+    }
+    final result = await (current as ObservableTransport).readPluginStatus(
+      inspect: true,
+    );
+    return identical(current, _transport) && inspection.enabled ? result : null;
+  }
+
+  String? get sessionId {
+    final current = _transport;
+    return current is ResumableDshTransport
+        ? (current as ResumableDshTransport).sessionId
+        : null;
+  }
 
   /// A completed reply is delivered once, independent of how many bubbles
   /// were streamed. The desktop inbox owns notifications and unread markers.
@@ -173,6 +197,7 @@ class ChatClient extends ChangeNotifier {
         _messages.add(ChatMessage(role: ChatRole.assistant, text: part));
       }
       _hasCompletedTurn = true;
+      inspection.note('收到主动消息', '${record.text.length} 字');
       onDelivery?.call(record.text, true);
       notifyListeners();
       lastPersist = _history.append([record]);
@@ -213,6 +238,7 @@ class ChatClient extends ChangeNotifier {
         queued: List.of(_queued),
       );
     }
+    inspection.clear();
     _historyOwner = personaId;
     _historySessions = personaId == null ? null : sessions;
     _history = history;
@@ -311,6 +337,7 @@ class ChatClient extends ChangeNotifier {
   void markDisconnected(String reason) {
     _connected = false;
     _offlineReason = reason;
+    inspection.note('内核已断开', inspectionFailure(reason));
     notifyListeners();
   }
   bool get maintenance => dataMaintenance.locked;
@@ -419,6 +446,7 @@ class ChatClient extends ChangeNotifier {
     }
     _connected = false;
     _offlineReason = reason;
+    inspection.note('内核已断开', inspectionFailure(reason));
     notifyListeners();
   }
 
@@ -468,6 +496,8 @@ class ChatClient extends ChangeNotifier {
     if (dataMaintenance.locked && !duringMaintenance) return;
     final generation = ++_connectionGeneration;
     _connectingGeneration = generation;
+    final clock = inspection.enabled ? (Stopwatch()..start()) : null;
+    inspection.note('开始连接内核');
     notifyListeners();
     try {
       await _transport.connect();
@@ -489,6 +519,12 @@ class ChatClient extends ChangeNotifier {
       _offlineReason = '$e';
     }
     _connectingGeneration = null;
+    if (clock != null) {
+      inspection.note(
+        _connected ? '内核已就绪' : '内核连接失败',
+        '${clock.elapsedMilliseconds} ms',
+      );
+    }
     notifyListeners();
   }
 
@@ -597,6 +633,7 @@ class ChatClient extends ChangeNotifier {
     );
     _messages.add(reply);
     // 每条回答领一个轮次号：朗读去重靠它（分条回复会把同一条送进来多次）。
+    final observed = inspection.begin(trimmed.length, attachments.length);
     _turnSeq += 1;
     _busy = true;
     if (!_hasCompletedTurn) {
@@ -622,7 +659,9 @@ class ChatClient extends ChangeNotifier {
       final seg = _transport is SegmentedTransport
           ? _transport as SegmentedTransport
           : null;
-      final Stream<ChatChunk> segmented = seg != null
+      final Stream<ChatChunk> segmented = observed != null && seg is ObservableTransport
+          ? (seg as ObservableTransport).sendObserved(trimmed, attachments, observed)
+          : seg != null
           ? seg.sendChunked(trimmed, attachments: attachments)
           : _transport
               .send(trimmed, attachments: attachments)
@@ -635,6 +674,7 @@ class ChatClient extends ChangeNotifier {
           // 否则等待文案会一直挂着。
           continue;
         }
+        observed?.firstOutput();
         var bubble = bubbles[chunk.segment];
         if (bubble == null) {
           // 完整回复的各段可能在同一帧到达，依次显示才能看出是连续发来的消息。
@@ -686,8 +726,9 @@ class ChatClient extends ChangeNotifier {
           ChatMessage(
             role: ChatRole.system,
             text: _offlineReason ?? '内核没有返回内容',
-          ),
+          ).._inspectionId = observed?.id,
         );
+        observed?.finish('未收到回复', reason: '内核没有返回正文');
         return SendOutcome.failed;
       }
       if (!stale()) {
@@ -712,6 +753,12 @@ class ChatClient extends ChangeNotifier {
       unawaited(_maybeSpeak(answer));
       // 落盘放在「真的有一句话」之后：空回答与报错各有自己的分支，
       // 走到这里才是事实。写失败不影响这一轮的返回。
+      // Associate a multi-bubble reply only once. The handle carries no
+      // text and is not part of the stored conversation or model history.
+      if (observed != null) {
+        bubbles.values.last._inspectionId = observed.id;
+        observed.finish('回复完成', chars: totalChars, segments: bubbles.length);
+      }
       lastPersist = _persistTurn(trimmed, bubbles.values.toList());
       unawaited(lastPersist);
       return SendOutcome.sent;
@@ -722,6 +769,9 @@ class ChatClient extends ChangeNotifier {
       // 聊天记录会让同一条错误显示两遍，还给出不该有的「重连」。
       // 只有传输层明确报告连接断开时才更新在线状态；同一条连接错误
       // 已经在传输层通知过，不再往聊天记录里塞第二份。
+      if (observed != null) {
+        observed.finish('回复失败', reason: inspectionFailure(e));
+      }
       final disconnected = !_transport.isConnected;
       if (disconnected) {
         _connected = false;
@@ -730,7 +780,10 @@ class ChatClient extends ChangeNotifier {
       if (e is WithdrawalSourceUnavailable) {
         _withdrawalSourceUnavailable = true;
       } else if (disconnected || (_offlineReason ?? '') != '$e') {
-        _messages.add(ChatMessage(role: ChatRole.system, text: '$e'));
+        _messages.add(
+          ChatMessage(role: ChatRole.system, text: '$e')
+            .._inspectionId = observed?.id,
+        );
       }
       // 出错也要说：用户可能已经切走了，回来只看到一条红色的系统消息
       // 而不知道是几分钟前就发生了。
@@ -806,6 +859,7 @@ class ChatClient extends ChangeNotifier {
   }
 
   void stop() {
+    inspection.interrupt();
     _generation += 1;
     _connectionGeneration += 1;
     _firstTurnHintTimer?.cancel();
@@ -824,6 +878,8 @@ class ChatClient extends ChangeNotifier {
     }
     _generation += 1;
     _connectionGeneration += 1;
+    inspection.interrupt();
+    inspection.note('暂停内核');
     if (!graceful) _transport.dispose();
     _transport.stop();
     _connected = false;
@@ -855,11 +911,13 @@ class ChatClient extends ChangeNotifier {
     _proactiveSub = null;
     _transport.dispose();
     _transport.stop();
+    inspection.dispose();
     _wipeRevision.dispose();
     super.dispose();
   }
 
   void clear() {
+    inspection.clear();
     _firstTurnHintTimer?.cancel();
     _firstTurnHintTimer = null;
     _hasCompletedTurn = false;
@@ -881,6 +939,7 @@ class ChatClient extends ChangeNotifier {
 
   /// 磁盘清空已提交。即使后续重连失败，也不能在后台页面留下旧消息和草稿。
   void discardAfterWipe() {
+    inspection.clear();
     _inactiveChats.clear();
     _deliveries.clear();
     _historyDropped = 0;
@@ -916,6 +975,8 @@ class ChatClient extends ChangeNotifier {
     // 正在生成时先停：留着一条永远不结束的 streaming 消息，
     // 界面会一直显示「正在输入」，而内核那边这一轮已经没人接了。
     if (_busy) stop();
+    inspection.arm(false);
+    inspection.note('新建对话');
     _resetConversation();
     notifyListeners();
     // 换掉内核会话：内核按 sessionId 建会话，「新建」就是换一个 id，
@@ -1034,6 +1095,7 @@ class ChatMessage {
   });
 
   final ChatRole role;
+  Object? _inspectionId;
   String text;
   bool streaming;
 
@@ -1058,6 +1120,16 @@ abstract interface class SegmentedTransport {
     String text, {
     List<ChatAttachment> attachments,
   });
+}
+
+/// Optional capability. Other transports keep their original send path.
+abstract interface class ObservableTransport {
+  Future<Map<String, dynamic>?> readPluginStatus({bool inspect = false});
+  Stream<ChatChunk> sendObserved(
+    String text,
+    List<ChatAttachment> attachments,
+    InspectedTurn inspection,
+  );
 }
 
 abstract interface class ChatBubbleTiming {
@@ -1240,7 +1312,13 @@ ValueListenable<Object> get foregroundHistory => _foregroundHistory;
 
 ValueNotifier<ChatClient> _foreground() {
   final selection = ValueNotifier(ChatClient(speakReplies: settingsClient.boolean('voice.tts')));
-  selection.addListener(() => _foregroundHistory.value = Object());
+  var previous = selection.value;
+  selection.addListener(() {
+    previous.inspection.arm(false);
+    previous = selection.value;
+    previous.inspection.note('切到前台');
+    _foregroundHistory.value = Object();
+  });
   settingsClient.addListener(() {
     selection.value.speakReplies = settingsClient.boolean('voice.tts');
   });

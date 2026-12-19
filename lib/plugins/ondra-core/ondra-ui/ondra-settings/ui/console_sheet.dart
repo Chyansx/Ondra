@@ -34,6 +34,7 @@ import '../../ondra-chat/ui/chat_client.dart';
 import '../../ondra-chat/ui/role_inbox.dart';
 import './maintenance.dart';
 import './settings_client.dart';
+import '../../ondra-developer/ui/inspection_views.dart';
 import './settings_sections.dart';
 import './settings_spec.dart';
 import './settings_targets.dart';
@@ -586,6 +587,9 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
     final spec = ondraSettingSpec(key);
     final text = spec.textFor(mobile: ondraIsMobile);
     final desc = _wiringNote(key, text.description);
+    final diagnostic = settingsClient.developerMode && key != 'about.developerMode'
+        ? settingDiagnostic(key)
+        : null;
     void update(Object value) =>
         _changeSetting(key, () => settingsClient.set(key, value));
     // 这里**传中文原文**，翻译统一在 `_Row` / `_Section` 那两处做。
@@ -598,6 +602,7 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
         return _Row(
           title: text.label,
           desc: desc,
+          diagnostic: diagnostic,
           onTap: ondraIsMobile
               ? () => update(!settingsClient.boolean(key))
               : null,
@@ -645,6 +650,7 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
           return AndroidChoiceTile(
             title: text.label,
             description: desc,
+            diagnostic: diagnostic,
             options: [for (final option in spec.options) option.label],
             selected: selected,
             onChanged: select,
@@ -653,6 +659,7 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
         return _Row(
           title: text.label,
           desc: desc,
+          diagnostic: diagnostic,
           descMaxLines: key == 'memory.assistedRecall' ? 4 : 2,
           action: _PillSegmented(
             value: selected,
@@ -668,6 +675,7 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
         return _Row(
           title: text.label,
           desc: desc,
+          diagnostic: diagnostic,
           action: _Stepper(
             speechRate: ondraIsAndroid && key == 'voice.rate',
             value: settingsClient.number(key),
@@ -746,6 +754,7 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
           ),
         ],
       ),
+    if (settingsClient.developerMode) const ModelInspection(),
   ]);
 
   Future<T?> _edit<T>(Widget form) => ondraIsAndroid
@@ -1053,13 +1062,17 @@ class _ConsoleSheetState extends State<ConsoleSheet> {
             ),
           ),
         ..._specRows(ShellPane.conversation),
+        if (settingsClient.developerMode) const TextCaptureOption(),
       ],
     );
   }
 
   Widget _memory() => _Section(
     title: ondraIsAndroid ? null : '记忆',
-    children: _specRows(ShellPane.memory),
+    children: [
+      ..._specRows(ShellPane.memory),
+      if (settingsClient.developerMode) const MemoryInspection(),
+    ],
   );
 
   Widget _data() => _Section(
@@ -2353,6 +2366,7 @@ class _Row extends StatelessWidget {
     required this.title,
     this.desc,
     this.descVars,
+    this.diagnostic,
     this.value,
     this.action,
     this.chevron = false,
@@ -2365,6 +2379,7 @@ class _Row extends StatelessWidget {
 
   final String title;
   final String? desc;
+  final String? diagnostic;
 
   /// `desc` 里的 `{name}` 占位符取值。
   ///
@@ -2396,6 +2411,7 @@ class _Row extends StatelessWidget {
         description: desc == null
             ? null
             : OndraI18nScope.translate(context, desc!, descVars),
+        diagnostic: diagnostic,
         value: value,
         action: action,
         onTap: onTap,
@@ -2422,6 +2438,8 @@ class _Row extends StatelessWidget {
               style: ondraText(13, color: s.ink60, height: 1.5),
             ),
           ],
+          if (diagnostic != null)
+            Text(diagnostic!, style: ondraText(12, color: s.ink60, height: 1.4)),
           if (value != null && value!.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(value!, style: ondraText(14, color: s.ink80, height: 1.5)),
@@ -2496,6 +2514,13 @@ class _Row extends StatelessWidget {
                     maxLines: descMaxLines,
                     overflow: TextOverflow.ellipsis,
                     style: ondraText(11, color: s.ink45, height: 14 / 11),
+                  ),
+                ],
+                if (diagnostic != null) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    diagnostic!,
+                    style: ondraText(11, color: s.ink60, height: 1.4),
                   ),
                 ],
               ],

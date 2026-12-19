@@ -12,6 +12,7 @@ import '../../../../../app/background_startup.dart';
 import '../../../../../app/data_maintenance.dart';
 import '../../../../../design/form_factor.dart';
 import '../../ui/registry.dart';
+import '../../ondra-developer/ui/inspection_views.dart';
 
 import '../../../../../app/demo_flag.dart';
 import '../../../../../app/desktop_picker.dart';
@@ -819,6 +820,24 @@ class _ConversationState extends State<_Conversation> {
     });
   }
 
+  Widget _message(ChatMessage message) {
+    final bubble = _Bubble(message: message);
+    final turn = chatClient.inspectionFor(message);
+    if (turn == null) return bubble;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        bubble,
+        ChatTurnDetails(
+          key: ObjectKey(turn.id),
+          turn: turn,
+          // Expanding a long request must not scroll past its first line.
+          onExpand: () => _stickToBottom = false,
+        ),
+      ],
+    );
+  }
+
   @override
   void dispose() {
     _away.dispose();
@@ -881,7 +900,7 @@ class _ConversationState extends State<_Conversation> {
               padding: EdgeInsets.only(
                 top: i == 0 ? 0 : (ondraIsMobile ? 14 : 20),
               ),
-              child: _Bubble(message: msgs[i]),
+              child: _message(msgs[i]),
             ),
           ),
         );
@@ -1534,6 +1553,7 @@ class _RailComposerState extends State<_RailComposer> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const PendingTextCapture(),
         AnimatedBuilder(
           animation: _client,
           builder: (context, _) => _client.attachments.isEmpty

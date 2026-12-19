@@ -191,6 +191,7 @@ void main() {
       'general.notify',
       'general.notifySound',
       'about.channel',
+      'about.developerMode',
       // 语言、字体与字号：落点是界面自身。
       // 它们不进 settings.json，但拨了立刻看得见——不算「只影响界面」。
       'general.language',

@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:ondra/app/prefs.dart';
 import 'package:ondra/design/primitives.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ui/settings_client.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ui/profile_config_io.dart'
     show debugProfileConfigFileOverride, readPluginConfigField;
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-plugins/ui/plugins_client.dart';
@@ -462,6 +464,28 @@ void main() {
     await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle();
     expect(find.textContaining('后续说明'), findsNothing);
+
+    setPrefHome(tmp.path);
+    addTearDown(() => setPrefHome(null));
+    addTearDown(() => settingsClient.set('about.developerMode', false));
+    await settingsClient.set('about.developerMode', true);
+    await tester.pumpAndSettle();
+    expect(find.text('自定义插件（optional-route）'), findsOneWidget);
+    expect(find.textContaining('依赖 1 项'), findsNWidgets(2));
+    expect(find.textContaining('（consumer）'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'ondra-clock');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自定义插件（optional-route）'));
+    await tester.pumpAndSettle();
+    expect(find.text('所属层级'), findsOneWidget);
+    expect(find.text('真实包简介。后续说明。'), findsOneWidget);
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+    await settingsClient.set('about.developerMode', false);
+    await tester.pumpAndSettle();
+    expect(find.text('自定义插件（optional-route）'), findsNothing);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'ondra-clock');
+    expect(patch.readAsStringSync(), _fixture);
   }, variant: const TargetPlatformVariant({TargetPlatform.macOS, TargetPlatform.windows}));
 
   testWidgets('桌面按用途归类插件，跨区查选项、编辑、查看依赖和恢复入口', (tester) async {

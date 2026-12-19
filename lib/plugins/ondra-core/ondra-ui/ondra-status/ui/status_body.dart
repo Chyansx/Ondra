@@ -8,6 +8,7 @@ import '../../../../../design/skin.dart';
 import '../../../../../design/tokens.dart';
 import '../../ondra-chat/ui/relationship_builder.dart';
 import '../../ondra-chat/ui/relationship_reading.dart';
+import '../../ondra-developer/ui/inspection_views.dart';
 import '../../ondra-settings/ondra-persona/ui/persona_client.dart';
 import 'status_source.dart';
 import 'status_types.dart';
@@ -92,6 +93,7 @@ class StatusBody extends StatelessWidget {
               : _EmotionBody(reading: snap.emotion!),
         ),
         SizedBox(height: gap),
+        StatusInspection(snapshot: snap, gap: gap),
         OndraPanel(
           title: '监测源',
           padding: pad,

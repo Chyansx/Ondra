@@ -374,6 +374,13 @@ const List<OndraSettingSpec> ondraSettingSpecs = [
 
   // ── 关于空谷 ────────────────────────────────────────────────────────────
   OndraSettingSpec(
+    key: 'about.developerMode',
+    label: '开发者模式',
+    description: '在聊天、状态、插件和设置中显示运行细节。高级日志在对话日志中，关闭后清空临时诊断。',
+    mobileText: (label: '开发者模式', description: '在原页面显示运行细节，关闭后清空临时诊断。'),
+    defaultValue: false,
+  ),
+  OndraSettingSpec(
     key: 'about.channel',
     label: '更新通道',
     description: 'nightly 更新更快，stable 更稳',

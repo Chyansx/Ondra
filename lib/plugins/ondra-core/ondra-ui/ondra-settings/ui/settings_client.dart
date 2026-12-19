@@ -31,6 +31,7 @@ class SettingsClient extends ChangeNotifier {
   final _applied = <String, Object?>{};
 
   bool get loaded => _loaded;
+  bool get developerMode => boolean('about.developerMode');
   Map<String, Object?> get values => Map.unmodifiable(_values);
   Map<String, Object?> get appliedValues => Map.unmodifiable(_applied);
   Map<String, String> get applicationErrors => Map.unmodifiable(_errors);

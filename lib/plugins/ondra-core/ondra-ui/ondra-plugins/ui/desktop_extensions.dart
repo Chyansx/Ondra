@@ -208,6 +208,7 @@ bool _matches(OndraPluginInfo entry, String query) {
     entry.id,
     entry.name,
     pluginDisplayName(entry.id, entry.name),
+    if (settingsClient.developerMode) ...[entry.layer, ...entry.dependencies],
     if (feature != null) ...[
       _featureLabel(entry),
       feature.group,
@@ -584,7 +585,7 @@ class _DesktopExtensionRow extends StatelessWidget {
     final detail = technical
         ? [
             if (e.version != '-') 'v${e.version}',
-            t(_runtime(e)),
+            t(e.runtimeDescription),
             if (!e.switchable) t(e.profileBacked ? '受保护' : '随包声明'),
           ].join('  ·  ')
         : null;
@@ -648,7 +649,12 @@ class _DesktopExtensionRow extends StatelessWidget {
                                 ),
                               ),
                             ],
-                            if (detail != null) ...[
+                            if (settingsClient.developerMode)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: _PluginTrace(e, technical: technical),
+                              )
+                            else if (detail != null) ...[
                               const SizedBox(height: 4),
                               Text(
                                 detail,
@@ -672,7 +678,7 @@ class _DesktopExtensionRow extends StatelessWidget {
                                     ? (e.runtime == PluginRuntimeState.running
                                           ? '重启后关闭'
                                           : '已关闭')
-                                    : _runtime(e),
+                                    : e.runtimeDescription,
                                 style: ondraText(
                                   11,
                                   height: 1.4,
@@ -711,13 +717,6 @@ class _DesktopExtensionRow extends StatelessWidget {
     );
   }
 }
-
-String _runtime(OndraPluginInfo entry) => switch (entry.runtime) {
-  PluginRuntimeState.running => entry.enabled ? '已启动' : '仍在运行，重启后关闭',
-  PluginRuntimeState.stopped => entry.enabled ? '已启用，尚未运行' : '未运行',
-  PluginRuntimeState.policyBlocked => '系统策略已限制',
-  PluginRuntimeState.unknown => '运行状态未知',
-};
 
 Future<void> _showExtensionDetails(
   BuildContext context,
@@ -760,7 +759,7 @@ Future<void> _showExtensionDetails(
             const OndraHairline(),
             line('插件标识', entry.id),
             if (entry.version != '-') line('版本', entry.version),
-            line('插件运行', _runtime(entry)),
+            line('插件运行', entry.runtimeDescription),
             line(
               '插件装载',
               !entry.profileBacked
@@ -780,6 +779,7 @@ Future<void> _showExtensionDetails(
                     })
                     .join('\n'),
               ),
+            if (settingsClient.developerMode) PluginInspection(plugin: entry),
           ],
         ),
       ),

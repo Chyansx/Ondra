@@ -247,6 +247,7 @@ const Set<String> _platformWiredKeys = {
   // 界面自身：更新通道会被「检查更新」直接读走（`UpdateChecker.check`
   // 的 channel 参数），选了就查哪条线，不需要经过内核。
   'about.channel',
+  'about.developerMode',
   // 界面自身：语言决定 `OndraI18n` 载入哪份语言包，字号改的是会话正文的
   // 排版系数（`_Bubble._scale`）。两者都不进 `settings.json`，但拨了就
   // 立刻看得见变化——不在这里算上，界面会在它们下面写「只影响界面」。

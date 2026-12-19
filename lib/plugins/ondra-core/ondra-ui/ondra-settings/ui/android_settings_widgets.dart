@@ -119,6 +119,7 @@ class AndroidSettingTile extends StatelessWidget {
     required this.title,
     this.leading,
     this.description,
+    this.diagnostic,
     this.value,
     this.action,
     this.onTap,
@@ -130,6 +131,7 @@ class AndroidSettingTile extends StatelessWidget {
   final String title;
   final Widget? leading;
   final String? description;
+  final String? diagnostic;
   final String? value;
   final Widget? action;
   final VoidCallback? onTap;
@@ -146,7 +148,7 @@ class AndroidSettingTile extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: 54),
       padding: EdgeInsets.symmetric(
         horizontal: prominent ? 18 : 16,
-        vertical: prominent ? 12 : (detail == null ? 3 : 11),
+        vertical: prominent ? 12 : (detail == null && diagnostic == null ? 3 : 11),
       ),
       child: LayoutBuilder(
         builder: (context, box) => Row(
@@ -173,6 +175,14 @@ class AndroidSettingTile extends StatelessWidget {
                       child: Text(
                         detail,
                         style: ondraText(13, color: s.ink60, height: 1.45),
+                      ),
+                    ),
+                  if (diagnostic case final text?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        text,
+                        style: ondraText(12, color: s.ink60, height: 1.4),
                       ),
                     ),
                   if (reading != null && action != null)
@@ -223,6 +233,7 @@ class AndroidChoiceTile extends StatelessWidget {
     super.key,
     required this.title,
     this.description,
+    this.diagnostic,
     required this.options,
     required this.selected,
     required this.onChanged,
@@ -230,6 +241,7 @@ class AndroidChoiceTile extends StatelessWidget {
 
   final String title;
   final String? description;
+  final String? diagnostic;
   final List<String> options;
   final int selected;
   final ValueChanged<int> onChanged;
@@ -238,6 +250,7 @@ class AndroidChoiceTile extends StatelessWidget {
   Widget build(BuildContext context) => AndroidSettingTile(
     title: title,
     value: options[selected],
+    diagnostic: diagnostic,
     chevron: true,
     onTap: () async {
       final result = await showAndroidOptions<int>(

@@ -35,7 +35,7 @@ extension SettingsFields on ShellPane {
       'privacy.screenRead',
       'privacy.redactLogs',
     ],
-    ShellPane.about => const ['about.channel'],
+    ShellPane.about => const ['about.channel', 'about.developerMode'],
     _ => const [],
   };
 }

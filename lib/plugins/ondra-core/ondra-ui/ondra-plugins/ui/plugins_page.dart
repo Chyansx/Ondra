@@ -9,6 +9,7 @@ import '../../../../../app/platform_capabilities.dart';
 import '../../../../../design/text_i18n.dart';
 
 import '../../ondra-settings/ui/settings_client.dart';
+import '../../ondra-developer/ui/inspection_views.dart';
 import './plugin_config_catalog.dart';
 import './plugin_config_dialog.dart';
 import './plugin_display_names.dart';
@@ -108,7 +109,7 @@ class _PluginsPageState extends State<PluginsPage> {
 
     final plugins = widget.client ?? pluginsClient;
     return AnimatedBuilder(
-      animation: plugins,
+      animation: Listenable.merge([plugins, settingsClient]),
       builder: (context, _) {
         if (_dailyLifeOpen) {
           return OndraPage(
@@ -164,7 +165,10 @@ class _PluginsPageState extends State<PluginsPage> {
           if (_query.isEmpty) return true;
           final title = pluginConfigCatalog[entry.id]?.title ?? '';
           final name = pluginDisplayName(entry.id, entry.name);
-          return '$name ${entry.name} ${entry.id} $title'
+          final technical = settingsClient.developerMode
+              ? ' ${entry.layer} ${entry.dependencies.join(' ')}'
+              : '';
+          return '$name ${entry.name} ${entry.id} $title$technical'
               .toLowerCase()
               .contains(_query);
         }).toList();
@@ -434,6 +438,34 @@ class _InsetHairline extends StatelessWidget {
   }
 }
 
+/// Product names stay the same. Only the additional service information
+/// depends on the user's display preference.
+class _PluginTrace extends StatelessWidget {
+  const _PluginTrace(this.entry, {this.technical = false});
+  final OndraPluginInfo entry;
+  final bool technical;
+
+  @override
+  Widget build(BuildContext context) {
+    final e = entry;
+    final detail = [
+      if (technical && e.version != '-') 'v${e.version}',
+      if (!e.profileBacked)
+        '随包声明'
+      else ...[
+        e.enabled ? '配置开启' : '配置关闭',
+        if (!e.switchable) '受保护',
+      ],
+      e.runtimeDescription,
+      if (e.dependencies.isNotEmpty) '依赖 ${e.dependencies.length} 项',
+    ];
+    return Text(
+      detail.join(' · '),
+      style: ondraText(12, height: 1.4, color: OndraSkin.of(context).ink60),
+    );
+  }
+}
+
 class _MobilePluginRow extends StatelessWidget {
   const _MobilePluginRow({
     super.key,
@@ -448,6 +480,10 @@ class _MobilePluginRow extends StatelessWidget {
 
   void _showDescription(BuildContext context) {
     final skin = OndraSkin.of(context);
+    final description = Text(
+      entry.fullDescription.isEmpty ? '此插件没有提供说明。' : entry.fullDescription,
+      style: ondraText(13, color: skin.ink60, height: 20 / 13),
+    );
     unawaited(
       OndraDialog.show<void>(
         context,
@@ -455,12 +491,13 @@ class _MobilePluginRow extends StatelessWidget {
           title: pluginDisplayName(entry.id, entry.name),
           width: 480,
           content: SelectionArea(
-            child: Text(
-              entry.fullDescription.isEmpty
-                  ? '此插件没有提供说明。'
-                  : entry.fullDescription,
-              style: ondraText(13, color: skin.ink60, height: 20 / 13),
-            ),
+            child: settingsClient.developerMode
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [description, PluginInspection(plugin: entry)],
+                  )
+                : description,
           ),
           actions: const [OndraDialogButton(label: '关闭')],
         ),
@@ -518,7 +555,10 @@ class _MobilePluginRow extends StatelessWidget {
               spacing: 10,
               runSpacing: 4,
               children: [
-                Text(state, style: ondraText(12, color: s.ink60)),
+                if (settingsClient.developerMode)
+                  _PluginTrace(e)
+                else
+                  Text(state, style: ondraText(12, color: s.ink60)),
                 if (e.version != '-')
                   Text('v${e.version}', style: ondraText(12, color: s.ink60)),
                 if (e.blockedReason != null)

@@ -12,6 +12,7 @@ import '../../../../../../app/profile_patch_merge.dart';
 import '../../../../../../app/runtime_seed.dart';
 import '../../../../../../app/scheduled_notifications_io.dart';
 import '../../../../../../app/login_shell_environment.dart';
+import '../../../ondra-developer/ui/inspection.dart';
 import '../chat_client.dart';
 import '../../../ondra-settings/ui/profile_config.dart';
 import '../chat_history.dart';
@@ -69,6 +70,8 @@ class _Connection {
 }
 
 class _Turn {
+  _Turn(this.inspection);
+  final InspectedTurn? inspection;
   Future<RpcFrame>? receipt;
   bool waitingForPreviousTurn = false;
   String? sessionId;
@@ -89,6 +92,7 @@ class StdioDshTransport
     implements
         DshTransport,
         SegmentedTransport,
+        ObservableTransport,
         ResumableDshTransport,
         WarmableDshTransport,
         ChatBubbleTiming,
@@ -967,11 +971,19 @@ class StdioDshTransport
     List<ChatAttachment> attachments = const [],
   }) => chatChunksFromReplies(_sendReplies(text, attachments));
 
-  Stream<List<String>> _sendReplies(
+  @override
+  Stream<ChatChunk> sendObserved(
     String text,
     List<ChatAttachment> attachments,
-  ) {
-    final turn = _Turn();
+    InspectedTurn inspection,
+  ) => chatChunksFromReplies(_sendReplies(text, attachments, inspection: inspection));
+
+  Stream<List<String>> _sendReplies(
+    String text,
+    List<ChatAttachment> attachments, {
+    InspectedTurn? inspection,
+  }) {
+    final turn = _Turn(inspection);
     turn.output.onListen = () {
       if (_active != null) {
         turn.finish(StateError('已有一轮对话正在生成'));
@@ -982,6 +994,7 @@ class StdioDshTransport
       if (settled == null) {
         unawaited(_send(turn, text, attachments));
       } else {
+        inspection?.mark('等待上一轮结束');
         turn.waitingForPreviousTurn = true;
         unawaited(
           settled.then<void>(
@@ -1050,8 +1063,15 @@ class StdioDshTransport
       final sessionId = _sessionId ??= _newId();
       _stepStart = null;
       turn.sessionId = sessionId;
+      final inspection = turn.inspection;
+      inspection?.sessionId = sessionId;
+      inspection?.mark('会话已就绪');
       sub = connection.frames.stream.listen((frame) {
-        if (turn.done || frame.method != 'session.event') return;
+        if (turn.done) return;
+        if (frame.method != 'session.event' &&
+            !(frame.method == 'ondra.inspection' && inspection?.active == true)) {
+          return;
+        }
         final payload = frame.params;
         if (payload == null || payload['sessionId'] != sessionId) return;
         turn.events.add(payload);
@@ -1067,18 +1087,34 @@ class StdioDshTransport
       final receipt = await (turn.receipt = _call(
         connection,
         'session/prompt',
-        {'sessionId': sessionId, 'contentBlocks': blocks},
+        {
+          'sessionId': sessionId,
+          'contentBlocks': blocks,
+          'ondraInspect': ?inspection?.requestMode,
+        },
       ));
       if (turn.done) return;
       final messageId = receipt.result?['messageId'];
+      inspection?.mark('内核已接收');
       var belongsToPrompt = !connection.identifiedTurns;
       await for (final payload in turn.events.stream) {
         if (turn.done) return;
+        if (payload.containsKey('report')) {
+          if (messageId != null && payload['messageId'] == messageId) {
+            inspection?.report(payload['report']);
+          }
+          continue;
+        }
         final event = payload['event'];
         if (event is Map && event['data'] is Map) {
           final id = event['data']['messageId'];
           if (event['type'] == 'turn/start' && id != null) {
             belongsToPrompt = id == messageId;
+            if (belongsToPrompt && inspection != null) {
+              final number = event['data']['turn'];
+              if (number is int) inspection.kernelTurn = number;
+              inspection.mark('内核开始处理');
+            }
           }
           if (isTurnEnd(payload) && id != null && id != messageId) continue;
         }
@@ -1402,18 +1438,21 @@ class StdioDshTransport
     return response.result;
   }
 
-  Future<Map<String, dynamic>?> readPluginStatus() async {
+  @override
+  Future<Map<String, dynamic>?> readPluginStatus({bool inspect = false}) async {
     final connection = _connection;
     if (!isConnected || connection == null) return null;
     try {
       final response = await _call(
         connection,
         'ondra/plugins/status',
-        const {},
+        inspect ? const {'ondraInspect': true} : const {},
         timeout: const Duration(seconds: 2),
         disconnectOnTimeout: false,
       );
-      return response.result;
+      return connection == _connection && !connection.closing
+          ? response.result
+          : null;
     } on Object {
       return null;
     }

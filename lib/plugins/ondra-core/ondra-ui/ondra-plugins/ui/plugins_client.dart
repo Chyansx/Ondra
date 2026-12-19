@@ -46,6 +46,13 @@ class OndraPluginInfo {
   /// 实际运行状态（W25）。默认未知：没有内核的答复就不替它回答。
   final PluginRuntimeState runtime;
 
+  String get runtimeDescription => switch (runtime) {
+    PluginRuntimeState.running => enabled ? '已启动' : '仍在运行，重启后关闭',
+    PluginRuntimeState.stopped => enabled ? '已启用，尚未运行' : '未运行',
+    PluginRuntimeState.policyBlocked => '系统策略已限制',
+    PluginRuntimeState.unknown => '运行状态未知',
+  };
+
   bool get switchable =>
       profileBacked && kind == 'plugin' && blockedReason == null;
 }
