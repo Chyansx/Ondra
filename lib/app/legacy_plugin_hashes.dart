@@ -515,6 +515,7 @@ const legacyPluginHashes = <String, Set<String>>{
     'ee7b5c625d8697a9ef07bd772569df6df36b8134b2eeaf47108d35451b0fb284',
   },
   'node_modules/@ondra/cordis-plugin-ondra-memory-recall/lib/service.js': {
+    '1e1967fd33da7d13b0917df3342266732e18605d5412bf57e1a193cdb2a46add',
     '383545daa2f655f978daf41a89df0dcee5ff6f11cc07d40f49fa8b965e404e9d',
     'f0ce497251cb2ada9c7b332e807b3cef67a7e3ee114a4aea0e8d3c159a043e43',
     'f19e8ce951852e27f62ba89e341fa69367c008f3809237df2fb6c0f74cef4974',
@@ -713,6 +714,7 @@ const legacyPluginHashes = <String, Set<String>>{
     '61a00dcd16879e1f13a8bcc0a76a9626b21af0d01b8ea61b00944626b784f49d',
   },
   'node_modules/@ondra/cordis-plugin-ondra-memory-recall/lib/event-query.js': {
+    '9698e950c55e6824c0ca29286f9205a7daadcb98566899424182b1ab5bbd11e7',
     'a7bee20167a81e79c90f2f82395cef7b0e992ee8601b7d9c55a1a1a21d442f5a',
     '9f72eda3c68046a000a51c6258d5207e3dea7cb6bee65b2edf8fc9291ca0d7ba',
     'ac2a9e2ef9a3608337f4f908432457bf5421d78cd5c5e255cf0cef7fd01c07c1',

@@ -106,7 +106,12 @@ test('旧库默认无标注。开启后不重提炼、不更改原归属。分�
   assert.doesNotMatch(h.requests[0].system,/同一条经历只写一次/)
   assert.equal(Object.hasOwn(h.store.get(table,{fact_id:ids[1]}),'annotations'),false)
   const prior=h.store.select(table).map(row=>({...row}))
-  assert.deepEqual(labels(h,ask(h,fight)),[0,1,2])
+  // 旧版把争执记成了比赛的一步。默认检索也要保留小林的独立命中，
+  // 不能把比赛的奖项当作争执结局，更不能把已失效的和好当作现状。
+  const ordinary=ask(h,fight)
+  assert.deepEqual(new Set(labels(h,ordinary)),new Set([0,1,2,4,5]))
+  assert.doesNotMatch(ordinary.text,/同一件事|互相道歉/)
+  assert.equal(send(h,'那后来呢？'),'')
   h.flags.eventAnnotations=true
   h.boot()
   const current=ask(h,fight)

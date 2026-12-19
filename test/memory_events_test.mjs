@@ -283,6 +283,49 @@ test('后记不顶替结果，长事件限量回顾，预算紧张时仍优先�
   assert.equal(send(h,'那最后怎么样了？',{conversationId:'zero'}),'')
 })
 
+test('同一轮问联赛和借鞋，两件事的结果都能直接命中，不把下一句代词硬接给其中一件',async t=>{
+  const lines=[
+    ['我参加了飞盘联赛','N1','open'],
+    ['飞盘联赛时我把球鞋借给小满','N2','open'],
+    ['飞盘联赛中我们队进了四强','N1','result'],
+    ['小满把球鞋还给我了','N2','result']]
+  const a='飞盘联赛最后怎么样了？', b='小满把球鞋还给我了吗？'
+  for (const eventAnnotations of [false,true]) {
+    const h=pipeline(t,{batchSize:4,setup:env=>conversation(env,{eventAnnotations}),
+      complete:()=>({facts:lines.map(([text,ref,stage],i)=>
+        candidate(text,text,i,{purpose:'episode',event:{ref,stage}}))})})
+    for (const [text] of lines) await h.say(text)
+    assert.equal(eventsOf(h).length,2)
+    for (const query of [a+b,a+'\n'+b,b+'\n'+a]) {
+      h.boot()
+      const reply=send(h,query)
+      assert.match(reply,/进了四强/)
+      assert.match(reply,/球鞋还给我了/)
+      assert.equal(send(h,'后来呢？'),'')
+    }
+    assert.equal(h.requests.length,1)
+  }
+})
+
+test('有事件分组时仍能沿原有同主题边联想，封存后不能借这条边重现',async t=>{
+  const lines=['我参加了云台古镇写生活动','我在山顶画完了水彩画','我把画送给外公了']
+  const h=pipeline(t,{batchSize:3,setup:conversation,complete:()=>({facts:lines.map((text,i)=>
+    candidate(text,text,i,{purpose:'episode',...(i<2?{event:{ref:'N1',stage:i?'result':'open'}}:{})}))})})
+  for (const line of lines) await h.say(line)
+  const [group]=eventsOf(h)
+  const gift=h.core.listFacts().find(f=>f.text===lines[2])
+  const graph=h.ctx.get('ondra-memory-graph')
+  graph.link({from:group.start.row.id,to:gift.id,relation:'same_topic',weight:0.9,at:h.now()})
+  const query='云台古镇写生活动最后怎么样了？'
+  const reply=send(h,query)
+  assert.match(reply,/水彩画/)
+  assert.match(reply,/送给外公/)
+  assert.equal(reply.split('送给外公').length,2)
+  h.core.seal(gift.id)
+  h.boot()
+  assert.doesNotMatch(send(h,query),/送给外公/)
+})
+
 test('两场摄影大赛同时存在，给出名字可找结局，只有通称时不猜，也不让追问串场',async t=>{
   const lines=[
     ['我报名白榆湾摄影大赛','用户报名白榆湾摄影大赛','N1','open'],
