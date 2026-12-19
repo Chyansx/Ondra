@@ -11,6 +11,9 @@ class Notifier {
 
   static bool get supported => false;
 
+  /// 与 io 版同名的失败原因。浏览器没有通知中心，永远为空。
+  static String? lastError;
+
   /// 与 io 版同名的测试桩注入点（接口同形的要求，见文件头）。
   static NotifierProbe? probe;
 

@@ -32,4 +32,4 @@
 
 ## 5. 联系方式
 
-需要私下沟通时使用 GitHub 私密安全公告：<https://github.com/ntars/Ondra/security/advisories/new>
+需要私下沟通时使用 GitHub 私密安全公告：<https://github.com/ntars/ondra/security/advisories/new>

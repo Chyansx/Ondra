@@ -7,7 +7,7 @@
     "assets/sidepanel.png",
     "assets/newtab.png"
   ],
-  "privacyPolicy": "https://github.com/ntars/Ondra/blob/main/web-extension/store/privacy-policy.md",
+  "privacyPolicy": "https://github.com/ntars/ondra/blob/main/web-extension/store/privacy-policy.md",
   "channels": {
     "chromium": "Chrome Web Store / Microsoft Edge Add-ons（同一 MV3 包）",
     "firefox": "Firefox AMO（需官方签名）",

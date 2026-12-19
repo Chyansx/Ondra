@@ -28,4 +28,4 @@
 
 ## 联系方式
 
-隐私问题请通过仓库 Issues 联系：<https://github.com/ntars/Ondra/issues>
+隐私问题请通过仓库 Issues 联系：<https://github.com/ntars/ondra/issues>

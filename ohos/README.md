@@ -8,7 +8,7 @@
 git clone -b oh-3.22.0 https://gitee.com/openharmony-sig/flutter_flutter.git ~/development/flutter_ohos
 export PATH=~/development/flutter_ohos/bin:$PATH
 
-cd /Users/ntars/Github/Ondra
+cd ondra
 flutter create --platforms ohos .
 flutter build hap --release
 ```

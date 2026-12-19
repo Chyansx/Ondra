@@ -38,7 +38,7 @@ lib/plugins/
 │  │  ├─ ondra-voice/                   语音：朗读计划 / 音色 / 识别
 │  │  ├─ ondra-emotion/                 情绪：状态 / 表现 / 在场 / 呼吸
 │  │  ├─ ondra-relationship/            关系与主动：四维 / 五阶段 / 主动额度
-│  │  ├─ ondra-onboarding/              初始引导（OnboardingGate，首次启动一屏说明）
+│  │  ├─ ondra-onboarding/              初始引导（OnboardingGate + 五步 OnboardingWizard）
 │  │  ├─ ondra-font/                    字体声明（实现在 design/tokens.dart）
 │  │  ├─ ondra-locale/                  语言声明（实现在 app/i18n.dart + assets/locales）
 │  │  ├─ ondra-logs/                    日志容器（共用骨架）

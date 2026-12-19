@@ -11,7 +11,7 @@ class UpdateChecker {
   const UpdateChecker._();
 
   static const String releasesUrl =
-      'https://github.com/ntars/Ondra/releases/latest';
+      'https://github.com/ntars/ondra/releases/latest';
 
   /// 版本比较与平台无关，两端的判定必须完全一致——所以这里直接转发到
   /// 同一份实现，而不是各写一遍。桌面端 `update_check_io.dart` 也用它。

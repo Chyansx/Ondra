@@ -166,7 +166,7 @@
 | 插件 | 功能 | 状态 |
 |---|---|---|
 | ondra-ui | 三栏外壳、注册表、引导挂载点 | ✓ |
-| ondra-onboarding | 首次启动引导（一屏，prefs 判据） | ✓ |
+| ondra-onboarding | 桌面首次启动五步配置（称呼/人设/通道/API/权限），手机欢迎页可直达模型设置 | ✓ |
 | ondra-status | 状态面板：真读 ondra.db / 日志 / 端口探活 | ✓ |
 | ondra-memory | 记忆星图：真读 memory_fact / memory_link | ✓ |
 | ondra-history | 历史对话 + 会话行点开只读详情 | ✓ |
@@ -216,7 +216,7 @@ chat 链路上游 `deepseek-official` 与 `magpie` 两条路由由装配层声�
 
 ### 5.6 启动时序自愈
 
-内核插件按「取不到依赖就转不可用」写，而 loader 是并发 apply。`ondra-boot-settle` 在依赖真正就绪后重启抢跑的插件；当前回归口径见 `docs/HANDOFF.md`。
+内核插件按「取不到依赖就转不可用」写，而 loader 是并发 apply。`ondra-boot-settle` 在依赖真正就绪后重启抢跑的插件；门禁脚本见 `tool/`。
 
 ---
 
@@ -528,7 +528,7 @@ Ondra/
 
 | 项 | 结果 | 条件 |
 |---|---|---|
-| 门禁与回归 | 148 道门禁（126 JS + 21 Python + 1 shell）全绿 | 见 `docs/HANDOFF.md` |
+| 门禁与回归 | 148 道门禁（126 JS + 21 Python + 1 shell）全绿 | 脚本见 `tool/` |
 | 备份去重 | 第二份快照新增 0 字节 | 32 个文件 / 437 KB，内容全同 |
 | 记忆导入去重 | 原样导回两次均 0 新增、10 条跳过 | 10 条记忆 / 55 条原文 |
 | 测试 | 906 通过 / 20 跳过 | `flutter test` |
@@ -660,10 +660,7 @@ Copyright © 2024-2026 星玖工作室 Ntarstudio. Licensed under the MIT Licens
 - 平台支持矩阵：[`docs/platforms.md`](./docs/platforms.md)
 - 功能清单：[`docs/features.md`](./docs/features.md)
 - 设计札记：[`docs/design-notes.md`](./docs/design-notes.md)
-- 内核复刻证据：[`docs/kernel-replication-evidence.md`](./docs/kernel-replication-evidence.md)
 - 架构决策记录（D-001 起，共 10 条）：[`docs/decisions/D-001.md`](./docs/decisions/D-001.md)
-- 三平台场景审计：[`docs/audits/2026-11-22-three-platform-scenario-audit.md`](./docs/audits/2026-11-22-three-platform-scenario-audit.md)
-- 进度：[`PROGRESS.md`](./PROGRESS.md)
 - 参与贡献：[`CONTRIBUTING.md`](./CONTRIBUTING.md) · 贡献者名单：[`CONTRIBUTORS.md`](./CONTRIBUTORS.md)
 - 行为准则：[`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md) · 安全策略：[`SECURITY.md`](./SECURITY.md)
 - 许可全文：[`LICENSE`](./LICENSE) · 第三方组件与商标：[`THIRD-PARTY.md`](./THIRD-PARTY.md)

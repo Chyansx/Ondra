@@ -48,7 +48,7 @@ export PATH=~/development/flutter_ohos/bin:$PATH
 flutter doctor -v
 
 # 3. 在本仓库生成 ohos/ 工程（只做一次，生成的工程要提交）
-cd /Users/ntars/Documents/Github/Ondra
+cd ondra
 # 本仓库已预置 ohos/；仅在工程丢失时才重新生成
 flutter create --platforms ohos .
 
