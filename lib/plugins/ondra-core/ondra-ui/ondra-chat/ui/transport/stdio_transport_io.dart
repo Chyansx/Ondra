@@ -65,10 +65,13 @@ class _Connection {
   bool proactiveQueued = false;
   int? proactiveTurn;
   bool identifiedTurns = false;
+  bool bubbleReceipts = false;
   Timer? reminders;
   bool readingReminders = false;
   bool closing = false;
 }
+
+typedef _Reply = ({List<String> blocks, void Function()? confirm});
 
 class _Turn {
   _Turn(this.inspection);
@@ -76,8 +79,8 @@ class _Turn {
   Future<RpcFrame>? receipt;
   bool waitingForPreviousTurn = false;
   String? sessionId;
-  final output = StreamController<List<String>>();
-  final events = StreamController<Map<String, dynamic>>();
+  final output = StreamController<_Reply>();
+  final events = StreamController<RpcFrame>();
   bool done = false;
 
   void finish([Object? error, StackTrace? stack]) {
@@ -718,6 +721,8 @@ class StdioDshTransport
               if (frame == null) return;
               if (frame.isResponse && frame.id != null) {
                 connection.pending.remove(frame.id)?.complete(frame);
+              } else if (frame.isRequest && frame.method == 'ondra/bubble') {
+                connection.frames.add(frame);
               } else if (frame.isNotification) {
                 if (frame.method == 'ondra.status.changed' ||
                     frame.method == 'ondra.status.unavailable') {
@@ -809,6 +814,8 @@ class StdioDshTransport
       final capabilities = handshake.result?['capabilities'];
       connection.identifiedTurns =
           capabilities is Map && capabilities['identifiedTurns'] == true;
+      connection.bubbleReceipts =
+          capabilities is Map && capabilities['ondraBubbles'] == true;
       _checkConnection(connection);
       // 必须在 session/resume 和模型预热之前验证实际加载结果。
       if (boundPersonaId != null &&
@@ -989,7 +996,7 @@ class StdioDshTransport
     String text, {
     List<ChatAttachment> attachments = const [],
   }) => _sendReplies([SendDraft(text: text, attachments: attachments)])
-      .map((blocks) => blocks.join());
+      .map((reply) => reply.blocks.join());
 
   @override
   Stream<ChatChunk> sendChunked(
@@ -1008,11 +1015,20 @@ class StdioDshTransport
   Stream<ChatChunk> sendBatch(
     List<SendDraft> messages, {
     InspectedTurn? inspection,
-  }) => chatChunksFromReplies(_sendReplies(messages, inspection: inspection));
+    bool confirmBubbles = false,
+  }) {
+    final chunks = ChatChunkSequence();
+    return _sendReplies(
+      messages,
+      inspection: inspection,
+      confirmBubbles: confirmBubbles,
+    ).expand((reply) => chunks.split(reply.blocks, onDisplayed: reply.confirm));
+  }
 
-  Stream<List<String>> _sendReplies(
+  Stream<_Reply> _sendReplies(
     List<SendDraft> messages, {
     InspectedTurn? inspection,
+    bool confirmBubbles = false,
   }) {
     final turn = _Turn(inspection);
     turn.output.onListen = () {
@@ -1023,7 +1039,7 @@ class StdioDshTransport
       _active = turn;
       final settled = _turnSettled;
       if (settled == null) {
-        unawaited(_send(turn, messages));
+        unawaited(_send(turn, messages, confirmBubbles));
       } else {
         inspection?.mark('等待上一轮结束');
         turn.waitingForPreviousTurn = true;
@@ -1032,7 +1048,7 @@ class StdioDshTransport
             (_) {
               turn.waitingForPreviousTurn = false;
               if (identical(_turnSettled, settled)) _turnSettled = null;
-              if (!turn.done) unawaited(_send(turn, messages));
+              if (!turn.done) unawaited(_send(turn, messages, confirmBubbles));
             },
             onError: (Object error, StackTrace stack) {
               if (identical(_active, turn)) _active = null;
@@ -1051,6 +1067,7 @@ class StdioDshTransport
   Future<void> _send(
     _Turn turn,
     List<SendDraft> messages,
+    bool confirmBubbles,
   ) async {
     StreamSubscription<RpcFrame>? sub;
     Timer? timer;
@@ -1066,17 +1083,19 @@ class StdioDshTransport
       _stepStart = null;
       turn.sessionId = sessionId;
       final inspection = turn.inspection;
+      final receipts = confirmBubbles && connection.bubbleReceipts;
       inspection?.sessionId = sessionId;
       inspection?.mark('会话已就绪');
       sub = connection.frames.stream.listen((frame) {
         if (turn.done) return;
         if (frame.method != 'session.event' &&
+            !(receipts && frame.isRequest && frame.method == 'ondra/bubble') &&
             !(frame.method == 'ondra.inspection' && inspection?.active == true)) {
           return;
         }
         final payload = frame.params;
         if (payload == null || payload['sessionId'] != sessionId) return;
-        turn.events.add(payload);
+        turn.events.add(frame);
       });
       timer = Timer(turnTimeout, () {
         if (!turn.done) {
@@ -1092,6 +1111,7 @@ class StdioDshTransport
         {
           'sessionId': sessionId,
           'contentBlocks': blocks,
+          if (receipts) 'ondraBubbles': true,
           'ondraInspect': ?inspection?.requestMode,
         },
       ));
@@ -1099,9 +1119,37 @@ class StdioDshTransport
       final messageId = receipt.result?['messageId'];
       inspection?.mark('内核已接收');
       var belongsToPrompt = !connection.identifiedTurns;
-      await for (final payload in turn.events.stream) {
+      var deliveredBlocks = 0;
+      await for (final frame in turn.events.stream) {
         if (turn.done) return;
-        if (payload.containsKey('report')) {
+        final payload = frame.params!;
+        if (frame.method == 'ondra/bubble') {
+          if (!belongsToPrompt || messageId == null || payload['messageId'] != messageId) {
+            continue;
+          }
+          final text = payload['text'];
+          if (text is! String || text.trim().isEmpty) {
+            throw StateError('分条回复正文为空');
+          }
+          turn.output.add((
+            blocks: [text],
+            confirm: () {
+              if (turn.done || connection.closing || !identical(_connection, connection)) return;
+              try {
+                connection.process!.stdin.writeln(jsonEncode({
+                  'jsonrpc': '2.0',
+                  'id': frame.id,
+                  'result': {'displayed': true},
+                }));
+              } catch (error, stack) {
+                _disconnect(connection, error, stack: stack);
+              }
+            },
+          ));
+          deliveredBlocks++;
+          continue;
+        }
+        if (frame.method == 'ondra.inspection') {
           if (messageId != null && payload['messageId'] == messageId) {
             inspection?.report(payload['report']);
           }
@@ -1127,7 +1175,13 @@ class StdioDshTransport
         }
         if (error != null) throw StateError(error);
         final blocks = replyBlocksOfSessionEvent(payload);
-        if (blocks.isNotEmpty) turn.output.add(blocks);
+        if (blocks.isNotEmpty) {
+          // assistant/message closes the same SDK stream. Do not display it twice.
+          if (deliveredBlocks < blocks.length) {
+            turn.output.add((blocks: blocks.sublist(deliveredBlocks), confirm: null));
+          }
+          deliveredBlocks = 0;
+        }
         if (isTurnEnd(payload)) break;
       }
       if (turn.done) return;

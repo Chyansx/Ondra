@@ -682,7 +682,11 @@ class ChatClient extends ChangeNotifier {
       final transport = _transport;
       final Stream<ChatChunk> segmented;
       if (transport is BatchTransport) {
-        segmented = (transport as BatchTransport).sendBatch(batch, inspection: observed);
+        segmented = (transport as BatchTransport).sendBatch(
+          batch,
+          inspection: observed,
+          confirmBubbles: true,
+        );
       } else if (observed != null && seg is ObservableTransport) {
         segmented = (seg as ObservableTransport).sendObserved(trimmed, attachments, observed);
       } else if (seg != null) {
@@ -722,6 +726,8 @@ class ChatClient extends ChangeNotifier {
           bubble.text += text;
         }
         totalChars += text.length;
+        // A listener may synchronously stop the turn as soon as this is visible.
+        chunk.onDisplayed?.call();
         if (chunk.committed) _commitBubble(bubble, batchId);
         notifyListeners();
       }
@@ -1050,6 +1056,7 @@ abstract interface class BatchTransport {
   Stream<ChatChunk> sendBatch(
     List<SendDraft> messages, {
     InspectedTurn? inspection,
+    bool confirmBubbles = false,
   });
 }
 
@@ -1117,6 +1124,7 @@ class ChatChunk {
     required this.text,
     this.replace = false,
     this.committed = false,
+    this.onDisplayed,
   });
 
   /// 段序号，从 0 开始。同一段的所有块按到达顺序追加。
@@ -1128,9 +1136,11 @@ class ChatChunk {
   /// 而不是接着往后追加——否则用户会看到「说到一半又从头说一遍」。
   final bool replace;
 
-  /// The SDK has already committed this whole block. A streaming delta is
-  /// provisional until completion or an explicit stop by the user.
+  /// A complete bubble, ready to journal when displayed.
   final bool committed;
+
+  /// Only offered to consumers that can confirm an individual visible bubble.
+  final void Function()? onDisplayed;
 
   @override
   String toString() => 'ChatChunk($segment, ${text.length} 字${replace ? ', replace' : ''})';
@@ -1138,17 +1148,19 @@ class ChatChunk {
 
 /// Each committed assistant text block is a bubble. Keep numbering across tool
 /// steps in the same turn so later messages cannot overwrite an earlier bubble.
-Stream<ChatChunk> chatChunksFromReplies(Stream<List<String>> replies) {
-  var segment = 0;
-  return replies.expand((blocks) => [
+class ChatChunkSequence {
+  var _segment = 0;
+
+  List<ChatChunk> split(List<String> blocks, {void Function()? onDisplayed}) => [
     for (final text in blocks)
       if (text.trim().isNotEmpty)
         ChatChunk(
-          segment: segment++,
-          text: blocks.length == 1 ? text : text.trim(),
+          segment: _segment++,
+          text: blocks.length == 1 && onDisplayed == null ? text : text.trim(),
           committed: true,
+          onDisplayed: onDisplayed,
         ),
-  ]);
+  ];
 }
 
 class ChatMessage {

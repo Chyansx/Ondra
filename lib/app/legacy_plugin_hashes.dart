@@ -405,6 +405,7 @@ const legacyPluginHashes = <String, Set<String>>{
     '80dba858be9a22fc4dd05be6acb16241294473c410944ecebd0928165c425afe',
   },
   'node_modules/@ondra/cordis-plugin-ondra-filter-chain/lib/agent-stream.js': {
+    'ed8f6f84ff92c29f17c5019ccc523a455528631b7c5d2d981afe7799379dade9',
     'b4673d6345808aaa12162db3743d02102d62287dd1ac3cd9cfcd4ac45d83cee7',
     '3d1a365df712f7af6250b89d5a25cdb60fa9e4549e5deefb75b1e029dbdd7d3a',
     'e34a12d7f12ebf60fdc838c8a50392267c5aa5d4ef2f262e2a9b3990601b1291',

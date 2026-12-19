@@ -6,7 +6,7 @@ import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/transport/stdio_
 
 /// Exercise the bundled kernel, with a temporary home and a loopback-only model.
 StdioDshTransport roleTransport({
-  required DesktopModelPool pool,
+  DesktopModelPool? pool,
   required String runtime,
   required Directory home,
   required String endpoint,
@@ -53,6 +53,7 @@ Future<void> answerRole(
   String reply, {
   String model = 'group/ntars',
   bool stream = true,
+  Map<String, int>? usage,
 }) async {
   if (!stream) {
     out.headers.contentType = ContentType.json;
@@ -94,6 +95,7 @@ Future<void> answerRole(
         'created': 1,
         'model': model,
         'choices': [choice],
+        if (choice['finish_reason'] == 'stop' && usage != null) 'usage': usage,
       })}\n\n',
     );
   }

@@ -24,11 +24,12 @@ class _Chat extends UnavailableTransport
   Stream<ChatChunk> sendBatch(
     List<SendDraft> messages, {
     InspectedTurn? inspection,
+    bool confirmBubbles = false,
   }) {
     sent.add(messages);
     final response = StreamController<List<String>>();
     replies.add(response);
-    return chatChunksFromReplies(response.stream);
+    return response.stream.expand(ChatChunkSequence().split);
   }
 
   void answer(List<String> blocks) {

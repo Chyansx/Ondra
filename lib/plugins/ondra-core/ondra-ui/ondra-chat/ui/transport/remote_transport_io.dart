@@ -391,7 +391,8 @@ class RemoteDshTransport
   Stream<ChatChunk> sendBatch(
     List<SendDraft> messages, {
     InspectedTurn? inspection,
-  }) => chatChunksFromReplies(_sendReplies(messages));
+    bool confirmBubbles = false,
+  }) => _sendReplies(messages).expand(ChatChunkSequence().split);
 
   Stream<List<String>> _sendReplies(List<SendDraft> messages) {
     final controller = StreamController<List<String>>();
