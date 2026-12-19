@@ -138,6 +138,24 @@ void main() {
     expect(await messages(current), isEmpty);
   });
 
+  test('工作目录编码后项目路径超过 260 字符时仍可按原路径打开历史', () async {
+    const id = 'ondra-50-1';
+    final project = 'workspace-' * 23;
+    final file = await writeSession(id, [
+      _event('user/message', _message('user', '沿海散步')),
+    ], project: project);
+    expect(file.parent.parent.path.length, greaterThan(260));
+    final item = (await readSessions(dshHome: dshHome)).single;
+    expect(item.title, '沿海散步');
+    expect(_norm(item.sourcePath), _norm(file.path));
+    final entries = await readSessionMessages(
+      id,
+      dshHome: dshHome,
+      sourcePath: file.path,
+    );
+    expect(entries.single.text, '沿海散步');
+  });
+
   test('手机复用一个连接切换角色时，列表、旧详情和迟到的读取都遵守会话归属', () async {
     final previous = chatClient;
     final transport = StdioDshTransport(

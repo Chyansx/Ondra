@@ -9,9 +9,16 @@ import '../../../../../app/home_dir.dart';
 /// 内核把会话写这儿，应用只读不写。
 Directory? _sessionsRoot(String? dshHome) {
   final dir = Directory('${sessionsHome(dshHome: dshHome)}/sessions');
-  return dir.existsSync() && !FileSystemEntity.isLinkSync(dir.path)
-      ? dir
-      : null;
+  if (!dir.existsSync() || FileSystemEntity.isLinkSync(dir.path)) return null;
+  // 内核把角色工作目录编码为项目名。即使根目录很短，枚举子目录也可能
+  // 超过 MAX_PATH。扩展前缀只用于 Windows 盘符路径，保留 UNC 的原语义。
+  if (Platform.isWindows) {
+    final path = dir.absolute.uri.toFilePath();
+    if (RegExp(r'^[a-zA-Z]:\\').hasMatch(path)) {
+      return Directory(r'\\?\' + path);
+    }
+  }
+  return dir;
 }
 
 String sessionsHome({String? dshHome}) =>
@@ -47,7 +54,8 @@ Iterable<File> _sessionFiles(Directory root, Set<String>? owned) sync* {
         in project.listSync(followLinks: false).whereType<Directory>()) {
       final id = _folderId(dir);
       if (owned != null && !owned.contains(id)) continue;
-      final file = File('${dir.path}/session.v4.jsonl');
+      // URI 转回普通本机路径，供列表和详情使用同一份来源标识。
+      final file = File.fromUri(dir.uri.resolve('session.v4.jsonl'));
       if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
           FileSystemEntityType.file) {
         continue;
