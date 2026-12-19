@@ -13,15 +13,19 @@ import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/ambient_rail.dar
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_client.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_history_stub.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/relationship_reading.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/reply_window.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/role_inbox.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/role_picker.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ondra-persona/ui/persona_client.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ui/profile_config_io.dart';
 
 import 'support/form_factor.dart';
 import 'support/role_bundle.dart';
 
 class _DropConnection extends UnavailableTransport {
   final drop = Completer<void>();
+  final attempts = <String>[];
+
   @override
   bool get isConnected => true;
 
@@ -30,6 +34,7 @@ class _DropConnection extends UnavailableTransport {
     String text, {
     List<ChatAttachment> attachments = const [],
   }) async* {
+    attempts.add(text);
     await drop.future;
     throw StateError('连接已断开');
   }
@@ -138,6 +143,13 @@ void main() {
     testWidgets(
       earlyReturn ? '五人轮换切回来后才收到发送失败，立即恢复本人草稿和附件' : '切走后上一个角色发送失败，附件和草稿各归原位',
       (tester) async {
+        final home = Directory.systemTemp.createTempSync('ondra-picker-');
+        final previousConfig = debugProfileConfigFileOverride;
+        debugProfileConfigFileOverride = '${home.path}/cordis.patch.yml';
+        addTearDown(() {
+          debugProfileConfigFileOverride = previousConfig;
+          home.deleteSync(recursive: true);
+        });
         final saved = chatClient;
         final loader = relationshipLoader;
         relationshipLoader = () async => null;
@@ -190,6 +202,10 @@ void main() {
           expect(client.attachments, isEmpty);
           await tester.enterText(field, '春雨-$i');
         }
+        // 原角色还在等连发结束，切走后也应只发一次。
+        expect(connection.attempts, isEmpty);
+        await tester.pump(ReplyWait.brief.quiet);
+        expect(connection.attempts, ['石榴']);
         if (earlyReturn) {
           foregroundChat.value = a;
           await tester.pump();
