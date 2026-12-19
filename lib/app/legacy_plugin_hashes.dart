@@ -15,6 +15,7 @@
 // Include the local c594c45 profile when retiring the attachment preferences.
 // Recognize unchanged PR #13 files (05a312a) before optional event annotations.
 // PR #12 (da40c14) predates the desktop guidance for uncertain recollections.
+// Unmodified PR #13 and developer, chat, life and recall snapshots before integration.
 // SHA-256 of their UTF-8 source with LF line endings.
 const legacyPluginHashes = <String, Set<String>>{
   'node_modules/@ondra/cordis-plugin-ondra-memory-graph/lib/settings.js': {
@@ -280,6 +281,8 @@ const legacyPluginHashes = <String, Set<String>>{
     'c858e17d9e526d0bf01694ab79a44a642121e5cb6e8efdddc8b1ac6e6c407044',
   },
   'node_modules/@ondra/cordis-plugin-ondra-dialogue/lib/desktop_turn.js': {
+    'e769a28e4feb49d42d09d5e1f9d1f16b2e13251c19be9ee4197d12f8ba3d7f0a',
+    'b95da220f60e704c0e2b2329445b3246fb38270252a10beef9bdf61e45168dee',
     'd6f4b630d282b3e91b97655273056571789b550697f3575c649500e9882c5a62',
     '0503cf791eb5c67b0a8cf22d263817ad0e5fadf3f0668596127a8ee183bd289b',
     '8596e7ecef52d3bd2717b7afa2b1ea198e0f9bf41ed155fa46e0a6ad0df79834',
@@ -350,6 +353,7 @@ const legacyPluginHashes = <String, Set<String>>{
     '2111198ab044791dba70825b2215bb6f1b190e26df678788f0d96b64e15ea351',
   },
   'node_modules/@ondra/cordis-plugin-ondra-rhythm/lib/service.js': {
+    'cf20179ef5f7de974be4c8293e64a1398e4531ad668ea8434d281d1532a3d247',
     '420df9e144b59fbad0fe4134280457a6ca054b5e166e74466d554f9447a71fdc',
     '0255dfcecbd516d0faac11289b76f3439a66858b8e0626d57ac86770ec3bcb52',
   },
@@ -400,6 +404,7 @@ const legacyPluginHashes = <String, Set<String>>{
     '80dba858be9a22fc4dd05be6acb16241294473c410944ecebd0928165c425afe',
   },
   'node_modules/@ondra/cordis-plugin-ondra-filter-chain/lib/agent-stream.js': {
+    'b4673d6345808aaa12162db3743d02102d62287dd1ac3cd9cfcd4ac45d83cee7',
     '3d1a365df712f7af6250b89d5a25cdb60fa9e4549e5deefb75b1e029dbdd7d3a',
     'e34a12d7f12ebf60fdc838c8a50392267c5aa5d4ef2f262e2a9b3990601b1291',
   },
@@ -429,6 +434,8 @@ const legacyPluginHashes = <String, Set<String>>{
     'fd8826139da4353a64e0d0f7e8560d0b5b410836adb7995a23a58aee4360d5c8',
   },
   'node_modules/@ondra/cordis-plugin-ondra-inject-dedupe/lib/service.js': {
+    '9540e3f5ee9fd121a9ffdd0fb1d93211efbc636f8deb1161ab5ad2afaeaa5d5b',
+    '103af3943f35d0b78878fad25c592276d6064035331e8de1d19253409965fd80',
     '2480808090a4322e4627654450e4094966d730dae7101a9fc2da66b53582468e',
     '43625231e8e4d73ee683e63f038854056088f886d6739ee6ff0d11efeb16ad15',
     '664cb4ae454043293138d7139086294520278e975d087e1789c5fb74f75b957d',
@@ -709,6 +716,7 @@ const legacyPluginHashes = <String, Set<String>>{
     'ac2a9e2ef9a3608337f4f908432457bf5421d78cd5c5e255cf0cef7fd01c07c1',
   },
   'node_modules/@ondra/cordis-plugin-ondra-filter-chain/lib/recall-stream.js': {
+    '65f2a87b53dd4af846655f3d36814ea89bfaab64051595c1af8fdc9a71fbfc82',
     '598417a51dd5328f55495092df1628c8320084cfa16cf001c794f0551b8f54cb',
   },
   'node_modules/@ondra/cordis-plugin-ondra-memory-recall/lib/recall-turn.js': {
