@@ -14,6 +14,7 @@
 // Also recognize unmodified persona and dialogue files from b5f6a34.
 // Include the local c594c45 profile when retiring the attachment preferences.
 // Recognize unchanged PR #13 files (05a312a) before optional event annotations.
+// PR #12 (da40c14) predates the desktop guidance for uncertain recollections.
 // SHA-256 of their UTF-8 source with LF line endings.
 const legacyPluginHashes = <String, Set<String>>{
   'node_modules/@ondra/cordis-plugin-ondra-memory-graph/lib/settings.js': {

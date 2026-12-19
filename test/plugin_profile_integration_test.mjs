@@ -1336,11 +1336,12 @@ test('real agent loop claims input, assembles persona/recall and commits only fi
     h.ctx.on('agent/assistant-stream', ({ frame }) => frames.push(frame));
     const handle = await h.ctx.agents.create({ sessionId: 'real-loop-fixture', agentOptions: { provider: 'fixture', model: 'local-only' } });
     const agent = handle.agent;
-    agent.send(user('本轮唯一的真实用户输入'), 'next-turn', true);
+    const question = '我和阿沐去过宁波吗？';
+    agent.send(user(question), 'next-turn', true);
     await agent.whenIdle();
     assert.deepEqual(errors, []);
     assert.equal(requests.length, 1);
-    assert.deepEqual(queries, ['本轮唯一的真实用户输入', '本轮唯一的真实用户输入'], 'core assembles once then refreshes runtime context once');
+    assert.deepEqual(queries, [question, question], 'core assembles once then refreshes runtime context once');
     assert.ok(requests[0].messages.some(m => m.role === 'system' && m.content.some(b => b.type === 'text' && b.text.includes('鲸'))));
     const replies = agent.session.snapshotEvents(0).filter(e => e.type === 'assistant/message');
     assert.equal(replies.length, 1);
@@ -1354,21 +1355,23 @@ test('real agent loop claims input, assembles persona/recall and commits only fi
     const header = request => request.messages.filter(m => m.role === 'system')
         .flatMap(m => m.content).map(b => b.text).join('\n');
     assert.equal(header(requests[0]).match(/【相处分寸】/g)?.length, 1);
+    assert.equal(header(requests[0]).match(/【只用于回答往事】/g)?.length, 1);
+    assert.doesNotMatch(header(requests[0]), /阿沐/, '用户问句不能拼入系统提示');
     assert.match(header(requests[0]), /本地互动记录尚少/);
     assert.doesNotMatch(header(requests[0]), /不急于交底|私人话题让对方先开口/);
     store.runSql('UPDATE relationship SET trust = ? WHERE peer_id = ?', [0.8, relationship.peerId]);
-    agent.send(user('我们接着聊。'), 'next-turn', true);
+    agent.send(user('昨天和阿沐去跑步了，今天腿还酸。'), 'next-turn', true);
     await agent.whenIdle();
     assert.deepEqual(errors, []);
     assert.equal(requests.length, 2);
     assert.equal(relationship.read().interactions, 2);
     assert.equal(relationship.stage(), 1);
     assert.match(header(requests[1]), /愿意分享顾虑和不同看法/);
-    assert.doesNotMatch(header(requests[1]), /本地互动记录尚少/);
+    assert.doesNotMatch(header(requests[1]), /本地互动记录尚少|【只用于回答往事】/);
     assert.equal(JSON.stringify(requests[1].messages).match(/【相处分寸】/g)?.length, 1);
     for (const request of requests) {
         assert.equal(header(request).match(/【接话参考】/g)?.length, 1);
-        assert.doesNotMatch(JSON.stringify(request.messages.filter(m => m.role !== 'system')), /【接话参考】/);
+        assert.doesNotMatch(JSON.stringify(request.messages.filter(m => m.role !== 'system')), /【接话参考】|【只用于回答往事】/);
     }
     // Reload an already-present prompt, then admit another turn: exactly one
     // contribution survives each dependency reload, with no stale input retained.
