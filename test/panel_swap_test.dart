@@ -21,6 +21,7 @@ import 'package:ondra/plugins/ondra-core/ondra-ui/ui/registry.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ui/shell_state.dart';
 
 import 'support/form_factor.dart';
+import 'support/shell_prefs.dart';
 
 /// 中栏 / 右栏的分工守卫。
 ///
@@ -45,6 +46,7 @@ void main() {
   });
 
   Future<void> pumpShell(WidgetTester tester, Size size) async {
+    useReturningUserPrefs();
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
