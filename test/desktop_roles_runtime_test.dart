@@ -27,6 +27,8 @@ const _promises = {
   'kite': '旅行地图',
 };
 
+const _bookSpirit = '你是藏书阁的书灵，没有身体。主动联络时只能在书页上写字。';
+
 void main() {
   final runtime = Platform.environment['ONDRA_TEST_RUNTIME'];
   for (final (mode, title) in [
@@ -108,19 +110,29 @@ void main() {
       };
       for (final entry in names.entries.skip(1)) {
         final id = entry.key, name = entry.value;
+        final spirit = mode == 'deadline-five' && id == 'tea';
         final archive = Archive()
           ..addFile(
             ArchiveFile.string(
               'meta.json',
-              jsonEncode({'slug': id, 'name': name}),
+              jsonEncode({
+                'slug': id, 'name': name,
+                if (spirit) 'files': {'references/voice.md': '角色笔记'},
+              }),
             ),
           )
           ..addFile(
             ArchiveFile.string(
               'SKILL.md',
-              '# $name\n\n你是$name，在山茶花店工作。你的工号是【$id】。',
+              spirit
+                  ? '# $name\n\n$_bookSpirit\n\n## 按需读取\n[角色笔记](references/voice.md)'
+                  : '# $name\n\n你是$name，在山茶花店工作。你的工号是【$id】。',
             ),
           );
+        if (spirit) {
+          archive.addFile(ArchiveFile.string('references/voice.md',
+              '## 聊天表达\n落款只用一枚松印。\n## 动作与演绎\n旧版开场先挥动翅膀。\n## 场景示例\n「我飞回来啦。」'));
+        }
         File('${packs.path}/$id.skill.zip')
             .writeAsBytesSync(ZipEncoder().encode(archive));
       }
@@ -278,6 +290,17 @@ void main() {
         for (final entry in clients.entries) {
           expect(inbox[entry.key].unread, 1);
           final item = _promises[entry.key]!;
+          final reminder = prompts.singleWhere(
+            (p) => p.contains(item) && p.contains('【主动联系】'),
+          );
+          expect(reminder.contains(_bookSpirit), entry.key == 'tea');
+          expect(reminder.contains('落款只用一枚松印'), entry.key == 'tea');
+          expect(reminder, isNot(contains('挥动翅膀')));
+          expect(reminder, isNot(contains('我飞回来啦')));
+          expect(reminder, isNot(contains('【island】')));
+          if (entry.key != a && entry.key != 'tea') {
+            expect(reminder, contains('【${entry.key}】'));
+          }
           expect(entry.value.messages.map((m) => m.text), [
             '我答应你今天13:01把$item发给你',
             '好，等你发。',

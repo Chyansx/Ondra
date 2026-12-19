@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart' hide Text;
+import 'package:ondra/app/i18n.dart' show t;
 import 'package:ondra/design/dialog.dart';
 import 'package:ondra/design/glyph.dart';
 import 'package:ondra/design/primitives.dart';
@@ -265,7 +266,7 @@ class _DailyLifePaneState extends State<_RoleLife> {
     final canRecord =
         _draft == null &&
         _week!['mode'] == 'enabled' &&
-        date == _week!['today'] &&
+        (date == _week!['today'] || item['canReportResult'] == true) &&
         ['active', 'awaiting-result'].contains(item['status']) &&
         item['needsResult'] == true;
     final action = await OndraDialog.show<bool>(
@@ -275,6 +276,7 @@ class _DailyLifePaneState extends State<_RoleLife> {
         body: [
           '$date  ${lifeTime(item['startMinute'] as int)}–${lifeTime(item['endMinute'] as int)}',
           '${item['place']} · ${lifeStatus[item['status']]}',
+          if (item['goal'] != null) '${t('想做的事')} · ${item['goal']}',
           if (item['change'] != null) item['change'],
           if (item['result'] != null && item['result'] != item['change'])
             item['result'],

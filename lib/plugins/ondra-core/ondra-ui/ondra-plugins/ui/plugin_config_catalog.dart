@@ -204,7 +204,7 @@ const pluginConfigCatalog = <String, PluginConfigSpec>{
     PluginField.flag('strip-parenthetical', '移除第三人称旁白', false),
     PluginField.flag('you-formal', '将「您」改为「你」', false),
     PluginField.flag('emotion-shrink', '根据情绪缩短回复上限', false),
-  ], help: '这些修饰默认关闭。草稿标记、明确的禁词和回复长度仍单独检查。'),
+  ], help: '这些修饰默认关闭。移除旁白也会删去较长的括号动作。草稿标记、明确的禁词和回复长度仍单独检查。'),
   'ondra-first-meet': PluginConfigSpec(
     '初次见面',
     [],
@@ -248,10 +248,15 @@ const pluginConfigCatalog = <String, PluginConfigSpec>{
     PluginField.number('quota-override', '自定义每日上限（0 为跟随档位）', 0, 0, 20),
     PluginField.number('min-interval-minutes', '两次联系至少间隔（分钟）', 90, 0, 1440),
   ], help: '自定义上限优先于档位。实际次数还取决于角色作息和聊天情况。'),
-  'ondra-proactive-reason': PluginConfigSpec('主动联系选题', [
-    PluginField.number('cooldown-hours', '同一话题至少间隔（小时）', 72, 0, 720),
-    PluginField.flag('pool-enabled', '没有合适话题时允许使用备用台词', true),
-  ]),
+  'ondra-proactive-reason': PluginConfigSpec(
+    '主动联系选题',
+    [
+      PluginField.number('cooldown-hours', '同一话题至少间隔（小时）', 72, 0, 720),
+      PluginField.flag('pool-enabled', '没有合适话题时允许使用备用台词', true),
+    ],
+    help: '关闭后角色仍按生活表活动。到期承诺是否提醒，取决于主动联系总开关和免打扰设置。',
+    toggle: PluginField.flag('chat-enabled', '允许角色主动找话题聊天', true),
+  ),
   'ondra-memory-extract': PluginConfigSpec('记忆提炼', [
     PluginField.number('max-facts', '每轮最多提炼几条', 8, 1, 64),
     PluginField.number('max-text-chars', '每条记忆最多字数', 200, 20, 2000),

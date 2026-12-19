@@ -357,7 +357,8 @@ test('a declared chat section follows its Skill across switches and hot updates,
     ].join('\n');
     const source = {
         'SKILL.md': '## 身份\n我是电台主持人。\n\n' + index + '\n\n## 硬规则\n保留笔名。',
-        'references/note.md': '幕后资料\n## 聊天人格\n喜欢自嘲。\n### 紧张时\n会结巴。\n## 阶段参考\n未发生的旅行',
+        'references/note.md': '幕后资料\n## 聊天人格\n喜欢自嘲。\n### 紧张时\n会结巴。\n## 阶段参考\n未发生的旅行' +
+            '\n## 动作与演绎\n旧版谢幕动作\n## 场景示例\n「欢迎回到旧剧场」',
         'references/style.md': '~~~md\n## 聊天表达\n围栏假标题\n~~~\n## Chat voice\n用敬称。\n## 原文依据\n示例台词',
         'references/ignored.md': '## 聊天人格\n隐藏情节',
         'references/private.md': '## 聊天表达\n未引用的资料',
@@ -377,13 +378,14 @@ test('a declared chat section follows its Skill across switches and hot updates,
             return id === 'radio' ? source[path] : '我是画师。';
         },
     });
-    await h.plugin('persona-core');
+    // 试用版留下的偏好不能重新把废弃的表演规则和示例塞回人设。
+    await h.plugin('persona-core', { actionReferences: true, 'scene-examples': true });
     const repo = await h.plugin('persona-assemble');
     const agent = fakeAgent(h.ctx, 'chat');
     const prompt = async () => renderPrompt(await h.ctx.systemPrompt.assemble(assembleContextFor(agent)));
     const original = await prompt();
     assert.match(original, /我是电台主持人。.*喜欢自嘲。.*会结巴。.*用敬称。.*保留笔名。/s);
-    assert.doesNotMatch(original, /幕后资料|未发生的旅行|围栏假标题|示例台词|隐藏情节|未引用的资料|未声明的资料/);
+    assert.doesNotMatch(original, /幕后资料|未发生的旅行|旧版谢幕动作|旧剧场|围栏假标题|示例台词|隐藏情节|未引用的资料|未声明的资料/);
     assert.equal(await prompt(), original);
     assert.deepEqual(reads, ['SKILL.md', 'references/note.md', 'references/missing.md', 'references/style.md']);
     active = 'artist';
@@ -499,7 +501,7 @@ test('crisis input is assessed once, isolated, required, suspends only roleplay,
     assert.match(body(result), /暂停人设/);
     const full = await h.ctx.systemPrompt.assemble(assembleContextFor(b));
     assert.ok(!body(full).includes('暂停人设'));
-    assert.doesNotMatch(renderPrompt(result), /相处分寸|【接话参考】/);
+    assert.doesNotMatch(renderPrompt(result), /相处分寸|【接话参考】|【场景与表达】/);
     assert.match(renderPrompt(full), /相处分寸/);
     assert.match(renderPrompt(full), /【接话参考】/);
     assert.ok(renderPrompt(full).length > renderPrompt(result).length);
@@ -547,6 +549,8 @@ test('role-specific speech survives the default output path, explicit bans and o
     claim(h.ctx, agent, 1, user('刚办完一件大事'));
     const request = await assembled();
     assert.match(request, /始终称呼对方为「先生」/);
+    assert.equal(request.split('【场景与表达】').length, 2);
+    assert.doesNotMatch(request, /按手机私聊/);
     assert.match(request, /偏热情/);
     assert.ok(request.indexOf('工具使用说明') >= 0 && request.indexOf('工具使用说明') < request.indexOf('【接话参考】'));
     assert.match(request, /只补充角色 Skill.*报喜/);
@@ -641,6 +645,12 @@ test('shipped filter keeps one-char answers and callbacks to past turns, still d
         ),
     );
     assert.equal(assembled(output).blocks()[0].text, '2');
+    await h.plugin('rhythm', { maxCharsPerMessage: 15 });
+    const action = '（把手伸进口袋里摸了半天，才找到那颗掉下来的珠子。\n  摊开手，递到你眼前。）「是这颗吗？」';
+    const acted = await collect(h.ctx.waterfall('llm/stream',
+        markAgentLoopRequest({ sessionId: agent.session.id, signal, messages: [user('你找到了吗？')] }),
+        () => textStream(action + '\n还缺几颗？')));
+    assert.deepEqual(assembled(acted).blocks().map(block => block.text), [action, '\n还缺几颗？']);
     const prior = { role: 'assistant', content: [{ type: 'text', text: '你说的是「回来了啊」那句话。' }] };
     const callback = '回来了啊。……满意了？';
     const reply = await collect(h.ctx.waterfall('llm/stream',
@@ -808,6 +818,70 @@ test('desktop tool continuation retains the same gated tools and turn when start
     const results = handle.agent.session.snapshotEvents(0).filter(e => e.type === 'tool/result');
     assert.equal(results.length, 1);
     await handle.dispose();
+});
+
+test('登记生活变动后能接着回复，重新打开会话仍能看到变动且不会重复登记', async t => {
+    const h = await harness();
+    await h.core('dsh-session-persistence-jsonl', { root: path.join(home, 'life-sessions'), compression: 'none' });
+    for (const name of ['dsh-agent', 'dsh-session', 'dsh-session-projection', 'dsh-system-prompt',
+        'dsh-tools', 'dsh-tool-executor-native', 'dsh-llm', 'dsh-agent-loop']) await h.core(name);
+    const personaId = 'life-fixture';
+    h.ctx.provide('ondra-persona-core', { stats: () => ({ personaId }) });
+    await h.plugin('path-layout', { root: path.join(home, 'life-profile') });
+    await h.plugin('store-sqlite', { path: path.join(home, 'life.sqlite') });
+    await h.plugin('memory-core');
+    await h.plugin('clock', { timeZone: 'Asia/Shanghai' });
+    await h.plugin('life-rhythm');
+    const daily = await h.plugin('daily-life');
+    t.mock.method(Date, 'now', () => Date.parse('2026-12-17T09:00:00+08:00'));
+    daily.save(personaId, { revision: 0, enable: true, rules: [
+        { scope: 'daily', title: '练琴', place: '学校', start: '14:00', end: '15:00' },
+    ] });
+    const requests = [], errors = [];
+    class Fixture extends LlmAdapter {
+        async *stream(request) {
+            requests.push(request);
+            if (requests.length === 1) {
+                yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'life-change',
+                    name: 'record_life_change', arguments: JSON.stringify({ text: '发烧请假了', blocks: true }) } };
+                yield { type: 'finish', reason: { kind: 'tool-calls' } };
+            } else if (requests.length === 3) {
+                yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'life-rest',
+                    name: 'record_life_change', arguments: JSON.stringify({ text: '我决定在家静养两天' }) } };
+                yield { type: 'finish', reason: { kind: 'tool-calls' } };
+            } else yield* textStream(requests.length === 2 ? '请过假了。' : '今天不练了，我决定在家静养两天。');
+        }
+    }
+    h.ctx.llm.registerAdapter(['fixture'], new Fixture());
+    h.ctx.on('agent/error', ({ error }) => errors.push(error));
+    const sessionId = 'daily-life-chat', agentOptions = { provider: 'fixture', model: 'local-only' };
+    const first = await h.ctx.agents.create({ sessionId, agentOptions });
+    try {
+        first.agent.send(user('你请假了吗？'), 'next-turn', true);
+        await first.agent.whenIdle();
+        assert.deepEqual(errors, []);
+        assert.equal(daily.view(personaId).items[0].status, 'cancelled');
+        const content = requests[1].messages.find(m => m.role === 'tool').content;
+        assert.equal(content[0].type, 'text');
+        assert.equal(JSON.parse(content[0].text)[0].change, '发烧请假了');
+        assert.deepEqual(daily.shareNotes(personaId, Date.now()).map(note => note.text), ['发烧请假了']);
+    } finally { await first.dispose(); }
+    const next = await h.ctx.agents.resume({ resumeSessionId: sessionId, agentOptions });
+    try {
+        next.agent.send(user('那下午还练吗？'), 'next-turn', true);
+        await next.agent.whenIdle();
+        assert.deepEqual(errors, []);
+        assert.deepEqual(requests[2].messages.find(m => m.role === 'tool').content,
+            requests[1].messages.find(m => m.role === 'tool').content);
+        const replies = next.agent.session.snapshotEvents(0).filter(e => e.type === 'assistant/message')
+            .flatMap(e => e.data.message.content.filter(b => b.type === 'text').map(b => b.text));
+        assert.deepEqual(replies, ['请过假了。', '今天不练了，我决定在家静养两天。']);
+        const events = daily.view(personaId).experiences;
+        assert.equal(events.length, 2);
+        assert.equal(events[0].disclosures, undefined);
+        assert.deepEqual(events[1].disclosures.map(item => item.source), ['chat-reply']);
+        assert.deepEqual(daily.shareNotes(personaId, Date.now()).map(note => note.text), ['发烧请假了']);
+    } finally { await next.dispose(); }
 });
 
 test('real agent batches give a heart-to-heart bonus only to completed user exchanges and keep it out of chat', async t => {

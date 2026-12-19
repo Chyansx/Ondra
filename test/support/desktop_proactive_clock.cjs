@@ -7,7 +7,8 @@ Date.now = () => realNow() + offset + advance;
 const every = global.setInterval;
 global.setInterval = (fn, ms, ...args) => {
     if (ms !== 60000) return every(fn, ms, ...args);
-    if (!process.env.ONDRA_FIXTURE_MODE?.startsWith('deadline')) return every(fn, 1400, ...args);
+    const mode = process.env.ONDRA_FIXTURE_MODE;
+    if (!mode?.startsWith('deadline') && mode !== 'damaged-life-on-resume') return every(fn, 1400, ...args);
     const fs = require('node:fs'), file = process.env.ONDRA_HOME + '/fixture-minutes';
     return every(function (...params) {
         if (fs.existsSync(file)) advance = Number(fs.readFileSync(file,'utf8')) * 60000;

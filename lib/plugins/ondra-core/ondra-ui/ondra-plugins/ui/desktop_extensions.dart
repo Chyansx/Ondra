@@ -42,7 +42,7 @@ const _features = <String, _Feature>{
   'ondra-daily-life': _Feature(
     '常用功能',
     Icons.calendar_today_outlined,
-    '按周课表安排角色的日常生活',
+    '按当前角色的生活表活动，关闭后仍可主动联系',
     title: '每日生活',
     keywords: '日程 周计划 日历',
   ),
@@ -75,7 +75,7 @@ const _features = <String, _Feature>{
   'ondra-proactive-gate': _Feature(
     '主动联系',
     Icons.notifications_paused_outlined,
-    '设置是否主动发消息、免打扰时段和等待时间',
+    '控制全部主动消息，包括到期承诺提醒',
   ),
   'ondra-proactive-quota': _Feature(
     '主动联系',
@@ -85,7 +85,7 @@ const _features = <String, _Feature>{
   'ondra-proactive-reason': _Feature(
     '主动联系',
     Icons.topic_outlined,
-    '减少重复话题，选择是否使用备用台词',
+    '主动找话题聊天，关闭后仍可提醒到期承诺',
   ),
   'ondra-diary': _Feature(
     '日常生活',

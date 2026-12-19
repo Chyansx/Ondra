@@ -497,6 +497,8 @@ void main() {
       name: '@ondra/cordis-plugin-ondra-rhythm'
     - id: ondra-oral
       name: '@ondra/cordis-plugin-ondra-oral'
+    - id: ondra-persona-core
+      name: '@ondra/cordis-plugin-ondra-persona-core'
     - id: ondra-persona-vars
       name: '@ondra/cordis-plugin-ondra-persona-vars'
     - id: ondra-memory-recall
@@ -531,6 +533,7 @@ void main() {
 
     expect(find.text('聊天节奏（ondra-rhythm）'), findsOneWidget);
     expect(find.text('应用核心'), findsNothing);
+    expect(find.textContaining('（ondra-persona-core）'), findsNothing);
     expect(find.text('QQ（bot-qq）'), findsNothing);
     await tap(find.text('外部连接'));
     expect(find.text('QQ（bot-qq）'), findsOneWidget);
@@ -565,6 +568,10 @@ void main() {
     expect(find.textContaining('项配置启用'), findsOneWidget);
     expect(find.textContaining('（bot-qq）'), findsNothing);
     expect(find.textContaining('（ondra-rhythm）'), findsNothing);
+    await tester.enterText(find.byType(TextField), '人设核心');
+    await tester.pumpAndSettle();
+    expect(find.text('人设核心（ondra-persona-core）'), findsOneWidget);
+    expect(find.text('配置'), findsNothing);
     await tester.enterText(find.byType(TextField), 'ondra-rhythm');
     await tester.pumpAndSettle();
     expect(find.text('聊天节奏（ondra-rhythm）'), findsOneWidget);

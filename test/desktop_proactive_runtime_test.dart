@@ -14,7 +14,10 @@ const first = '翻那本旧书的时候掉出来一张蓝色车票，我正要�
 const second = '旁边还写着「你猜这是什么？」';
 const third = '我差点看成了鹅';
 const continuation = '后来我把那张蓝色车票夹回扉页了。';
-const openingCue = '点开对方的私聊框';
+const openingCue = '【主动联系】';
+const sceneCue = '【场景与表达】';
+const bagAction = '（又翻了一遍书包，\n  把空空的包底亮出来。）';
+const bookLine = '「我来还书，书没带。」';
 const replyCue = '如果对方接着问你刚才主动说的事';
 const shareCue = '角色 Skill 没写分享方式时';
 const chatCue = '【接话参考】';
@@ -36,14 +39,21 @@ void main() {
     'failure',
     'skip',
     'delivery-retry',
+    'damaged-life-on-resume',
     'daily-life',
     'daily-flow',
     'daily-share',
     'daily-extension-off',
+    'legacy-off',
+    'gate-off',
+    'topics-off',
+    'pause-while-drafting',
     'paused-reminder',
     'self-reminder',
     'settled-while-drafting',
     'deadline',
+    'deadline-topics-off',
+    'deadline-extension-off',
     'deadline-plan',
     'deadline-quiet',
     'deadline-muted',
@@ -81,11 +91,13 @@ void main() {
                 .where((m) => m['role'] == 'user')
                 .map((m) => m['content'].toString())
                 .join('\n');
+            final resumed = mode == 'damaged-life-on-resume' && requests.length > 1;
             final isHuman = last.contains('后来呢') || last.contains('我到家了') ||
                 last.contains('书还了吗') || last.contains('面试材料不用提醒我了') ||
+                (resumed && requests.length == 2) ||
                 (mode.startsWith('deadline') && requests.length == 1);
             if (!drafting.isCompleted && !isHuman) drafting.complete();
-            if (!isHuman && (mode == 'interrupt' || mode == 'settled-while-drafting' ||
+            if (!isHuman && (mode == 'interrupt' || mode == 'pause-while-drafting' || mode == 'settled-while-drafting' ||
                 mode == 'deadline-cancel')) {
               await release.future;
             }
@@ -97,13 +109,21 @@ void main() {
               await request.response.close();
               return;
             }
-            final response = mode.startsWith('deadline')
+            String candidateId(String text) {
+              // DSH may append runtime context, including a working directory.
+              final line = last.split('\n').firstWhere((s) => s.startsWith('[{"id":'));
+              final candidates = jsonDecode(line) as List;
+              return candidates.singleWhere(
+                (item) => item['text'].toString().contains(text),
+              )['id'] as String;
+            }
+            final response = mode.startsWith('deadline') || resumed
                 ? (isHuman ? '好，等你发。' : '对了，面试材料现在方便发吗？')
                 : mode == 'daily-share'
                 ? jsonEncode({
                     'action': 'send',
-                    'id': RegExp('"id":"([^"]+)"').firstMatch(last)![1],
-                    'segments': ['我下午走到图书馆门口，一摸包，书没带。'],
+                    'id': candidateId('忘带要还的书'),
+                    'segments': [bagAction, bookLine],
                   })
                 : last.contains('按角色和用户要求拟生活表')
                 ? jsonEncode({
@@ -123,7 +143,7 @@ void main() {
                 ? (last.contains('后来呢') ? continuation : '到家就好。')
                 : jsonEncode(mode == 'skip'
                     ? {'action': 'skip'}
-                    : {'action': 'send', 'id': 'local-ticket', 'segments': ['$first$second', third]});
+                    : {'action': 'send', 'id': candidateId('蓝色车票'), 'segments': ['$first$second', third]});
             try {
               final out = request.response;
               out.headers.contentType = ContentType(
@@ -301,14 +321,42 @@ void main() {
               }
             }
             expect(requests, hasLength(2));
-          } else if (mode == 'daily-extension-off') {
-            await expectLater(
-              client!.dailyLife({'action': 'view'}),
-              throwsA(isA<StateError>().having((error) => error.message, 'message', contains('每日生活'))),
-            );
+          } else if (mode == 'daily-extension-off' || mode == 'legacy-off') {
+            if (mode == 'daily-extension-off') {
+              await expectLater(
+                client!.dailyLife({'action': 'view'}),
+                throwsA(isA<StateError>().having((error) => error.message, 'message', contains('每日生活'))),
+              );
+            }
+            await Future<void>.delayed(const Duration(seconds: 3));
+            expect(requests, isEmpty);
             expect(await client!.send('我到家了'), SendOutcome.sent);
             expect(client!.messages.last.text, '到家就好。');
+            expect(jsonEncode(offeredTools), isNot(contains('record_life_change')));
+            expect(jsonEncode(requests), isNot(contains('不应分享的旧作息笔记')));
             expect(requests, hasLength(1));
+          } else if (mode == 'topics-off' || mode == 'gate-off') {
+            final before = await client!.dailyLife({'action': 'view'});
+            expect(before['mode'], 'enabled');
+            final changed = await client!.dailyLife({
+              'action': 'change', 'revision': before['revision'], 'text': '临时请假去看牙',
+            });
+            expect((changed['experiences'] as List).last['text'], '临时请假去看牙');
+            await Future<void>.delayed(const Duration(seconds: 3));
+            expect(requests, isEmpty);
+            expect(await client!.send('我到家了'), SendOutcome.sent);
+            expect(jsonEncode(requests.single), contains('临时请假去看牙'));
+            expect(jsonEncode(offeredTools.single), contains('record_life_change'));
+            expect((await client!.dailyLife({'action': 'view'}))['mode'], 'enabled');
+          } else if (mode == 'pause-while-drafting') {
+            await drafting.future.timeout(const Duration(seconds: 15));
+            final before = await client!.dailyLife({'action': 'view'});
+            await client!.dailyLife({'action': 'enable', 'enabled': false, 'revision': before['revision']});
+            release.complete();
+            await Future<void>.delayed(const Duration(seconds: 3));
+            expect(requests, hasLength(1));
+            expect((await history.load()).records, isEmpty);
+            expect(client!.messages, isEmpty);
           } else if (mode == 'daily-share') {
             final view = await client!.dailyLife({'action': 'view'});
             final saved = await client!.dailyLife({
@@ -323,7 +371,10 @@ void main() {
             expect(second['experiences'], hasLength(2));
             await until(() => client!.messages.isNotEmpty);
             expect(requests, hasLength(1));
-            expect(client!.messages.single.text, '我下午走到图书馆门口，一摸包，书没带。');
+            expect(client!.messages.map((m) => m.text), [bagAction, bookLine]);
+            expect((await history.load()).records.single.segments, [bagAction, bookLine]);
+            expect(offeredTools.single, isEmpty);
+            expect(systemText(requests.single), contains(sceneCue));
             expect(systemText(requests.single), contains(shareCue));
             expect(systemText(requests.single), isNot(contains(chatCue)));
             final diary = await client!.dailyLife({'action': 'view'});
@@ -376,7 +427,7 @@ void main() {
             expect(paused['mode'], 'paused');
             if (mode != 'daily-life') {
               final self = mode == 'self-reminder';
-              final promise = self ? '我答应今晚替你选照片' : '记得带面试材料';
+              final promise = self ? '我答应今晚替你选照片' : '记得带面试材料\n备注「正本和"复印件"」';
               final seeded = await Process.run(exe, [
                 '--input-type=module',
                 '-e',
@@ -413,8 +464,17 @@ void main() {
               expect(client!.messages.single.text, self ? '把候选的几张发我吧。' : '面试材料记得带。');
               expect(requests, hasLength(1));
               final reminder = systemText(requests.single);
+              expect(reminder, contains(sceneCue));
+              expect(reminder.indexOf(openingCue), greaterThan(reminder.indexOf(sceneCue)));
               expect(reminder, contains(self ? '这是你自己答应的事' : '提醒时说清惦记的具体事项'));
-              expect(jsonEncode(requests.single), contains(self ? '你答应用户的事' : '用户答应的事'));
+              final record = requests.single
+                  .where((m) => m['role'] == 'user')
+                  .map((m) => m['content'].toString())
+                  .singleWhere((s) => s.startsWith('约定记录\n'));
+              final material = jsonDecode(record.split('\n').last) as Map;
+              expect(material['约定状态'], contains(self ? '你答应用户的事' : '用户答应的事'));
+              expect(material['当时原话'], promise);
+              expect(offeredTools.single, isEmpty);
               expect(reminder, isNot(contains(shareCue)));
               expect(reminder, isNot(contains(chatCue)));
               final current = await client!.dailyLife({'action': 'view'});
@@ -443,7 +503,13 @@ void main() {
             expect((await history.load()).records, isEmpty);
             if (mode == 'skip') {
               expect(systemText(requests.single), contains(shareCue));
-              expect(systemText(requests.single), contains('{"action":"skip"}'));
+              expect(systemText(requests.single), contains('都不合适就选 skip'));
+              final selection = requests.single
+                  .where((m) => m['role'] == 'user')
+                  .map((m) => m['content'].toString())
+                  .singleWhere((content) => content.contains('所选记录的编号'));
+              expect(selection, contains('{"action":"skip"}'));
+              expect(selection, contains('蓝色车票'));
               await transport!.close();
               client!.dispose();
               await open();
@@ -453,6 +519,28 @@ void main() {
               await Future<void>.delayed(const Duration(seconds: 2));
               expect(requests, hasLength(1));
             }
+          } else if (mode == 'damaged-life-on-resume') {
+            await until(() => client!.messages.length == 3);
+            expect(requests, hasLength(1));
+            final session = transport!.sessionId;
+            await transport!.close();
+            client!.dispose();
+            final life = Directory('${home.path}/.ondra/user')
+                .listSync()
+                .whereType<File>()
+                .singleWhere((file) => RegExp(r'daily-life-[\da-f]{24}\.json$').hasMatch(file.path));
+            await life.writeAsString('{');
+            await open();
+            expect(transport!.sessionId, session);
+            expect(await client!.send('我答应你今天13:01把面试材料发给你'), SendOutcome.sent);
+            expect(client!.messages.last.text, '好，等你发。');
+            expect(jsonEncode(offeredTools.last), isNot(contains('record_life_change')));
+            await File('${home.path}/.ondra/fixture-minutes').writeAsString('2');
+            await until(() => client!.messages.last.text == '对了，面试材料现在方便发吗？');
+            expect(requests, hasLength(3));
+            expect(systemText(requests.last), contains('提醒时说清惦记的具体事项'));
+            expect((await history.load()).records.where((r) => r.deliveryId != null), hasLength(2));
+            expect(life.readAsStringSync(), '{');
           } else if (mode == 'delivery-retry') {
             await drafting.future.timeout(const Duration(seconds: 15));
             await Future<void>.delayed(const Duration(seconds: 3));
@@ -494,9 +582,13 @@ void main() {
             expect(systemText(requests.first), contains(shareCue));
             expect(systemText(requests.first), isNot(contains(chatCue)));
             final input = jsonEncode(requests.first);
-            expect(input, contains('local-ticket'));
-            expect(input, contains('local-hardware'));
-            expect(input, isNot(contains('local-tomorrow')));
+            expect(input, contains('蓝色车票'));
+            expect(input, contains('翻过旧硬件的资料'));
+            expect(input, isNot(contains('local-ticket')));
+            expect(input, isNot(contains('local-hardware')));
+            expect(input, isNot(contains('明天准备还书')));
+            expect(input.contains('minutesAgo'), mode == 'change-topic');
+            expect(input.contains('2026-12-08 13:00'), mode == 'change-topic');
             expect(systemText(requests.first), isNot(contains(replyCue)));
             expect(offeredTools.first, isEmpty);
             if (mode == 'change-topic') {
@@ -542,15 +634,22 @@ void main() {
             expect(client!.messages.map((m) => m.text).last, continuation);
             expect(requests, hasLength(2));
             expect(systemText(requests.last), contains(replyCue));
+            expect(systemText(requests.last).indexOf(replyCue),
+                greaterThan(systemText(requests.last).indexOf(sceneCue)));
             expect(jsonEncode(requests.last), isNot(contains(shareCue)));
+            expect(jsonEncode(requests.last), isNot(contains('所选记录的编号')));
             expect(systemText(requests.last), isNot(contains(chatCue)));
             for (final request in requests) {
               final system = systemText(request);
-              expect(system, contains('【角色 Skill】'));
+              expect(sceneCue.allMatches(system), hasLength(1));
+              expect(system, isNot(contains('点开对方的私聊框')));
+              expect('【角色 Skill】'.allMatches(system), hasLength(1));
               expect(system, isNot(contains('helpful software engineer assistant')));
               expect(system, isNot(contains('powered by DeepSeek Harness')));
             }
             expect(jsonEncode(requests.last), isNot(contains('local-hardware')));
+            expect(jsonEncode(requests.last), isNot(contains('明天准备还书')));
+            expect(jsonEncode(requests.last), isNot(contains('disclosures')));
             expect(systemText(requests.last), isNot(contains(openingCue)));
             expect(offeredTools.last, isNotEmpty);
             expect(

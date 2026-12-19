@@ -12,11 +12,13 @@ import 'package:ondra/design/primitives.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_client.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-plugins/ui/plugins_client.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-plugins/ui/plugins_page.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ui/profile_config_io.dart';
 
 class _ExtensionsFixture extends PluginsClient {
-  _ExtensionsFixture(this.description);
+  _ExtensionsFixture(this.description, {this.withProactive = false});
 
   final String description;
+  final bool withProactive;
 
   @override
   List<OndraPluginInfo> get entries => [
@@ -34,6 +36,21 @@ class _ExtensionsFixture extends PluginsClient {
       glyph: '',
       profileBacked: true,
     ),
+    if (withProactive)
+      for (final id in ['ondra-proactive-gate', 'ondra-proactive-reason'])
+        OndraPluginInfo(
+          id: id,
+          name: id,
+          version: '2.1.2',
+          kind: 'plugin',
+          group: 'extensions',
+          layer: '扩展插件',
+          desc: '',
+          builtIn: false,
+          enabled: true,
+          glyph: '',
+          profileBacked: true,
+        ),
     const OndraPluginInfo(
       id: 'ondra-diary',
       name: '日记',
@@ -160,7 +177,7 @@ class _LifeFixture extends DshTransport implements DailyLifeTransport {
                   'ruleId': rule['id'],
                   'startMinute': _minutes(rule['start'] as String),
                   'endMinute': _minutes(rule['end'] as String),
-                  'status': 'planned',
+                  'status': rule['status'] ?? 'planned',
                 },
           ],
         },
@@ -174,6 +191,113 @@ class _LifeFixture extends DshTransport implements DailyLifeTransport {
 }
 
 void main() {
+  testWidgets('主动选题和每日生活分别读写，切换时不改主动联系总开关', (tester) async {
+    final dir = Directory.systemTemp.createTempSync('ondra-topic-switch-');
+    final profile = File('${dir.path}/cordis.patch.yml')
+      ..writeAsStringSync('''
+- insert:
+    - id: ondra-proactive-gate
+      name: 'test-gate'
+      config:
+        enable: false
+    - id: ondra-proactive-reason
+      name: 'test-topics'
+      config:
+        cooldownHours: 24
+''');
+    final prev = debugProfileConfigFileOverride;
+    debugProfileConfigFileOverride = profile.path;
+    final plugins = _ExtensionsFixture('', withProactive: true);
+    final life = _LifeFixture()..isLegacy = false;
+    chatClient.useTransport(life);
+    addTearDown(() {
+      plugins.dispose();
+      debugProfileConfigFileOverride = prev;
+      dir.deleteSync(recursive: true);
+    });
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: PluginsPage(client: plugins))),
+    );
+    await tester.pumpAndSettle();
+    Finder toggle(String name) => find.descendant(
+      of: find.byKey(ValueKey('ondra-$name')),
+      matching: find.byType(OndraSwitch),
+    );
+    bool on(String name) => tester.widget<OndraSwitch>(toggle(name)).value;
+    expect(on('daily-life'), isTrue);
+    expect(on('proactive-gate'), isFalse);
+    expect(on('proactive-reason'), isTrue);
+    await tester.ensureVisible(toggle('proactive-reason'));
+    await tester.tap(toggle('proactive-reason'));
+    await tester.pumpAndSettle();
+    expect(readPluginConfigField('ondra-proactive-reason', 'chatEnabled'), 'false');
+    expect(readPluginConfigField('ondra-proactive-reason', 'cooldownHours'), '24');
+    expect(life.requests.map((r) => r['action']), ['week']);
+    expect(on('daily-life'), isTrue);
+    final options = profile.readAsStringSync();
+    await tester.ensureVisible(toggle('daily-life'));
+    await tester.tap(toggle('daily-life'));
+    await tester.pumpAndSettle();
+    expect(on('daily-life'), isFalse);
+    expect(on('proactive-reason'), isFalse);
+    expect(on('proactive-gate'), isFalse);
+    expect(profile.readAsStringSync(), options);
+    await tester.pump(const Duration(seconds: 4));
+  }, variant: const TargetPlatformVariant({TargetPlatform.windows, TargetPlatform.macOS}));
+
+  testWidgets(
+    '从原日程查看目标并补登记昨天的结果，不覆盖今天的同名安排',
+    (tester) async {
+      final life = _LifeFixture()
+        ..isLegacy = false
+        ..savedRules = [
+          for (final date in ['2026-12-08', '2026-12-09'])
+            {
+              'id': '$date:radio',
+              'title': '检修收音机',
+              'place': '社团活动室',
+              'goal': '让那台袖珍收音机每次打开都能稳稳出声',
+              'date': date,
+              'start': '14:00',
+              'end': '15:30',
+              'status': 'awaiting-result',
+              'needsResult': true,
+              'canReportResult': date == '2026-12-08',
+            },
+        ];
+      chatClient.useTransport(life);
+      final plugins = _ExtensionsFixture('');
+      addTearDown(plugins.dispose);
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: PluginsPage(client: plugins))),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(
+        of: find.byKey(const ValueKey('ondra-daily-life')),
+        matching: find.text('配置'),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('检修收音机').first);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('稳稳出声'), findsOneWidget);
+      await tester.tap(find.text('登记结果'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '换了电池，现在能听了');
+      await tester.pump();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      final result = life.requests.singleWhere((r) => r['action'] == 'change');
+      expect(result['resultFor'], '2026-12-08:radio');
+      expect(result['text'], '换了电池，现在能听了');
+      expect(result['success'], isTrue);
+      expect(life.requests.last['action'], 'week');
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+    }),
+  );
+
   testWidgets(
     '切人后丢弃迟到的课表，首次开启和已打开的日记不跟到另一个人',
     (tester) async {

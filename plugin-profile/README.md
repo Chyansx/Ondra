@@ -125,6 +125,23 @@ cordis，源码里也没装它的类型），但 emit 照常完成，产物齐�
 装配后用随包 Node 运行 `test/memory_recall_agent_test.mjs <dsh目录> <profile目录>`，
 两处路径应来自同一套运行时。该测试只使用本地模拟响应，不需要 API 密钥。
 
+## 插件页和角色表达
+
+新增面向用户的插件时，在「插件扩展」里留一个能找到的入口。桌面版用
+`desktop_extensions.dart` 归类，用 `plugin_config_catalog.dart` 声明可修改的偏好，
+用 `plugin_display_names.dart` 提供名称。三者都用装配层的 `id`，包名只用于定位文件。
+检查搜索、保存、重开和依赖保护。多个功能共用一项服务时，各自控制偏好，保留服务本身。
+
+写角色时，建议把始终适用的世界观、性格、称呼、能力限制和表达习惯放在 `SKILL.md`
+正文靠前的位置。例如「只用钟声回应，不能说话」。不要求额外的章节名或开关。
+长篇经历、场景范例和背景资料可以放在附件，普通对话可按需查阅。
+主动开场只使用当前已经装配的人设和上下文，不调用工具翻阅附件。
+原有的聊天人格和聊天表达章节仍按原索引和预算加载。
+
+同步快照时保留 `rhythm/lib/chat-layout.js`，分条时它会保护成对的动作和对白。
+用户选定的回复过滤仍生效。用 `node --test test/chat_bubble_layout_test.mjs` 检查分条，
+用 `flutter test test/profile_plugins_test.dart` 检查插件页。
+
 ## 为什么不能省
 
 去掉它，四件事同时坏掉：新机器第一次打开就抛
