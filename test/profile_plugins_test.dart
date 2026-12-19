@@ -549,7 +549,9 @@ void main() {
     await tap(find.text('配置').first);
     expect(find.text('聊天节奏（ondra-rhythm）'), findsNWidgets(2));
     expect(find.text('分条回复'), findsNothing);
-    expect(find.widgetWithText(TextField, '最多分几条'), findsOneWidget);
+    expect(find.text('回复等待'), findsOneWidget);
+    expect(find.text('3 条'), findsOneWidget);
+    expect(find.text('高级设置'), findsOneWidget);
     await tap(find.text('取消'));
     await tester.enterText(find.byType(TextField), '怎么称呼我');
     await tester.pumpAndSettle();
@@ -566,7 +568,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'ondra-rhythm');
     await tester.pumpAndSettle();
     expect(find.text('聊天节奏（ondra-rhythm）'), findsOneWidget);
-    expect(find.byType(OndraSwitch), findsOneWidget);
+    expect(find.byType(OndraSwitch), findsNothing);
     expect(find.text('打开'), findsNothing);
     await tester.enterText(find.byType(TextField), 'ondra-memory-');
     await tester.pumpAndSettle();
@@ -626,15 +628,14 @@ void main() {
         find.descendant(of: find.byKey(ValueKey(id)), matching: find.byType(OndraSwitch));
     final rhythm = sliders('ondra-rhythm');
     final firstMeet = sliders('ondra-first-meet');
-    expect(tester.widget<OndraSwitch>(rhythm).value, isTrue);
+    expect(rhythm, findsNothing);
     expect(tester.widget<OndraSwitch>(firstMeet).value, isFalse);
     expect(find.descendant(of: find.byKey(const ValueKey('ondra-first-meet')),
         matching: find.text('配置')), findsNothing);
-    await tester.tap(rhythm);
-    await tester.pumpAndSettle();
+
     await tester.tap(firstMeet);
     await tester.pumpAndSettle();
-    expect(readPluginConfigField('ondra-rhythm', 'enable'), 'false');
+    expect(readPluginConfigField('ondra-rhythm', 'enable'), isNull);
     expect(readPluginConfigField('ondra-rhythm', 'maxMessages'), '2');
     expect(readPluginConfigField('ondra-first-meet', 'autoStart'), 'true');
     expect(readPluginConfigField('ondra-first-meet', 'auto-start'), isNull);
@@ -643,7 +644,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('功能扩展'));
     await tester.pumpAndSettle();
-    expect(tester.widget<OndraSwitch>(rhythm).value, isFalse);
+    expect(rhythm, findsNothing);
     expect(tester.widget<OndraSwitch>(firstMeet).value, isTrue);
     await tester.pump(const Duration(seconds: 4));
   }, variant: const TargetPlatformVariant({TargetPlatform.macOS, TargetPlatform.windows}));

@@ -254,7 +254,6 @@ const Set<String> _platformWiredKeys = {
   'general.language',
   'general.fontSize',
   'general.fontFamily',
-  'dialog.busySend',
   'dialog.enterSend',
   'logs.usageDetail',
 };

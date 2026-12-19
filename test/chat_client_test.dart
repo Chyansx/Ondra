@@ -19,9 +19,6 @@ void main() {
   setUp(() {
     prefHome = Directory.systemTemp.createTempSync('ondra-prefs-');
     setPrefHome(prefHome.path);
-    // 「繁忙时的发送行为」默认是排队。每个用例显式写清自己要的策略，
-    // 免得测试之间靠执行顺序串味。
-    settingsClient.set('dialog.busySend', 'queue');
     // 通知的全局开关也是**真值**：某个用例关掉它之后，下一个用例
     // 会看到「一条通知都没发」，然后错怪被测代码。每轮都推回默认值。
     settingsClient.set('general.notify', true);
@@ -46,8 +43,7 @@ void main() {
 
     await client.send('你好');
 
-    expect(client.messages.length, 1);
-    expect(client.messages.last.role, ChatRole.system);
+    expect(client.messages.map((m) => m.role), [ChatRole.user, ChatRole.system]);
     expect(client.messages.last.text, contains('未启动'));
     expect(client.busy, isFalse);
   });
@@ -74,102 +70,50 @@ void main() {
     expect(reply.streaming, isFalse);
   });
 
-  test('排队发送：生成期间发的话进队列，这一轮结束后依次发出', () async {
-    settingsClient.set('dialog.busySend', 'queue');
+  test('老回复继续生成，期间的补充立即显示且合成下一轮', () async {
     final gate = Completer<void>();
     final transport = _GatedTransport(gate);
     final client = isolatedChat(transport: transport);
-
-    // 第一轮卡在 gate 上不结束。
     final first = client.send('第一句');
     await Future<void>.delayed(Duration.zero);
-    expect(client.busy, isTrue);
-
-    // 生成期间发第二句：不该丢，也不该插进去，而是进队列。
     await client.send('第二句');
-    expect(client.queued, ['第二句']);
-    // 队列里的还没有变成界面上的用户消息。
-    expect(client.messages.where((m) => m.role == ChatRole.user).length, 1);
-
-    // 放行第一轮，队列里的话应当自动接着发。
+    await client.send('第三句');
+    expect(client.queued, ['第二句', '第三句']);
+    expect(client.messages.where((m) => m.role == ChatRole.user).map((m) => m.text),
+        ['第一句', '第二句', '第三句']);
+    expect(transport.sent, hasLength(1));
     gate.complete();
     await first;
-
-    expect(client.queued, isEmpty);
-    final users = client.messages
-        .where((m) => m.role == ChatRole.user)
-        .toList();
-    expect(users.map((m) => m.text), ['第一句', '第二句']);
-    expect(client.busy, isFalse);
-  });
-
-  test('插话发送：生成期间发的话立刻发，并作废上一轮的半条回答', () async {
-    settingsClient.set('dialog.busySend', 'steer');
-    final gate = Completer<void>();
-    final transport = _GatedTransport(gate, stallFirst: true);
-    final client = isolatedChat(transport: transport);
-
-    final first = client.send('第一句');
-    await Future<void>.delayed(Duration.zero);
-    expect(client.busy, isTrue);
-
-    // 插话：不等第一轮，直接发。
-    final second = client.send('第二句');
-    await second;
-
-    // 第一轮被作废：不会往队列里塞，也不会留下一条说到一半的回答。
-    gate.complete();
-    await first;
-
-    final users = client.messages
-        .where((m) => m.role == ChatRole.user)
-        .toList();
-    expect(users.map((m) => m.text), ['第一句', '第二句']);
-    expect(client.queued, isEmpty);
-    // 被作废那轮的流式气泡不能挂在界面上。
+    expect(transport.sent.map((draft) => draft.text), ['第一句', '第二句\n第三句']);
     expect(client.messages.where((m) => m.streaming), isEmpty);
-    // 当前传输层没有原生 steer，降级要如实写进对话，不能冒充内核插话。
-    expect(
-      client.messages.where((m) => m.text.contains('降级为停止后重发')),
-      hasLength(1),
-    );
     expect(client.busy, isFalse);
   });
 
-  test('停止保留队列：取消当前轮不撤掉用户已经提交的话', () async {
-    settingsClient.set('dialog.busySend', 'queue');
-    final gate = Completer<void>();
-    final client = isolatedChat(transport: _GatedTransport(gate));
-
-    final first = client.send('第一句');
-    await Future<void>.delayed(Duration.zero);
-    await client.send('第二句');
-    expect(client.queued, isNotEmpty);
-
-    client.stop();
-    expect(client.queued, ['第二句']);
-    expect(client.busy, isFalse);
-
-    gate.complete();
-    await first;
-  });
-
-  test('停止后的队列不会自动续发，交给下一次主动提交', () async {
-    settingsClient.set('dialog.busySend', 'queue');
+  test('停止后不自动续发，补充内容只随下一次主动发送提交一次', () async {
     final gate = Completer<void>();
     final transport = _GatedTransport(gate);
     final client = isolatedChat(transport: transport);
-
     final first = client.send('第一句');
     await Future<void>.delayed(Duration.zero);
     await client.send('第二句');
     client.stop();
-    gate.complete();
-    await first;
-    await Future<void>.delayed(Duration.zero);
+    expect(client.busy, isFalse);
+    expect(client.hasPausedSubmissions, isTrue);
 
-    expect(transport.sent.map((item) => item.text), ['第一句']);
-    expect(client.queued, ['第二句']);
+    gate.complete();
+    expect(await first, SendOutcome.stopped);
+    expect(transport.sent.single.text, '第一句');
+
+    expect(await client.send('第三句'), SendOutcome.sent);
+    expect(client.hasPausedSubmissions, isFalse);
+    expect(await client.send('第四句'), SendOutcome.sent);
+    expect(transport.sent.map((item) => item.text), [
+      '第一句', '第二句\n第三句', '第四句',
+    ]);
+    expect(
+      client.messages.where((m) => m.role == ChatRole.user).map((m) => m.text),
+      ['第一句', '第二句', '第三句', '第四句'],
+    );
   });
 
   test('失败后恢复原文与附件，不保留伪造的半截回答', () async {
@@ -185,7 +129,8 @@ void main() {
 
     expect(result, SendOutcome.failed);
     expect(client.messages.where((m) => m.streaming), isEmpty);
-    expect(client.messages.where((m) => m.role == ChatRole.user), isEmpty);
+    expect(client.messages.where((m) => m.role == ChatRole.user).single.text, contains('要重试的话'));
+    expect(client.messages.where((m) => m.role == ChatRole.assistant), isEmpty);
     expect(client.queued, isEmpty);
     final restored = client.takeFailedDraft();
     expect(restored?.text, '要重试的话');

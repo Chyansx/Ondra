@@ -22,7 +22,7 @@ void main() {
       'general.launchAtLogin', 'general.preventSleep',
       'general.notify', 'general.notifySound',
       // 人设设定（对话 / 记忆 / 数据 / 语音）
-      'dialog.busySend', 'dialog.enterSend', 'dialog.replyLength',
+      'dialog.enterSend', 'dialog.replyLength',
       'dialog.timeMode',
       'dialog.remember', 'dialog.citeMemory', 'dialog.inferPreference',
       'memory.assistedRecall', 'memory.retention', 'memory.autoSummarize',

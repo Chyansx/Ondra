@@ -48,7 +48,7 @@ class PluginField {
   const PluginField.choice(
     String key,
     String label,
-    String initial,
+    Object initial,
     Map<String, String> options,
   ) : this(key, label, initial, kind: PluginValueKind.choice, options: options);
 
@@ -98,6 +98,8 @@ class PluginField {
         if (!options.containsKey(value)) {
           throw const FormatException('请选择一个可用选项');
         }
+        // Numeric choices must remain numbers in the kernel profile.
+        if (initial is int) return int.parse(value);
       default:
         break;
     }
@@ -136,19 +138,28 @@ const pluginConfigCatalog = <String, PluginConfigSpec>{
     PluginField.time('rest-end', '休息结束', '07:00'),
     PluginField.number('activity-every-minutes', '活动间隔（分钟）', 45, 10, 180),
   ], toggle: PluginField.flag('enable', '启用生活作息', true)),
-  'ondra-rhythm': PluginConfigSpec(
-    '聊天节奏',
-    [
-      PluginField.number('max-messages', '最多分几条', 4, 1, 4),
-      PluginField.number('max-chars-per-message', '每条目标字数', 40, 10, 120),
-      PluginField.number('chars-per-second', '显示速度', 6, 2, 20),
-      PluginField.flag('night-enabled', '深夜放慢气泡显示', true),
-      PluginField.time('night-start', '深夜开始', '23:00'),
-      PluginField.time('night-end', '深夜结束', '06:00'),
-    ],
-    help: '到达条数上限后，剩余文字会并入最后一条。',
-    toggle: PluginField.flag('enable', '分条回复', true),
-  ),
+  'ondra-rhythm': PluginConfigSpec('聊天节奏', [
+    PluginField.choice('reply-wait', '回复等待', 'brief', {
+      'immediate': '立即',
+      'brief': '稍等 2 秒',
+      'patient': '耐心等 5 秒',
+    }),
+    PluginField.choice('max-messages', '回复分条上限', 3, {
+      '1': '整条',
+      '2': '2 条',
+      '3': '3 条',
+      '4': '4 条',
+    }),
+    PluginField.choice('chars-per-second', '消息间隔', 6, {
+      '12': '快',
+      '6': '适中',
+      '3': '慢',
+    }),
+    PluginField.number('max-chars-per-message', '每条目标字数', 40, 10, 120),
+    PluginField.flag('night-enabled', '深夜放慢气泡显示', true),
+    PluginField.time('night-start', '深夜开始', '23:00'),
+    PluginField.time('night-end', '深夜结束', '06:00'),
+  ], help: '等待时连发的消息会一起回复。角色说话时，你也可以继续发消息。'),
   'ondra-persona-vars': PluginConfigSpec('人格变量', [
     PluginField.number('tone-level', '人格浓度', 50, 0, 100),
     PluginField('user-address', '空谷在对话中怎么称呼你', '', maxLength: 12),

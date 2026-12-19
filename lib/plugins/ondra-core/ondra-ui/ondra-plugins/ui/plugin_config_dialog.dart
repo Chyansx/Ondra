@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../../../../../../app/desktop_picker.dart';
 import '../../../../../../app/keychain.dart';
+import '../../../../../app/i18n.dart' show t;
 import '../../../../../design/dialog.dart';
 import '../../../../../design/primitives.dart';
 import '../../../../../design/skin.dart';
@@ -60,13 +61,42 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
   final _values = <String, String>{};
   String? _error;
   bool _saving = false;
+  bool _advanced = false;
+
+  bool get _rhythm => widget.id == 'ondra-rhythm';
+  bool get _split => _values['max-messages'] != '1';
+
+  String _initialOption(PluginField field) {
+    final value = readPluginOption(widget.id, field);
+    if (!_rhythm || field.kind != PluginValueKind.choice) return value;
+    if (field.key == 'max-messages' &&
+        readPluginConfigField(widget.id, 'enable') == 'false') {
+      return '1';
+    }
+    if (field.key == 'chars-per-second') {
+      // Map older exact values to a label, but leave the original profile
+      // untouched until this particular preference is changed.
+      final speed = double.tryParse(value) ?? 6;
+      return speed >= 9 ? '12' : (speed < 4.5 ? '3' : '6');
+    }
+    return field.options.containsKey(value) ? value : '${field.initial}';
+  }
+
+  bool _applies(PluginField field) {
+    if (!_rhythm) return true;
+    return switch (field.key) {
+      'reply-wait' || 'max-messages' => true,
+      'night-start' ||
+      'night-end' => _split && _values['night-enabled'] == 'true',
+      _ => _split,
+    };
+  }
 
   @override
   void initState() {
     super.initState();
     _initial = {
-      for (final field in widget.spec.fields)
-        field.key: readPluginOption(widget.id, field),
+      for (final field in widget.spec.fields) field.key: _initialOption(field),
     };
     for (final field in widget.spec.fields) {
       _values[field.key] = _initial[field.key]!;
@@ -102,7 +132,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
     final written = <String>[];
     try {
       for (final field in widget.spec.fields) {
-        if (field.kind == PluginValueKind.secret) continue;
+        if (field.kind == PluginValueKind.secret || !_applies(field)) continue;
         final value = switch (field.kind) {
           PluginValueKind.toggle ||
           PluginValueKind.choice => _values[field.key]!,
@@ -128,6 +158,9 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
         } on FormatException catch (error) {
           throw FormatException('${field.label}：${error.message}');
         }
+      }
+      if (_rhythm && edits.containsKey('max-messages')) {
+        edits['enable'] = _split;
       }
       final endpoint = widget.spec.endpointKey;
       final endpointChanged =
@@ -180,11 +213,12 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
         await Keychain.erase(key);
       }
       if (mounted) {
-        setState(
-          () => _error = error is FormatException
+        setState(() {
+          if (_rhythm && _split) _advanced = true;
+          _error = error is FormatException
               ? error.message
-              : '无法保存配置，请检查文件格式和数据目录权限。',
-        );
+              : '无法保存配置，请检查文件格式和数据目录权限。';
+        });
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -208,15 +242,31 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
     return OndraDialog(
       title: widget.title ?? widget.spec.title,
       width: 448,
-      body: [?help, '保存后重启空谷，内核会读取新配置。'].join('\n'),
+      body: [if (help != null) t(help), t('保存后重启空谷，内核会读取新配置。')].join('\n'),
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final field in widget.spec.fields)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: _field(field),
+            if (!_rhythm ||
+                (field.kind == PluginValueKind.choice && _applies(field)))
+              _row(field),
+          if (_rhythm && _split) ...[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => setState(() => _advanced = !_advanced),
+                icon: Icon(_advanced ? Icons.expand_less : Icons.expand_more),
+                label: const Text('高级设置'),
+                style: TextButton.styleFrom(foregroundColor: skin.ink),
+              ),
             ),
+            if (_advanced) ...[
+              const SizedBox(height: 8),
+              for (final field in widget.spec.fields)
+                if (field.kind != PluginValueKind.choice && _applies(field))
+                  _row(field),
+            ],
+          ],
           if (_error != null) Text(_error!, style: TextStyle(color: skin.ink)),
         ],
       ),
@@ -232,7 +282,22 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
     );
   }
 
-  Widget _field(PluginField field) {
+  Widget _row(PluginField field) {
+    // 根据弹窗实际可用宽度收紧两排长选项，保留触控高度。放大字号时仍可换行。
+    final adaptive =
+        _rhythm && (field.key == 'reply-wait' || field.key == 'max-messages');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: adaptive
+          ? LayoutBuilder(
+              builder: (_, constraints) =>
+                  _field(field, compact: constraints.maxWidth < 308),
+            )
+          : _field(field),
+    );
+  }
+
+  Widget _field(PluginField field, {bool compact = false}) {
     final value = _values[field.key]!;
     if (field.kind == PluginValueKind.toggle) {
       return Row(
@@ -257,11 +322,17 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
           Text(field.label),
           const SizedBox(height: 4),
           Wrap(
-            spacing: 8,
+            spacing: compact ? 6 : 8,
             runSpacing: 4,
             children: [
               for (final option in field.options.entries)
                 ChoiceChip(
+                  padding: compact
+                      ? const EdgeInsets.symmetric(horizontal: 4, vertical: 8)
+                      : null,
+                  labelPadding: compact
+                      ? const EdgeInsets.symmetric(horizontal: 3)
+                      : null,
                   label: Text(option.value),
                   selected: value == option.key,
                   showCheckmark: true,
@@ -303,7 +374,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
       decoration: InputDecoration(
         isDense: true,
         border: const OutlineInputBorder(),
-        labelText: field.label,
+        labelText: t(field.label),
         hintText: secret
             ? '留空沿用现有凭据'
             : field.kind == PluginValueKind.time

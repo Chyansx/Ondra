@@ -9,6 +9,7 @@ import '../../ondra-settings/ui/settings_client.dart';
 import '../../ondra-settings/ui/notify.dart';
 import 'speech_plan.dart';
 import 'chat_history.dart';
+import 'reply_window.dart';
 import 'chat_history_store.dart';
 import 'withdrawal_source_error.dart';
 
@@ -152,7 +153,7 @@ class ChatClient extends ChangeNotifier {
   final SpeechSink _speaker;
 
   // ── 历史落盘（W01 的前置能力） ──────────────────────────────────────────
-  /// 已经结束的对话落在这里。**只记结束了的**：正在生成的那一轮不算事实。
+  /// 逐条保存已提交的用户消息和已展示的回复。草稿和空占位不会写入历史。
   ChatHistoryStore _history;
 
   // 手机切回原对话时恢复本次运行的用量和待发内容。已发送的消息只从历史读。
@@ -166,6 +167,8 @@ class ChatClient extends ChangeNotifier {
     ChatUsage usage,
     List<ChatAttachment> attachments,
     List<SendDraft> queued,
+    String? pendingId,
+    SendDraft? failed,
   })>{};
   final _wipeRevision = ValueNotifier(0);
   ValueListenable<int> get wipeRevision => _wipeRevision;
@@ -205,12 +208,7 @@ class ChatClient extends ChangeNotifier {
     });
   }
 
-  /// 最近一次落盘的 future；没落过盘时为 null。
-  ///
-  /// `_persistTurn` 在发送路径上是 `unawaited`（磁盘慢不该卡住一句话），
-  /// 于是测试只能靠固定次数的 `settle()` 猜 IO 什么时候完 —— 那是在赌时序。
-  /// 同一份提交在 CI 上偶发判红（852 通过 / 1 失败 / 21 跳过）就是这么来的。
-  /// 把 future 露出来，测试就能确定性地等它，不用猜。
+  /// 历史写入按顺序执行。发送不等待磁盘，切换历史、关机和测试时可等待最后一次写入。
   Future<void>? lastPersist;
 
   /// 在旧连接退出之后，同时切换气泡记录和主动消息去重范围。
@@ -227,6 +225,7 @@ class ChatClient extends ChangeNotifier {
     if (_busy) throw StateError('当前回复尚未完成。');
     await _historyRestore;
     await lastPersist;
+    if (_busy) throw StateError('当前回复尚未完成。');
     final previous = _historyOwner;
     if (reload || personaId == null) {
       // 备份恢复、迁移或清空后，不能把旧数据放回新的会话。
@@ -236,6 +235,8 @@ class ChatClient extends ChangeNotifier {
         usage: _usage,
         attachments: List.of(_attachments),
         queued: List.of(_queued),
+        pendingId: _pendingId,
+        failed: _lastFailedDraft,
       );
     }
     inspection.clear();
@@ -252,6 +253,8 @@ class ChatClient extends ChangeNotifier {
       _usage = saved.usage;
       _attachments.addAll(saved.attachments);
       _queued.addAll(saved.queued);
+      _pendingId = saved.pendingId;
+      _lastFailedDraft = saved.failed;
     }
     if (identical(this, chatClient)) _foregroundHistory.value = Object();
     await restoreHistory();
@@ -274,7 +277,15 @@ class ChatClient extends ChangeNotifier {
       return;
     }
     final start = loaded.records.lastIndexWhere((record) => record.role == 'session');
+    final outstanding = <String>{};
     for (final record in loaded.records.skip(start + 1)) {
+      if (record.batchId case final id?) {
+        if (record.role == 'user') {
+          outstanding.add(id);
+        } else {
+          outstanding.remove(id);
+        }
+      }
       final role = switch (record.role) {
         'user' => ChatRole.user,
         'assistant' => ChatRole.assistant,
@@ -288,26 +299,46 @@ class ChatClient extends ChangeNotifier {
           _messages.add(ChatMessage(role: role, text: part));
         }
       } else {
-        _messages.add(ChatMessage(role: role, text: record.text));
+        _messages.add(ChatMessage(role: role, text: _displayText(record)));
       }
+    }
+    // Never replay an uncertain request on restart. It could already have
+    // reached a paid model. Show the submitted messages with an explicit hint.
+    outstanding.remove(_pendingId);
+    if (outstanding.isNotEmpty) {
+      _messages.add(ChatMessage(
+        role: ChatRole.system, text: '上次有消息未收到回复，未自动重发。',
+      ));
     }
     notifyListeners();
   }
 
-  /// 把一轮结束的对话写下去。**失败不影响界面**（历史是附加物）。
-  Future<void> _persistTurn(String asked, List<ChatMessage> bubbles) async {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final segments = <String>[
-      for (final bubble in bubbles)
-        if (bubble.text.isNotEmpty) bubble.text,
-    ];
-    await _history.append(<ChatHistoryRecord>[
-      ChatHistoryRecord(role: 'user', text: asked, at: now),
+  static String _displayText(ChatHistoryRecord row) =>
+      row.attachmentNames.isEmpty ? row.text :
+          [if (row.text.isNotEmpty) row.text, '[附件] ${row.attachmentNames.join('、')}'].join('\n');
+
+  void _status(String batchId, String text) {
+    _messages.add(ChatMessage(role: ChatRole.system, text: text));
+    _saveStatus(batchId, text);
+  }
+
+  void _saveStatus(String batchId, String text) {
+    lastPersist = _history.append([
       ChatHistoryRecord(
-        role: 'assistant',
-        text: segments.join('\n\n'),
-        at: now,
-        segments: segments.length > 1 ? segments : null,
+        role: 'system', text: text, batchId: batchId,
+        at: DateTime.now().millisecondsSinceEpoch,
+      ),
+    ]);
+  }
+
+  void _commitBubble(ChatMessage bubble, String batchId) {
+    if (bubble.text.isEmpty || !bubble.streaming) return;
+    bubble.streaming = false;
+    _delivered = true;
+    lastPersist = _history.append([
+      ChatHistoryRecord(
+        role: 'assistant', text: bubble.text, batchId: batchId,
+        at: DateTime.now().millisecondsSinceEpoch,
       ),
     ]);
   }
@@ -322,7 +353,7 @@ class ChatClient extends ChangeNotifier {
   int get spokenTurns => _spoken.length;
   bool _busy = false;
 
-  /// 轮次编号：每发一轮 +1。用来认出「我这一轮是不是已经被插话作废了」。
+  /// 每次从空闲进入发送时换号。停止、重置或释放后旧回调不得再修改界面。
   /// 见 [_sendNow] 的说明。
   int _generation = 0;
   int _connectionGeneration = 0;
@@ -354,7 +385,7 @@ class ChatClient extends ChangeNotifier {
 
   List<ChatAttachment> get attachments => List.unmodifiable(_attachments);
 
-  /// 最近一次失败提交的快照。只有界面明确认领后才清空，
+  /// 尚未领回的失败提交。只有界面明确认领后才清空，
   /// 免得通知回调和界面重建各吞一次，最后草稿还是没了。
   SendDraft? _lastFailedDraft;
 
@@ -365,24 +396,15 @@ class ChatClient extends ChangeNotifier {
     return draft;
   }
 
-  /// 正在生成时用户又发来的话。`queue` 策略下攒在这里，这一轮结束后依次发出。
   final _queued = <SendDraft>[];
+  ReplyWindow? _window;
+  int _batchSequence = 0;
+  String? _pendingId;
+  String? _activeId;
+  bool _delivered = false;
 
   List<String> get queued =>
       List.unmodifiable(_queued.map((item) => item.text));
-
-  /// 繁忙时的发送策略：`queue`（排队）或 `steer`（插话）。
-  ///
-  /// 每次读取都问一遍设置，不缓存：用户在设置里改完回到聊天，
-  /// 下一句就该按新策略走，而不是等重启。
-  String get busyPolicy => settingsClient.choice('dialog.busySend');
-
-  /// 本次提交是否强制走互补策略。由输入框的 ⌘/Ctrl+Enter 设置，
-  /// 发完立即清零；普通 Enter 仍读设置里的默认策略。
-  bool _steerOverride = false;
-
-  /// 常规 Enter / 按钮使用的投递模式是否为插话。
-  bool get _normalIsSteer => busyPolicy == 'steer';
 
   /// 首轮超过这个时间还没出字时，界面改用可解释的等待文案。
   static const firstTurnPreparationDelay = Duration(seconds: 5);
@@ -394,19 +416,6 @@ class ChatClient extends ChangeNotifier {
   /// 当前会话是否已经成功完成过一轮。首轮等待文案只在这之前出现。
   bool get hasCompletedTurn => _hasCompletedTurn;
 
-  /// 设置一次互补投递。`true` 表示本次按插话发送，即使默认策略是排队。
-  void setSteerOverride(bool value) {
-    _steerOverride = value;
-  }
-
-  /// 清掉排队中的话。只有「撤掉队列」和新建会话调用——
-  /// 停止生成不再自动清空：那些句子是用户已经提交的内容，按成熟客户端的
-  /// 语义要保留，等下一次主动提交再发。
-  void clearQueue() {
-    if (_queued.isEmpty) return;
-    _queued.clear();
-    notifyListeners();
-  }
 
   /// 挂上一个附件。同一个路径不重复挂。
   void attach(ChatAttachment a) {
@@ -528,18 +537,17 @@ class ChatClient extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 发送一条消息。失败时追加一条系统消息说明原因，不吞掉。
-  ///
-  /// 正在生成时怎么办，由设置里的「繁忙时的发送行为」决定：
-  /// - `queue`（排队发送）：记下来，这一轮结束后自动接着发；
-  /// - `steer`（插话发送）：先停掉当前这轮，再把这句话发出去。
-  ///
-  /// 上一版两个选项都是摆设：`busy` 时直接 `return`，按发送键既不发也
-  /// 不提示，用户只看到「点了没反应」。这里把两条语义真的做出来，
-  /// 而「排队」这件事必须在客户端做——内核的发送通道一次只接一轮，
-  /// 它不知道用户在这一轮里又敲了几句。
-  /// 返回本次提交的结果。失败草稿由该客户端的输入框单独认领。
-  Future<SendOutcome> send(String text) async {
+  /// Only activity crosses the composer boundary. Never read an unsent draft.
+  void typing() => _window?.activity();
+
+  bool get hasPausedSubmissions => !_busy && _queued.isNotEmpty;
+
+  /// Show and journal each submission immediately. A single owner drains this
+  /// client's batches, even when focus moves to another character.
+  Future<SendOutcome> send(
+    String text, {
+    ReplyWait wait = ReplyWait.immediate,
+  }) async {
     if (updatingPersona) return SendOutcome.rejected;
     if (dataMaintenance.locked) {
       _offlineReason = '数据维护期间暂停发送，完成后可重试；输入与附件未清除。';
@@ -548,84 +556,87 @@ class ChatClient extends ChangeNotifier {
     }
     final trimmed = text.trim();
     if (trimmed.isEmpty && _attachments.isEmpty) return SendOutcome.ignored;
-    final steer = _steerOverride;
-    _steerOverride = false;
-    final startedBusy = _busy;
-    final attachments = List<ChatAttachment>.of(_attachments);
-    _attachments.clear();
-
-    if (_busy) {
-      if (steer || _normalIsSteer) {
-        // 当前传输层没有原生 steer。先取消当前轮再发下一轮是明确降级，
-        // 不冒充内核级插话；界面文案沿用设置里的「插话发送」。
-        stop();
-      } else {
-        _queued.add(SendDraft(text: trimmed, attachments: attachments));
-        notifyListeners();
-        return SendOutcome.queued;
-      }
-    }
-
-    var pending = _sendNow(
-      trimmed,
-      attachments: attachments,
-      delivery: startedBusy && (steer || _normalIsSteer) ? 'steer' : 'plain',
+    final now = DateTime.now();
+    final draft = SendDraft(
+      text: trimmed,
+      attachments: List.unmodifiable(_attachments),
+      sentAt: now.millisecondsSinceEpoch,
     );
-    var generation = _generation;
-    var outcome = await pending;
-    // stop() 把这一轮标记为作废；它的失败快照不能覆盖用户主动停止的决定。
-    // 队列里的句子仍保留，下一次主动提交时才发。
-    if (outcome == SendOutcome.superseded) return SendOutcome.stopped;
-    while (generation == _generation && _queued.isNotEmpty) {
-      final next = _queued.removeAt(0);
-      pending = _sendNow(next.text, attachments: next.attachments);
-      generation = _generation;
-      final nextOutcome = await pending;
-      if (nextOutcome == SendOutcome.failed) outcome = nextOutcome;
-      if (nextOutcome == SendOutcome.superseded) {
-        return SendOutcome.stopped;
+    _attachments.clear();
+    _queued.add(draft);
+    _pendingId ??= '${now.microsecondsSinceEpoch}-${++_batchSequence}';
+    if (_window == null) {
+      _window = ReplyWindow(wait);
+    } else {
+      _window!.activity();
+    }
+    final record = ChatHistoryRecord(
+      role: 'user',
+      text: trimmed,
+      at: draft.sentAt!,
+      batchId: _pendingId,
+      attachmentNames: draft.attachments.map((a) => a.name).toList(),
+    );
+    // Keep the empty typing indicator at the end. Once text is visible its
+    // position is final, even between two bubbles of the same answer.
+    final last = _messages.lastOrNull;
+    final insertBefore = last != null && last.streaming && last.text.isEmpty;
+    _messages.insert(
+      _messages.length - (insertBefore ? 1 : 0),
+      ChatMessage(role: ChatRole.user, text: _displayText(record)),
+    );
+    lastPersist = _history.append([record]);
+    if (_busy) {
+      notifyListeners();
+      return SendOutcome.queued;
+    }
+    _busy = true;
+    final gen = ++_generation;
+    var outcome = SendOutcome.sent;
+    try {
+      while (gen == _generation && _queued.isNotEmpty) {
+        final window = _window!;
+        if (window.waiting != null) notifyListeners();
+        while (window.waiting != null) {
+          await window.waiting;
+        }
+        if (gen != _generation) return SendOutcome.stopped;
+        _cancelWindow();
+        if (updatingPersona || dataMaintenance.locked) {
+          _recoverPending();
+          return SendOutcome.rejected;
+        }
+        final batch = List<SendDraft>.unmodifiable(_queued);
+        _queued.clear();
+        final id = _pendingId!;
+        _pendingId = null;
+        _activeId = id;
+        _delivered = false;
+        final result = await _sendNow(batch, id, gen);
+        if (gen != _generation) return SendOutcome.stopped;
+        if (result == SendOutcome.failed) outcome = result;
+      }
+      return gen == _generation ? outcome : SendOutcome.stopped;
+    } finally {
+      if (gen == _generation) {
+        _busy = false;
+        notifyListeners();
       }
     }
-    return outcome;
   }
 
-  /// 真正发一轮。调用方负责判断「现在能不能发」。
-  ///
-  /// ## 为什么要记 [generation]
-  ///
-  /// 「插话」会让两轮真正并发：旧那轮还卡在 `await for` 里，新的已经开始。
-  /// 旧那轮的 `finally` 一旦无条件把 `_busy` 置回 false，界面就会在
-  /// **新一轮正在生成时**显示「空闲」，发送按钮亮起来、停止按钮消失。
-  /// 所以每一轮给自己领一个号，只有「当前号」才有资格改 [_busy]。
-  /// 谁先把号丢掉，谁的收尾就一概不认——包括错误提示，否则旧轮被插话
-  /// 打断时报的错会盖在新一轮的回答上。
-  Future<SendOutcome> _sendNow(
-    String trimmed, {
-    List<ChatAttachment> attachments = const [],
-    String delivery = 'plain',
-  }) async {
-    final gen = ++_generation;
+  void _recoverPending() {
+    _lastFailedDraft = SendDraft.combine([?_lastFailedDraft, ..._queued]);
+    _status(_pendingId!, '发送已暂停，原消息已保留。');
+    _queued.clear();
+    _pendingId = null;
+  }
+
+  Future<SendOutcome> _sendNow(List<SendDraft> batch, String batchId, int gen) async {
     bool stale() => gen != _generation;
-
-    // 失败时要把**原文与附件**还给调用方。画布提前清草稿是成熟客户端的
-    // 乐观提交语义，失败却不该让用户重新打一遍——但也不能在用户已经
-    // 改写草稿后覆盖他的新内容，所以只交回快照，由输入框决定怎么合并。
-    final draft = SendDraft(text: trimmed, attachments: attachments);
-    SendDraft? draftSnapshotForFailure;
-    if (delivery == 'steer') {
-      _messages.add(
-        ChatMessage(role: ChatRole.system, text: '插话发送（当前传输层降级为停止后重发）'),
-      );
-    }
-
-    // 用户气泡把附件名列出来：它已经随消息发出去了，界面上得能看见带了什么。
-    final userMessage = ChatMessage(
-      role: ChatRole.user,
-      text: attachments.isEmpty
-          ? trimmed
-          : '$trimmed\n[附件] ${attachments.map((a) => a.name).join('、')}',
-    );
-    _messages.add(userMessage);
+    final draft = SendDraft.combine(batch);
+    final trimmed = draft.text;
+    final attachments = draft.attachments;
     final reply = ChatMessage(
       role: ChatRole.assistant,
       text: '',
@@ -635,7 +646,6 @@ class ChatClient extends ChangeNotifier {
     // 每条回答领一个轮次号：朗读去重靠它（分条回复会把同一条送进来多次）。
     final observed = inspection.begin(trimmed.length, attachments.length);
     _turnSeq += 1;
-    _busy = true;
     if (!_hasCompletedTurn) {
       _firstTurnHintTimer?.cancel();
       _firstTurnHintTimer = Timer(firstTurnPreparationDelay, () {
@@ -646,12 +656,13 @@ class ChatClient extends ChangeNotifier {
     }
     notifyListeners();
 
-    // 这一轮是不是正常收尾。被作废 / 抛错时为 false，收尾时要把气泡撤掉。
+    // 失败时只撤掉尚未确认的增量。
     var answered = false;
     final bubbles = <int, ChatMessage>{0: reply};
     try {
       // 段号 → 气泡。第 0 段就是 `reply` 本身，所以「内核不分条」时
-      // 走的是完全一样的路径（`_segmentBubbles` 里永远只有一项）。
+      // 走的是完全一样的路径（`bubbles` 里只有一项）。
+      if (stale()) return SendOutcome.stopped;
       var totalChars = 0;
       // 能力探测：内核分条时按段收，否则整段当第 0 段（旧行为一模一样）。
       // 显式转型而不是 `is` 提升：`DshTransport` 与 `SegmentedTransport` 没有
@@ -659,15 +670,20 @@ class ChatClient extends ChangeNotifier {
       final seg = _transport is SegmentedTransport
           ? _transport as SegmentedTransport
           : null;
-      final Stream<ChatChunk> segmented = observed != null && seg is ObservableTransport
-          ? (seg as ObservableTransport).sendObserved(trimmed, attachments, observed)
-          : seg != null
-          ? seg.sendChunked(trimmed, attachments: attachments)
-          : _transport
-              .send(trimmed, attachments: attachments)
-              .map((chunk) => ChatChunk(segment: 0, text: chunk));
+      final transport = _transport;
+      final Stream<ChatChunk> segmented;
+      if (transport is BatchTransport) {
+        segmented = (transport as BatchTransport).sendBatch(batch, inspection: observed);
+      } else if (observed != null && seg is ObservableTransport) {
+        segmented = (seg as ObservableTransport).sendObserved(trimmed, attachments, observed);
+      } else if (seg != null) {
+        segmented = seg.sendChunked(trimmed, attachments: attachments);
+      } else {
+        segmented = transport.send(trimmed, attachments: attachments)
+            .map((chunk) => ChatChunk(segment: 0, text: chunk));
+      }
       await for (final chunk in segmented) {
-        if (stale()) return SendOutcome.superseded;
+        if (stale()) return SendOutcome.stopped;
         final text = chunk.text;
         if (text.isEmpty) {
           // 空块只可能是心跳/占位：不动气泡，但仍要把「已经在出字了」的信号传下去，
@@ -683,7 +699,7 @@ class ChatClient extends ChangeNotifier {
               ? (timing as ChatBubbleTiming).gapBeforeBubble
               : const Duration(milliseconds: 300);
           await Future<void>.delayed(gap);
-          if (stale()) return SendOutcome.superseded;
+          if (stale()) return SendOutcome.stopped;
           // 新段：建新气泡。位置在最后，顺序就是段序。
           bubble = ChatMessage(role: ChatRole.assistant, text: '', streaming: true);
           _messages.add(bubble);
@@ -697,14 +713,11 @@ class ChatClient extends ChangeNotifier {
           bubble.text += text;
         }
         totalChars += text.length;
+        if (chunk.committed) _commitBubble(bubble, batchId);
         notifyListeners();
       }
-      if (stale()) return SendOutcome.superseded;
-      // 所有段一起收尾：漏掉任何一段会让那个气泡永远转圈。
-      for (final bubble in bubbles.values) {
-        bubble.streaming = false;
-      }
-      reply.streaming = false;
+      if (stale()) return SendOutcome.stopped;
+      _messages.removeWhere((m) => bubbles.containsValue(m) && m.text.isEmpty);
       final modelError = _transport.modelConfigError;
       _connected = modelError == null || modelError.trim().isEmpty;
       // 连接成功后允许设置层做启动同步（首次启动 profile 刚 seed 完的场景）。
@@ -731,6 +744,9 @@ class ChatClient extends ChangeNotifier {
         observed?.finish('未收到回复', reason: '内核没有返回正文');
         return SendOutcome.failed;
       }
+      for (final bubble in bubbles.values) {
+        _commitBubble(bubble, batchId);
+      }
       if (!stale()) {
         _withdrawalSourceUnavailable = false;
         // 回答完成时说一句。只在「回到了别的事上」才有意义——
@@ -751,19 +767,15 @@ class ChatClient extends ChangeNotifier {
       // 平台排一次 speak 要走进程间通信，等它会让气泡停在「发送中」。
       final answer = bubbles.values.map((bubble) => bubble.text).join('\n\n');
       unawaited(_maybeSpeak(answer));
-      // 落盘放在「真的有一句话」之后：空回答与报错各有自己的分支，
-      // 走到这里才是事实。写失败不影响这一轮的返回。
       // Associate a multi-bubble reply only once. The handle carries no
       // text and is not part of the stored conversation or model history.
       if (observed != null) {
         bubbles.values.last._inspectionId = observed.id;
         observed.finish('回复完成', chars: totalChars, segments: bubbles.length);
       }
-      lastPersist = _persistTurn(trimmed, bubbles.values.toList());
-      unawaited(lastPersist);
       return SendOutcome.sent;
     } catch (e) {
-      if (stale()) return SendOutcome.superseded;
+      if (stale()) return SendOutcome.stopped;
       answered = false;
       // 一轮模型/网络异常不等于内核断线。把它同时写进离线原因和
       // 聊天记录会让同一条错误显示两遍，还给出不该有的「重连」。
@@ -792,30 +804,22 @@ class ChatClient extends ChangeNotifier {
       } else {
         OndraNotify.tell('这一轮没走通', '$e');
       }
-      // 这一轮的用户气泡也撤掉：发送没被受理，留一条「我发过」的假记录，
-      // 再配上草稿恢复，用户会以为自己发了两遍。
-      _messages.removeWhere((message) => identical(message, userMessage));
-      draftSnapshotForFailure = draft;
-      notifyListeners();
       return SendOutcome.failed;
     } finally {
-      // 被作废那轮留下的半条流式气泡必须在这里撤掉。
-      //
-      // 不能在 `await for` 里的 `if (stale()) return;` 顺手删：`return`
-      // 直接跳出去，后面那句 `_messages.remove(reply)` 根本走不到，
-      // 界面上就会挂着一条永远处于「正在生成」的半截回答。
-      // 收尾统一放 finally，两条出口（正常返回 / 提前 return / 抛错）都能覆盖。
-      if (!answered) {
-        _messages.removeWhere(bubbles.containsValue);
-      }
-      // 只有当前这一轮能改 _busy。旧轮被插话后走到这里时，_busy 属于新那轮。
       if (!stale()) {
         _firstTurnHintTimer?.cancel();
         _firstTurnHintTimer = null;
-        _busy = false;
-        // 切走后输入框可能尚未领回失败草稿，队列里后续成功的发送不能清掉它。
-        if (draftSnapshotForFailure != null) {
-          _lastFailedDraft = draftSnapshotForFailure;
+        _activeId = null;
+        if (!answered) {
+          _messages.removeWhere((m) => bubbles.containsValue(m) && m.streaming);
+          // Keep the original submission visible and recover the draft only
+          // when none of the reply was delivered. Never store transport errors.
+          if (!_delivered) {
+            _lastFailedDraft = _lastFailedDraft == null
+                ? draft
+                : SendDraft.combine([_lastFailedDraft!, draft]);
+            _saveStatus(batchId, '上次未收到回复，未自动重发。');
+          }
         }
         notifyListeners();
       }
@@ -858,15 +862,39 @@ class ChatClient extends ChangeNotifier {
     }
   }
 
-  void stop() {
+  void _cancelWindow() {
+    _window?.close();
+    _window = null;
+  }
+
+  void _endDelivery() {
     inspection.interrupt();
-    _generation += 1;
-    _connectionGeneration += 1;
+    _generation++;
+    _connectionGeneration++;
     _firstTurnHintTimer?.cancel();
     _firstTurnHintTimer = null;
-    _transport.stop();
+    _cancelWindow();
     _busy = false;
-    _messages.removeWhere((message) => message.streaming);
+    final id = _activeId;
+    _activeId = null;
+    if (id != null) {
+      // Never remove a bubble that someone could have read.
+      for (final message in _messages.where((m) => m.streaming)) {
+        _commitBubble(message, id);
+      }
+      _messages.removeWhere((m) => m.streaming && m.text.isEmpty);
+      if (!_delivered) _status(id, '已停止回复。');
+    } else if (_queued.isNotEmpty) {
+      // Stopped during the initial quiet period. Do not send this batch later.
+      _status(_pendingId!, '已停止，未请求回复。');
+      _queued.clear();
+      _pendingId = null;
+    }
+  }
+
+  void stop() {
+    _endDelivery();
+    _transport.stop();
     notifyListeners();
   }
 
@@ -876,20 +904,18 @@ class ChatClient extends ChangeNotifier {
     if (graceful && _busy) {
       throw StateError('请等当前回复结束后再操作，未更改数据。');
     }
-    _generation += 1;
-    _connectionGeneration += 1;
-    inspection.interrupt();
+    _endDelivery();
     inspection.note('暂停内核');
     if (!graceful) _transport.dispose();
     _transport.stop();
     _connected = false;
-    _busy = false;
     _offlineReason = null;
     notifyListeners();
   }
 
   /// 数据维护写入前等待当前内核进程真正退出，并等待界面历史写完。
   Future<void> closeTransport() async {
+    if (_busy) stop();
     await _transport.close();
     await lastPersist;
     if (_connected) {
@@ -904,6 +930,7 @@ class ChatClient extends ChangeNotifier {
   @override
   void dispose() {
     _generation += 1;
+    _cancelWindow();
     _connectionGeneration += 1;
     _firstTurnHintTimer?.cancel();
     _usageSub?.cancel();
@@ -917,6 +944,9 @@ class ChatClient extends ChangeNotifier {
   }
 
   void clear() {
+    if (_busy) stop();
+    _queued.clear();
+    _pendingId = null;
     inspection.clear();
     _firstTurnHintTimer?.cancel();
     _firstTurnHintTimer = null;
@@ -939,6 +969,8 @@ class ChatClient extends ChangeNotifier {
 
   /// 磁盘清空已提交。即使后续重连失败，也不能在后台页面留下旧消息和草稿。
   void discardAfterWipe() {
+    _generation++;
+    _busy = false;
     inspection.clear();
     _inactiveChats.clear();
     _deliveries.clear();
@@ -954,7 +986,10 @@ class ChatClient extends ChangeNotifier {
     _firstTurnHintTimer?.cancel();
     _firstTurnHintTimer = null;
     _hasCompletedTurn = false;
+    _cancelWindow();
     _queued.clear();
+    _pendingId = null;
+    _activeId = null;
     _lastFailedDraft = null;
     _attachments.clear();
     _messages.clear();
@@ -983,9 +1018,9 @@ class ChatClient extends ChangeNotifier {
     // 上下文从这一句起真正归零。之前只调 connect——已连接时它直接返回，
     // 界面像新会话，内核还在原来的上下文里续写。
     _transport.resetSession();
-    if (_transport is ProactiveTransport) {
-      await _history.append([ChatHistoryRecord(role: 'session', text: '', at: DateTime.now().millisecondsSinceEpoch)]);
-    }
+    await _history.append([
+      ChatHistoryRecord(role: 'session', text: '', at: DateTime.now().millisecondsSinceEpoch),
+    ]);
   }
 }
 
@@ -999,15 +1034,27 @@ enum SendOutcome {
   rejected,
   ignored,
   stopped,
-  superseded,
 }
 
-/// 排队或发送失败时保留的原文与附件。
+/// One prompt, preserving message boundaries for images, receipt times and replay.
+abstract interface class BatchTransport {
+  Stream<ChatChunk> sendBatch(
+    List<SendDraft> messages, {
+    InspectedTurn? inspection,
+  });
+}
+
 class SendDraft {
-  const SendDraft({required this.text, required this.attachments});
+  const SendDraft({required this.text, required this.attachments, this.sentAt});
 
   final String text;
   final List<ChatAttachment> attachments;
+  final int? sentAt;
+
+  static SendDraft combine(Iterable<SendDraft> messages) => SendDraft(
+    text: messages.map((m) => m.text).where((s) => s.isNotEmpty).join('\n'),
+    attachments: messages.expand((m) => m.attachments).toList(),
+  );
 }
 
 /// 一次对话里挂上的附件。
@@ -1060,6 +1107,7 @@ class ChatChunk {
     required this.segment,
     required this.text,
     this.replace = false,
+    this.committed = false,
   });
 
   /// 段序号，从 0 开始。同一段的所有块按到达顺序追加。
@@ -1070,6 +1118,10 @@ class ChatChunk {
   /// 这段是**重发**（比如上一次断在半句）：用它覆盖已经显示的内容，
   /// 而不是接着往后追加——否则用户会看到「说到一半又从头说一遍」。
   final bool replace;
+
+  /// The SDK has already committed this whole block. A streaming delta is
+  /// provisional until completion or an explicit stop by the user.
+  final bool committed;
 
   @override
   String toString() => 'ChatChunk($segment, ${text.length} 字${replace ? ', replace' : ''})';
@@ -1082,7 +1134,11 @@ Stream<ChatChunk> chatChunksFromReplies(Stream<List<String>> replies) {
   return replies.expand((blocks) => [
     for (final text in blocks)
       if (text.trim().isNotEmpty)
-        ChatChunk(segment: segment++, text: blocks.length == 1 ? text : text.trim()),
+        ChatChunk(
+          segment: segment++,
+          text: blocks.length == 1 ? text : text.trim(),
+          committed: true,
+        ),
   ]);
 }
 

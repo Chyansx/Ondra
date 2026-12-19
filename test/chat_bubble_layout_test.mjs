@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Rhythm } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-rhythm/lib/service.js';
-import { completeConfig } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-rhythm/lib/settings.js';
+import { completeConfig, normalizeUserLayer } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-rhythm/lib/settings.js';
 
 function rhythm(config = {}) {
     return new Rhythm({
@@ -9,6 +9,26 @@ function rhythm(config = {}) {
         clock: () => undefined, express: () => undefined, log: {},
     });
 }
+
+test('旧版和新版聊天节奏配置经过内核校验与配置分层后仍按同一组偏好分条', () => {
+    const old = { 'max-messages': 4, 'chars-per-second': 8, 'reply-wait': 'patient' };
+    const current = { maxMessages: 2, charsPerSecond: 12, replyWait: 'immediate' };
+    const text = '甲\n乙\n丙\n丁';
+    for (const [profile, count, speed, wait] of [
+        [old, 4, 8, 'patient'],
+        [{ ...old, ...current }, 2, 12, 'immediate'],
+        [{ ...current, ...old }, 2, 12, 'immediate'],
+    ]) {
+        for (const config of [profile, normalizeUserLayer(profile)]) {
+            const settings = completeConfig(config);
+            assert.equal(settings.replyWait, wait);
+            assert.equal(settings.charsPerSecond, speed);
+            const parts = rhythm(config).chatBubbles(text);
+            assert.equal(parts.length, count);
+            assert.equal(parts.join(''), text);
+        }
+    }
+});
 
 test('a question stands alone while adjacent statements share a bubble and original spacing survives', () => {
     const planner = rhythm();
@@ -18,7 +38,8 @@ test('a question stands alone while adjacent statements share a bubble and origi
     assert.deepEqual(parts, ['“到了！”', '\r\n  嗯？', '\n🍞在这。还有咖啡。  等等我。']);
     assert.equal(parts.join(''), text);
     const lines = '甲\n乙\n丙\n丁\n戊';
-    assert.deepEqual(planner.chatBubbles(lines), ['甲', '\n乙', '\n丙', '\n丁\n戊']);
+    assert.deepEqual(planner.chatBubbles(lines), ['甲', '\n乙', '\n丙\n丁\n戊']);
+    assert.deepEqual(rhythm({ maxMessages: 4 }).chatBubbles(lines), ['甲', '\n乙', '\n丙', '\n丁\n戊']);
     assert.deepEqual(rhythm({ maxMessages: 1 }).chatBubbles(lines), [lines]);
 });
 

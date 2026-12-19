@@ -12,6 +12,7 @@ import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/ambient_rail.dar
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_client.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_history_stub.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/withdrawal_source_error.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ui/profile_config_io.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ui/settings_client.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ui/shell_state.dart';
 
@@ -33,7 +34,9 @@ void main() {
       history: MemoryChatHistoryStore(),
     );
     settingsClient.set('dialog.enterSend', true);
-    settingsClient.set('dialog.busySend', 'queue');
+    final patch = File('${home.path}/cordis.patch.yml');
+    patch.writeAsStringSync('- insert:\n    - id: ondra-rhythm\n      name: test-rhythm\n      config:\n        replyWait: immediate\n');
+    debugProfileConfigFileOverride = patch.path;
   });
 
   tearDown(() {
@@ -41,6 +44,7 @@ void main() {
     foregroundChat.value = original;
     client.dispose();
     shell.dispose();
+    debugProfileConfigFileOverride = null;
     Notifier.probe = null;
     setPrefHome(null);
     home.deleteSync(recursive: true);
@@ -216,32 +220,55 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Cmd/Ctrl Enter 使用与回车互补的投递模式', (tester) async {
-    settingsClient.set('dialog.enterSend', true);
-    settingsClient.set('dialog.busySend', 'queue');
+  testWidgets('Ctrl Enter 不会打断正在显示的回复，补发消息合成下一轮', (tester) async {
     await pumpRail(tester);
-
     await tester.enterText(find.byType(TextField), '第一句');
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await tester.pump();
-    await tester.enterText(find.byType(TextField), '插话');
-    await _sendMacShortcut(tester, LogicalKeyboardKey.enter, control: true);
+    final previous = transport.response!;
+    previous.add('第一句的回答');
     await tester.pump();
-
-    expect(chatClient.queued, isEmpty);
-    expect(chatClient.busy, isTrue);
-    expect(
-      chatClient.messages
-          .where((m) => m.role == ChatRole.user && m.text == '插话')
-          .length,
-      1,
-    );
-    transport.response!.add('插话回答');
+    for (final text in ['补充', '还有一句']) {
+      await tester.enterText(find.byType(TextField), text);
+      await _sendMacShortcut(tester, LogicalKeyboardKey.enter, control: true);
+      await tester.pump();
+    }
+    expect(previous.isClosed, isFalse);
+    expect(transport.sent, ['第一句']);
+    expect(find.text('第一句的回答'), findsOneWidget);
+    expect(chatClient.queued, ['补充', '还有一句']);
+    await previous.close();
+    await tester.pump();
+    expect(transport.sent, ['第一句', '补充\n还有一句']);
+    transport.response!.add('一起回答');
     await transport.response!.close();
     await tester.pump();
     expect(chatClient.busy, isFalse);
-    expect(find.text('插话回答'), findsOneWidget);
-    expect(tester.takeException(), isNull);
+    expect(find.text('一起回答'), findsOneWidget);
+  });
+
+  testWidgets('默认稍等，输入延长等待，但未发送的文字不进入请求', (tester) async {
+    File(debugProfileConfigFileOverride!).writeAsStringSync('- insert:\n    - id: ondra-rhythm\n      name: test-rhythm\n');
+    await pumpRail(tester);
+    final input = find.byType(TextField);
+    await tester.enterText(input, '我今天出门了');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.enterText(input, '遇见一个人');
+    await tester.pump(const Duration(milliseconds: 1400));
+    expect(transport.sent, isEmpty);
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.enterText(input, '未提交的草稿');
+    await tester.pump(const Duration(milliseconds: 1900));
+    expect(transport.sent, isEmpty);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(transport.sent, ['我今天出门了\n遇见一个人']);
+    expect(tester.widget<TextField>(input).controller!.text, '未提交的草稿');
+    transport.response!.add('谁呀？');
+    await transport.response!.close();
+    await tester.pump();
+    expect(chatClient.busy, isFalse);
   });
 
   testWidgets('发送失败恢复原文，不覆盖期间的新输入', (tester) async {
@@ -323,6 +350,7 @@ class _ControlledTransport implements DshTransport {
   String? get modelConfigError => null;
   @override
   void dispose() {}
+  final sent = <String>[];
   StreamController<String>? response;
   List<ChatAttachment> attachments = [];
 
@@ -334,6 +362,7 @@ class _ControlledTransport implements DshTransport {
     String text, {
     List<ChatAttachment> attachments = const [],
   }) {
+    sent.add(text);
     this.attachments = attachments;
     response = StreamController<String>();
     return response!.stream;

@@ -697,4 +697,11 @@ const legacyPluginHashes = <String, Set<String>>{
   'node_modules/@ondra/cordis-plugin-ondra-daily-life/lib/daily-life.js': {
     '73d2a626fb5e3ff556fb9f5db816c625896e6196f09e8b775fea6a49100e8740',
   },
+  'node_modules/@ondra/cordis-plugin-ondra-prompt-inject/lib/chat-time.js': {
+    '9557a23529c9363a9d4e3d51a80fe04a3e40dd5f4a953b39e1604824d17f1f8a',
+    '0c7df95b8ec02c7fe694131d4580d12e227be0828930d8e9f3d44d0af77da77e',
+  },
+  'node_modules/@ondra/cordis-plugin-ondra-rhythm/lib/settings.js': {
+    'bae1fa27f58955f305a1db06cd30c4c514ad6edc214be2a72e81288db240f142',
+  },
 };

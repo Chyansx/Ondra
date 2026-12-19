@@ -9,7 +9,6 @@ extension SettingsFields on ShellPane {
       'general.fontSize',
     ],
     ShellPane.conversation => const [
-      'dialog.busySend',
       'dialog.enterSend',
       'dialog.replyLength',
       'dialog.timeMode',

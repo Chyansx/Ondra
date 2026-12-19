@@ -49,8 +49,8 @@ const _features = <String, _Feature>{
   'ondra-rhythm': _Feature(
     '常用功能',
     Icons.forum_outlined,
-    '分条回复、气泡速度与夜间节奏',
-    keywords: '分段 多条 消息间隔 打字速度 慢一点',
+    '连发等待、回复分条与消息间隔',
+    keywords: '分段 多条 连续发送 合并 消息间隔 打字速度 慢一点',
   ),
   'ondra-oral': _Feature(
     '常用功能',

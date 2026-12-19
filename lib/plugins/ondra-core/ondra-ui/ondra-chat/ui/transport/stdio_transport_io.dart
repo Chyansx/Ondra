@@ -23,6 +23,7 @@ import 'desktop_records_io.dart';
 import 'desktop_roster_io.dart';
 import 'desktop_model_pool_io.dart';
 import 'desktop_session_io.dart';
+import 'prompt_blocks_io.dart';
 import 'rpc_frames.dart';
 
 class _KernelLaunch {
@@ -92,6 +93,7 @@ class StdioDshTransport
     implements
         DshTransport,
         SegmentedTransport,
+        BatchTransport,
         ObservableTransport,
         ResumableDshTransport,
         WarmableDshTransport,
@@ -125,8 +127,8 @@ class StdioDshTransport
 
   void _loadBubbleTiming() {
     String? read(String key, String camel) =>
-        readPluginConfigField('ondra-rhythm', key, dshHome: _dshHome) ??
-        readPluginConfigField('ondra-rhythm', camel, dshHome: _dshHome);
+        readPluginConfigField('ondra-rhythm', camel, dshHome: _dshHome) ??
+        readPluginConfigField('ondra-rhythm', key, dshHome: _dshHome);
     double value(String key, String camel, double initial, int min, int max) {
       final n = double.tryParse(read(key, camel) ?? '');
       return n != null && n.isFinite ? n.clamp(min, max).toDouble() : initial;
@@ -963,24 +965,30 @@ class StdioDshTransport
   Stream<String> send(
     String text, {
     List<ChatAttachment> attachments = const [],
-  }) => _sendReplies(text, attachments).map((blocks) => blocks.join());
+  }) => _sendReplies([SendDraft(text: text, attachments: attachments)])
+      .map((blocks) => blocks.join());
 
   @override
   Stream<ChatChunk> sendChunked(
     String text, {
     List<ChatAttachment> attachments = const [],
-  }) => chatChunksFromReplies(_sendReplies(text, attachments));
+  }) => sendBatch([SendDraft(text: text, attachments: attachments)]);
 
   @override
   Stream<ChatChunk> sendObserved(
     String text,
     List<ChatAttachment> attachments,
     InspectedTurn inspection,
-  ) => chatChunksFromReplies(_sendReplies(text, attachments, inspection: inspection));
+  ) => sendBatch([SendDraft(text: text, attachments: attachments)], inspection: inspection);
+
+  @override
+  Stream<ChatChunk> sendBatch(
+    List<SendDraft> messages, {
+    InspectedTurn? inspection,
+  }) => chatChunksFromReplies(_sendReplies(messages, inspection: inspection));
 
   Stream<List<String>> _sendReplies(
-    String text,
-    List<ChatAttachment> attachments, {
+    List<SendDraft> messages, {
     InspectedTurn? inspection,
   }) {
     final turn = _Turn(inspection);
@@ -992,7 +1000,7 @@ class StdioDshTransport
       _active = turn;
       final settled = _turnSettled;
       if (settled == null) {
-        unawaited(_send(turn, text, attachments));
+        unawaited(_send(turn, messages));
       } else {
         inspection?.mark('等待上一轮结束');
         turn.waitingForPreviousTurn = true;
@@ -1001,7 +1009,7 @@ class StdioDshTransport
             (_) {
               turn.waitingForPreviousTurn = false;
               if (identical(_turnSettled, settled)) _turnSettled = null;
-              if (!turn.done) unawaited(_send(turn, text, attachments));
+              if (!turn.done) unawaited(_send(turn, messages));
             },
             onError: (Object error, StackTrace stack) {
               if (identical(_active, turn)) _active = null;
@@ -1019,42 +1027,13 @@ class StdioDshTransport
 
   Future<void> _send(
     _Turn turn,
-    String text,
-    List<ChatAttachment> attachments,
+    List<SendDraft> messages,
   ) async {
     StreamSubscription<RpcFrame>? sub;
     Timer? timer;
     try {
-      final blocks = <Map<String, dynamic>>[
-        {'type': 'text', 'text': text},
-      ];
-      final invalid = <String>[];
-      for (final attachment in attachments) {
-        final mime = attachment.mimeType;
-        if (mime == null) {
-          invalid.add('${attachment.name}（不支持的附件类型）');
-          continue;
-        }
-        try {
-          final bytes = await File(attachment.path).readAsBytes();
-          if (turn.done) return;
-          if (bytes.isEmpty) {
-            invalid.add('${attachment.name}（空文件）');
-            continue;
-          }
-          blocks.add({
-            'type': 'image',
-            'data': base64Encode(bytes),
-            'mimeType': mime,
-            'name': attachment.name,
-          });
-        } on FileSystemException {
-          invalid.add('${attachment.name}（无法读取）');
-        }
-      }
+      final blocks = await promptBlocks(messages, local: true, stopped: () => turn.done);
       if (turn.done) return;
-      // 附件错误走错误通道，不能伪装成模型正文或偷偷发送残缺内容。
-      if (invalid.isNotEmpty) throw StateError('附件发送失败：${invalid.join('、')}');
       await connect();
       if (turn.done) return;
       final connection = _connection!;

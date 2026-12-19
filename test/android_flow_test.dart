@@ -1022,7 +1022,7 @@ void main() {
     expect(tester.takeException(), isNull);
   }, variant: android);
 
-  testWidgets('手机发送设置改变真实的输入法动作与排队策略，保留聊天草稿', (tester) async {
+  testWidgets('手机输入法发送键生效，保留聊天草稿', (tester) async {
     final shell = await start(tester);
     final input = find.byType(TextField);
     expect(
@@ -1035,9 +1035,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('⌘'), findsNothing);
     expect(find.textContaining('Ctrl'), findsNothing);
-    expect(find.text('回复时再发消息'), findsOneWidget);
-    await choose(tester, '回复时再发消息', '插话发送');
-    expect(chatClient.busyPolicy, 'steer');
+    expect(find.text('回复时再发消息'), findsNothing);
     await tester.tap(find.text('输入法发送键'));
     await tester.pumpAndSettle();
     await back(tester);
@@ -1046,10 +1044,8 @@ void main() {
       TextInputAction.newline,
     );
     expect(tester.widget<TextField>(input).controller!.text, '还在编辑');
-    await settingsClient.set('dialog.busySend', 'queue');
     await settingsClient.set('dialog.enterSend', true);
     await tester.pumpAndSettle();
-    expect(chatClient.busyPolicy, 'queue');
     expect(
       tester.widget<TextField>(input).textInputAction,
       TextInputAction.send,
@@ -1529,6 +1525,10 @@ void main() {
     expect(chatClient.offlineReason, isNull);
     await tester.tap(find.byTooltip('发送'));
     await tester.pump();
+    expect(transport.sent, isEmpty);
+    expect(chatClient.messages.last.text, '丙的草稿');
+    expect(chatClient.busy, isTrue);
+    await tester.pump(const Duration(seconds: 2));
     expect(transport.sent, ['third:丙的草稿']);
     expect(chatClient.busy, isTrue);
     await tester.tap(avatar('second'));

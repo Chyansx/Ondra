@@ -9,6 +9,7 @@ import 'package:ondra/app/notifier.dart';
 import 'package:ondra/app/prefs.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_client.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/chat_history_io.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/reply_window.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/transport/stdio_transport_io.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ui/settings_client.dart';
 
@@ -27,6 +28,7 @@ void main() {
     ChatClient? client;
     final calls = <String>[];
     final prompts = <String, String>{};
+    final requests = <String, String>{};
     try {
       model.listen((request) async {
         final response = request.response;
@@ -48,6 +50,7 @@ void main() {
             ?.group(1);
         if (index != null) {
           calls.add(index);
+          requests[index] = jsonEncode(messages);
           prompts[index] = messages
               .takeWhile(
                 (m) => m['role'] == 'system' || m['role'] == 'developer',
@@ -76,6 +79,11 @@ void main() {
         '$origin/v1',
       ]);
       expect(seed.exitCode, 0, reason: seed.stderr.toString());
+      final patch = File('${home.path}/.ondra/dsh/profiles/ondra/cordis.patch.yml');
+      const entry = "name: '@ondra/cordis-plugin-ondra-prompt-inject'";
+      patch.writeAsStringSync(patch.readAsStringSync().replaceFirst(
+        entry, '$entry\n      config:\n        timeMode: real',
+      ));
       transport = StdioDshTransport(
         binary: node,
         binaryArgs: [
@@ -134,7 +142,12 @@ void main() {
       expect(current['recall']['fuse'], isA<String>());
       expect(jsonEncode(current), isNot(contains('fixture-only')));
       log.arm(true);
-      expect(await client.send('代号乙'), SendOutcome.sent);
+      final first = client.send('代号乙', wait: ReplyWait.brief);
+      expect(await client.send('信还在吗', wait: ReplyWait.brief), SendOutcome.queued);
+      expect(await first, SendOutcome.sent);
+      expect(requests['乙'], contains(r'代号乙\n信还在吗'));
+      expect(requests['乙'], contains('用户消息 2 收到于'));
+      expect(requests['乙'], isNot(contains('ondraSentAt')));
       expect(log.armed, isFalse);
       final turn = log.turns.single;
       final reply = client.messages.last;
@@ -150,6 +163,7 @@ void main() {
         startsWith(prompt.substring(0, 32)),
       );
       expect(turn.last('request')?['input'], contains('代号乙'));
+      expect(turn.last('request')?['input'], contains('信还在吗'));
       expect(turn.last('request')?['memory'], isA<Map>());
       expect(turn.last('request')?['emotion'], isA<Map>());
       expect(jsonEncode(turn.reports), isNot(contains('fixture-only')));

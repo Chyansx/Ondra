@@ -32,6 +32,7 @@ import '../../../../../design/skin.dart';
 import '../../../../../design/tokens.dart';
 import 'android_persona_switch.dart';
 import './chat_client.dart';
+import 'reply_window.dart';
 import './role_picker.dart';
 import 'message_bubble.dart';
 import './relationship_builder.dart';
@@ -67,7 +68,6 @@ class OndraAmbientRail extends StatelessWidget {
   const OndraAmbientRail({
     super.key,
     this.focusAmount = 0,
-    this.onPolicyChanged,
   });
 
   /// 0 = 常驻第三栏，1 = 沉浸（右栏即整页）。
@@ -76,9 +76,6 @@ class OndraAmbientRail extends StatelessWidget {
   /// 特征，铺满整页时还画着就变成了第四块面板。宽度、留白、限宽都不看它，
   /// 由真实宽度自己算（见 `_RailBody`）。
   final double focusAmount;
-
-  /// 键盘投递策略变化的测试注入点；生产装配不传，ChatClient 自己读设置。
-  final void Function(bool steer)? onPolicyChanged;
 
   /// 常驻宽度，同时是**排版宽度下限**。
   ///
@@ -107,7 +104,6 @@ class OndraAmbientRail extends StatelessWidget {
         key: ObjectKey(client),
         child: _RailBody(
           focusAmount: focusAmount,
-          onPolicyChanged: onPolicyChanged,
         ),
       ),
     );
@@ -115,10 +111,9 @@ class OndraAmbientRail extends StatelessWidget {
 }
 
 class _RailBody extends StatelessWidget {
-  const _RailBody({required this.focusAmount, required this.onPolicyChanged});
+  const _RailBody({required this.focusAmount});
 
   final double focusAmount;
-  final void Function(bool steer)? onPolicyChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -236,7 +231,6 @@ class _RailBody extends StatelessWidget {
                       child: _RailComposer(
                         hint: mobile ? '输入消息' : '想聊点什么？',
                         availableHeight: box.maxHeight,
-                        policyChanged: onPolicyChanged,
                       ),
                     ),
                     // 用量条压在输入盒下面（dsh 的 composer dock 位置）：
@@ -1288,15 +1282,10 @@ class _RailComposer extends StatefulWidget {
   const _RailComposer({
     required this.hint,
     required this.availableHeight,
-    this.policyChanged,
   });
 
   final String hint;
   final double availableHeight;
-
-  /// 键盘投递模式改变时调用，参数是是否「插话」。
-  /// 默认提交走设置里的普通模式，⌘/Ctrl+Enter 走互补模式。
-  final void Function(bool steer)? policyChanged;
 
   @override
   State<_RailComposer> createState() => _RailComposerState();
@@ -1310,7 +1299,6 @@ class _RailComposerState extends State<_RailComposer> {
   String? _draftOwner;
   bool _hasText = false;
   late bool _busy = _client.busy;
-  bool _steerNext = false;
   DateTime? _lastEscape;
 
   /// 同一直觉按钮：有可发送内容时是 Send，运行时空草稿时是 Stop。
@@ -1347,10 +1335,13 @@ class _RailComposerState extends State<_RailComposer> {
 
   // 发出消息的输入框可能已经随切换销毁，只有当前角色的输入框能领回它。
   void _restoreFailedDraft() {
-    if (!identical(_client, chatClient)) return;
+    if (!identical(_client, chatClient) ||
+        _controller.text.isNotEmpty || _client.attachments.isNotEmpty) {
+      return;
+    }
     final failed = _client.takeFailedDraft();
     if (failed == null) return;
-    if (_controller.text.isEmpty) _controller.text = failed.text;
+    _controller.text = failed.text;
     for (final attachment in failed.attachments) {
       _client.attach(attachment);
     }
@@ -1398,8 +1389,7 @@ class _RailComposerState extends State<_RailComposer> {
   /// 「回车发送」。关掉后回车换行、⌘/Ctrl Enter 才发送。
   bool get _enterSend => settingsClient.boolean('dialog.enterSend');
 
-  /// 普通提交当前的投递模式。⌘/Ctrl+Enter 用它的反面。
-  bool get _normalIsSteer => _client.busyPolicy == 'steer';
+  late final _replyWait = ReplyWait.read();
 
   @override
   void dispose() {
@@ -1422,6 +1412,7 @@ class _RailComposerState extends State<_RailComposer> {
     final value = _controller.value;
     final selection = value.selection;
     final text = value.text;
+    _client.typing();
     if (!selection.isValid) {
       _controller.text = '$text\n';
       _controller.selection = TextSelection.collapsed(
@@ -1448,9 +1439,6 @@ class _RailComposerState extends State<_RailComposer> {
     if (ondraIsMobile && !_mobileCanSubmit) return;
     final text = _controller.text.trim();
     final hasAttachments = _client.attachments.isNotEmpty;
-    // 只带图不打字也允许：内核的 prompt 接受非文本块，图片本身就是一句话。
-    // 生成期间不拦：交给 _client 按「繁忙时的发送行为」处理
-    // （排队 / 插话）。这里再拦一次，那两个设置就永远轮不到生效。
     if (text.isEmpty && !hasAttachments) return;
     // 焦点要留住。回车发送走的是 TextInputAction.send 这条路，
     // 而框架对 send/done/go/next/previous/search 一律
@@ -1466,19 +1454,7 @@ class _RailComposerState extends State<_RailComposer> {
     }
     debugChatCaptureReply(client: _client, userText: text);
     _controller.clear();
-    final steer = _steerNext;
-    _steerNext = false;
-    widget.policyChanged?.call(steer);
-    _client.setSteerOverride(steer);
-    await _client.send(text);
-    // 附件的清理在 _client.send 里做：随消息一起发出，发完就撤——
-    // 之前在发送前就清掉，附件从没真的交给内核，界面却像发过了。
-  }
-
-  /// 普通 Enter / 发送按钮用设置里的模式；⌘/Ctrl+Enter 用互补模式。
-  Future<void> _submitWithPolicy(bool steer) async {
-    _steerNext = steer;
-    await _submit();
+    await _client.send(text, wait: _replyWait);
   }
 
   void _requestStop() {
@@ -1566,22 +1542,11 @@ class _RailComposerState extends State<_RailComposer> {
                   ),
                 ),
         ),
-        // 排队行：`queue` 策略下，用户在生成期间发的话攒在队列里，
-        // 这一行告诉他「话没丢，等这一轮完了就发」。
-        //
-        // 没有这一行的话，「排队发送」与「点了没反应」在界面上长得一模一样——
-        // 用户会以为自己的话被吞了，然后再打一遍。
-        AnimatedBuilder(
-          animation: _client,
-          builder: (context, _) {
-            final n = _client.queued.length;
-            if (n == 0) return const SizedBox.shrink();
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: _QueueStrip(count: n, onClear: _client.clearQueue),
-            );
-          },
-        ),
+        if (_client.hasPausedSubmissions)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text('补发的消息将在下次发送时一起处理。', style: ondraText(12, color: s.ink60)),
+          ),
       ],
     );
     final body = Padding(
@@ -1677,15 +1642,13 @@ class _RailComposerState extends State<_RailComposer> {
                 const SingleActivator(
                   LogicalKeyboardKey.enter,
                   meta: true,
-                ): () =>
-                    _submitWithPolicy(!_normalIsSteer),
+                ): _submit,
                 // Windows/Linux 的键盘没有 ⌘；设置文案写的是 Cmd/Ctrl，
                 // 绑定却只认 meta，于是关掉回车发送后 Ctrl+Enter 什么都不做。
                 const SingleActivator(
                   LogicalKeyboardKey.enter,
                   control: true,
-                ): () =>
-                    _submitWithPolicy(!_normalIsSteer),
+                ): _submit,
                 if (_enterSend) ...{
                   const SingleActivator(LogicalKeyboardKey.enter, shift: true):
                       _insertNewline,
@@ -1695,6 +1658,7 @@ class _RailComposerState extends State<_RailComposer> {
               },
               child: TextField(
                 controller: _controller,
+                onChanged: (_) => _client.typing(),
                 focusNode: _focus,
                 minLines: 1,
                 maxLines: mobile
@@ -1860,68 +1824,6 @@ class _AttachmentStrip extends StatelessWidget {
               ],
             ),
           ),
-      ],
-    );
-  }
-}
-
-/// 排队中的话：一行浅色提示 + 一个「撤掉」。
-///
-/// 形状与附件行一致（药丸 + 小字 + 一颗叉），因为它们是同一类东西：
-/// 「已经交给你、但还没真正发出去的内容」。用两套样式会让人以为
-/// 附件是附件、排队是别的什么状态。
-class _QueueStrip extends StatelessWidget {
-  const _QueueStrip({required this.count, required this.onClear});
-
-  final int count;
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = OndraSkin.of(context);
-    if (ondraIsMobile) {
-      return Row(
-        children: [
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              t('有 {n} 条消息排队中', {'n': count}),
-              style: ondraText(14, color: s.ink80),
-            ),
-          ),
-          TextButton(onPressed: onClear, child: const Text('清空队列')),
-        ],
-      );
-    }
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          padding: const EdgeInsets.fromLTRB(9, 4, 5, 4),
-          decoration: BoxDecoration(
-            // 比附件行更淡：它是「还在等」的状态，不该比内容本身更抢眼。
-            color: s.lineFaint.withValues(alpha: 0.5),
-            borderRadius: BorderRadius.circular(OndraRadius.pill),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '$count 句排队中，本轮结束后依次发送',
-                style: ondraText(11, color: s.ink60, height: 15 / 11),
-              ),
-              const SizedBox(width: 3),
-              OndraPressable(
-                radius: OndraRadius.pill,
-                onTap: onClear,
-                child: Padding(
-                  padding: const EdgeInsets.all(2),
-                  child: Glyph(Glyphs.close, size: 11, color: s.ink30),
-                ),
-              ),
-            ],
-          ),
-        ),
       ],
     );
   }

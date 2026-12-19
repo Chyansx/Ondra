@@ -133,21 +133,6 @@ const List<OndraSettingSpec> ondraSettingSpecs = [
   // 声音播放。挂一个可拨但永不生效的开关比没有更糟。
   // ── 对话 ────────────────────────────────────────────────────────────────
   OndraSettingSpec(
-    key: 'dialog.busySend',
-    label: '繁忙时的发送行为',
-    description: '智能体运行时 Enter 键和发送按钮的行为；⌘/Ctrl Enter 使用另一行为',
-    mobileText: (
-      label: '回复时再发消息',
-      description: '排队会等本次回复结束。插话会停止当前回复，立即发送新消息。',
-    ),
-    kind: OndraSettingKind.choice,
-    defaultValue: 'queue',
-    options: [
-      OndraSettingOption('queue', '排队发送'),
-      OndraSettingOption('steer', '插话发送'),
-    ],
-  ),
-  OndraSettingSpec(
     key: 'dialog.enterSend',
     label: '回车发送',
     description: '关掉后用 ⌘/Ctrl Enter 发送，回车换行',

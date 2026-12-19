@@ -18,6 +18,8 @@ import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-memory/ui/memory_source_
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ondra-persona/ui/persona_client.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ui/profile_config_io.dart';
 
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/reply_window.dart';
+
 import 'support/desktop_role_fixture.dart';
 import 'support/role_bundle.dart';
 
@@ -69,6 +71,7 @@ void main() {
     final transports = <String, StdioDshTransport>{};
     final inbox = RoleInbox();
     final [a, b, c, d, e] = _ids;
+    final extra = '补充〔$b/1〕';
     var now = DateTime.now();
     late DesktopModelPool pool;
     DesktopChats? running;
@@ -197,6 +200,10 @@ void main() {
       }
       if (id != a) expect(prompt, contains('【$id】'));
       if (turn > 1) expect(prompt, contains(_note(id, 1)));
+      if (turn == 1) {
+        expect(jsonEncode(users), id == b ? contains(extra) : isNot(contains(extra)));
+      }
+      expect(prompt, isNot(contains('ondraSentAt')));
       received.add(note);
       inFlight++;
       if (inFlight > peak) peak = inFlight;
@@ -370,9 +377,12 @@ void main() {
     await until(() => received.contains(_note(a, 1)));
     final second = await switchTo(b);
     await checkSchedule(b);
-    final turnB = send(second, b, 1);
-    await until(() => received.contains(_note(b, 1)));
+    // Leave B during its quiet window. The two bubbles stay with B even
+    // though C is the foreground character when its first prompt is made.
+    final turnB = second.send(_note(b, 1), wait: ReplyWait.brief);
+    expect(await second.send(extra, wait: ReplyWait.brief), SendOutcome.queued);
     final third = await switchTo(c);
+    await until(() => received.contains(_note(b, 1)));
     await saveSchedule(c);
     final turnC = send(third, c, 1);
     await until(() => pool.hasRequests(c));
@@ -381,7 +391,8 @@ void main() {
     final switching = switchTo(d);
     expect((await personas.switchTo(e)).ok, isFalse);
     gates[_note(b, 1)]!.complete();
-    await Future.wait([turnB, turnC]);
+    await Future.wait([turnB.then((outcome) => expect(outcome, SendOutcome.sent)), turnC]);
+    expect(second.messages.last.text, _reply(b, 1));
     final fourth = await switching;
     expect(first.busy, isTrue);
     gates[_note(a, 1)]!.complete();
@@ -437,7 +448,12 @@ void main() {
         }
         await checkSchedule(id);
         expect(client.messages.map((m) => m.text), [
-          for (var n = 1; n < turn; n++) ...[_note(id, n), _reply(id, n)],
+          for (var n = 1; n < turn; n++) ...[
+            _note(id, n),
+            if (id == b && n == 1) extra,
+            _reply(id, n),
+            if (id == e && n == 1) ...[_note(e, 99), '上次未收到回复，未自动重发。'],
+          ],
         ]);
         expect(inbox[id].unread, 0);
         await send(client, id, turn);
@@ -481,7 +497,9 @@ void main() {
       expect(row[1]['sessionId'], sessions[id]);
       if (text != _note(e, 99)) delivered.add(text);
     }
-    expect(delivered, unorderedEquals(expected));
+    expect(delivered, unorderedEquals([
+      for (final note in expected) note == _note(b, 1) ? '$note\n$extra' : note,
+    ]));
     if (stress) {
       await _checkPrivateMemories('$root/user/ondra.db');
       for (final (label, values) in [('hot', hot), ('cold', cold)]) {

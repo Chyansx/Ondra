@@ -118,6 +118,25 @@ void main() {
         '',
       );
 
+  test('重连读取消息间隔，关闭夜间放慢时不受本机时钟影响', () async {
+    final dshHome = '${fixture.home.path}/timing';
+    final transport = fixture.transport(dshHome: dshHome);
+    final patch = File('$dshHome/profiles/ondra/cordis.patch.yml');
+    for (final (speed, ms) in [(12, 150), (6, 300), (3, 600), (8, 225)]) {
+      patch.writeAsStringSync('''
+- insert:
+    - id: ondra-rhythm
+      name: '@ondra/cordis-plugin-ondra-rhythm'
+      config:
+        charsPerSecond: $speed
+        nightEnabled: false
+''');
+      await transport.connect();
+      expect(transport.gapBeforeBubble.inMilliseconds, ms);
+      await transport.close();
+    }
+  });
+
   test('桌面内核的多步回复按正文块逐条显示，重开保持同样的气泡', () async {
     final history = MemoryChatHistoryStore();
     final client = ChatClient(transport: fixture.transport(), history: history);

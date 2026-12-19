@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ondra/app/keychain.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-chat/ui/reply_window.dart';
 import 'package:ondra/design/dialog.dart';
+import 'package:ondra/design/primitives.dart' show OndraSwitch;
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-plugins/ui/plugin_config_catalog.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-plugins/ui/plugin_config_dialog.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ui/profile_config_io.dart';
@@ -38,7 +40,7 @@ void main() {
     temp.deleteSync(recursive: true);
   });
 
-  testWidgets('分条配置校验范围并原子写入多个字段，保留其他插件', (tester) async {
+  Future<void> rhythm(WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -49,22 +51,81 @@ void main() {
         ),
       ),
     );
-    final max = find.widgetWithText(TextField, '最多分几条');
-    final size = find.widgetWithText(TextField, '每条目标字数');
-    await tester.enterText(max, '42');
-    await tester.enterText(size, '24');
-    await tester.tap(find.text('保存'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('1–4'), findsOneWidget);
-    expect(readPluginConfigField('ondra-rhythm', 'maxCharsPerMessage'), '40');
+  }
 
-    await tester.enterText(max, '2');
-    await tester.tap(find.text('保存'));
+  Future<void> choose(WidgetTester tester, String label) async {
+    final option = find.text(label);
+    await tester.ensureVisible(option);
+    await tester.tap(option);
     await tester.pumpAndSettle();
+  }
+
+  bool selected(WidgetTester tester, String label) => tester
+      .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, label))
+      .selected;
+
+  testWidgets('等待、分条和显示间隔一起保存，错误输入不写半份配置', (tester) async {
+    await rhythm(tester);
+    expect(selected(tester, '稍等 2 秒'), isTrue);
+    expect(selected(tester, '4 条'), isTrue);
+    expect(selected(tester, '适中'), isTrue);
+    final size = find.widgetWithText(TextField, '每条目标字数');
+    expect(size, findsNothing);
+    await choose(tester, '耐心等 5 秒');
+    await choose(tester, '2 条');
+    await choose(tester, '慢');
+    await choose(tester, '高级设置');
+    await tester.enterText(size, '9');
+    await choose(tester, '保存');
+    expect(find.textContaining('10–120'), findsOneWidget);
+    expect(ReplyWait.read(), ReplyWait.brief);
+    expect(readPluginConfigField('ondra-rhythm', 'maxCharsPerMessage'), '40');
+    await tester.enterText(size, '24');
+    await choose(tester, '保存');
+    expect(ReplyWait.read(), ReplyWait.patient);
     expect(readPluginConfigField('ondra-rhythm', 'maxMessages'), '2');
     expect(readPluginConfigField('ondra-rhythm', 'max-messages'), isNull);
+    expect(readPluginConfigField('ondra-rhythm', 'charsPerSecond'), '3');
     expect(readPluginConfigField('ondra-rhythm', 'maxCharsPerMessage'), '24');
     expect(readPluginConfigField('bot-wechat-claw', 'note'), 'keep');
+  });
+
+  testWidgets('原先关闭分条的用户继续整条，开启时同步旧开关并保留自定义速度', (tester) async {
+    profile.writeAsStringSync(
+      profile.readAsStringSync().replaceFirst(
+        'max-messages: 4',
+        'enable: false\n        maxMessages: 4\n        charsPerSecond: 8',
+      ),
+    );
+    await rhythm(tester);
+    expect(selected(tester, '整条'), isTrue);
+    expect(find.text('消息间隔'), findsNothing);
+    expect(find.text('高级设置'), findsNothing);
+    await choose(tester, '3 条');
+    expect(selected(tester, '适中'), isTrue);
+    await choose(tester, '立即');
+    await choose(tester, '保存');
+    expect(ReplyWait.read(), ReplyWait.immediate);
+    expect(readPluginConfigField('ondra-rhythm', 'enable'), 'true');
+    expect(readPluginConfigField('ondra-rhythm', 'maxMessages'), '3');
+    expect(readPluginConfigField('ondra-rhythm', 'charsPerSecond'), '8');
+  });
+
+  testWidgets('关闭夜间放慢会隐藏时段，关闭分条不会误改等待', (tester) async {
+    await rhythm(tester);
+    await choose(tester, '高级设置');
+    final night = find.widgetWithText(TextField, '深夜开始');
+    expect(night, findsOneWidget);
+    final toggle = find.byType(OndraSwitch);
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(night, findsNothing);
+    await choose(tester, '整条');
+    await choose(tester, '保存');
+    expect(readPluginConfigField('ondra-rhythm', 'enable'), 'false');
+    expect(readPluginConfigField('ondra-rhythm', 'maxMessages'), '1');
+    expect(ReplyWait.read(), ReplyWait.brief);
   });
 
   testWidgets('主动联系频率写入档位和间隔，保留独立的免打扰设置', (tester) async {
