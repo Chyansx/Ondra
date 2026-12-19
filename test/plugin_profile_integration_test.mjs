@@ -1254,6 +1254,65 @@ test('real agent reads the outcome and ordered history of a multi-batch event af
     } finally { await handle.dispose(); }
 });
 
+test('real agent uses event annotations from the same graph after SQLite restart', async () => {
+    const {annotated} = JSON.parse(fs.readFileSync(new URL('./support/event_annotations_photo.json', import.meta.url)));
+    const requests = [], extractions = [], errors = [];
+    const sessionId = 'event-annotations';
+    async function boot() {
+        const h = await eventHarness();
+        h.ctx.provide('magpie', {available:true, async complete(request) {
+            extractions.push(request);
+            return {text:JSON.stringify({facts:annotated})};
+        }});
+        await h.plugin('store-sqlite',{path:path.join(home,'event-annotations.sqlite')});
+        for (const name of ['config-schema','persona-loader','persona-core','memory-core','memory-graph','memory-pool',
+            'memory-extract','memory-dedupe','memory-recall','prompt-inject','inject-dedupe'])
+            await h.plugin(name,name==='memory-graph'?{'event-annotations':true}:{});
+        await h.plugin('memory-intake',{batchSize:annotated.length});
+        return h;
+    }
+    const first = await boot();
+    const historyOwner = {sessionId,personaId:first.ctx.get('ondra-memory-core').ownerKey};
+    const startAt = Date.now()-3600000;
+    for (const [i,fact] of annotated.entries()) {
+        await first.ctx.get('ondra-memory-intake').ingest({turnId:'photo-'+i,historyOwner,at:startAt+i*5000,
+            lines:[{role:'user',text:fact.evidence[0].quote}]},5000);
+    }
+    assert.equal(extractions.length,1);
+    assert.match(extractions[0].system,/同一条经历只写一次/);
+    await first.ctx.fiber.dispose();
+    contexts.splice(contexts.indexOf(first.ctx),1);
+    const h = await boot();
+    class Fixture extends LlmAdapter {
+        stream(request) { requests.push(request); return textStream('好。'); }
+    }
+    h.ctx.llm.registerAdapter(['fixture'],new Fixture());
+    h.ctx.on('agent/error',({error})=>errors.push(error));
+    const handle = await h.ctx.agents.create({sessionId,agentOptions:{provider:'fixture',model:'local-only'}});
+    try {
+        for (const [query,expected] of [
+            ['摄影比赛最后什么结果？',[0,2]],
+            ['从头讲讲摄影比赛的经过',[0,1,2]],
+            ['摄影比赛时我和小林吵架，后来怎么样了？',[1,3]],
+            ['我和小林的关系是怎么变的？',[1,3,4,5]],
+            ['上次我说小林怎么样了？',[5]],
+        ]) {
+            handle.agent.send(user(query),'next-turn',true);
+            await handle.agent.whenIdle();
+            await new Promise(resolve=>setImmediate(resolve));
+            assert.deepEqual(errors,[]);
+            const current = requests.at(-1).messages.findLast(m=>m.source?.kind==='runtime-context');
+            const body = current?.content.map(b=>b.text).join('\n') ?? '';
+            const found = annotated.flatMap((f,i)=>body.includes(f.text)?[i]:[]).sort((a,b)=>
+                body.indexOf(annotated[a].text)-body.indexOf(annotated[b].text));
+            assert.deepEqual(found,expected,query+'\n'+body);
+            assert.doesNotMatch(body,/peerRef|alsoIn|[0-9a-f]{8}-[0-9a-f]{4}-/);
+        }
+        assert.equal(extractions.length,1);
+        assert.equal(requests.length,5);
+    } finally { await handle.dispose(); }
+});
+
 test('real agent loop claims input, assembles persona/recall and commits only filtered output', async () => {
     const h = await harness();
     for (const name of ['dsh-agent', 'dsh-session', 'dsh-session-projection', 'dsh-system-prompt', 'dsh-tools', 'dsh-tool-executor-native', 'dsh-llm', 'dsh-agent-loop']) await h.core(name);

@@ -13,8 +13,12 @@
 // Include the integrated profile (dcd05ae) and life builds through f25a5de on either line ending.
 // Also recognize unmodified persona and dialogue files from b5f6a34.
 // Include the local c594c45 profile when retiring the attachment preferences.
+// Recognize unchanged PR #13 files (05a312a) before optional event annotations.
 // SHA-256 of their UTF-8 source with LF line endings.
 const legacyPluginHashes = <String, Set<String>>{
+  'node_modules/@ondra/cordis-plugin-ondra-memory-graph/lib/settings.js': {
+    'e3db882aa93f5fc8674b9e4be7c5c32025ba55f05a7e357161787287f4894834',
+  },
   'node_modules/@ondra/cordis-plugin-ondra-asr/lib/cloud.js': {
     '26a981119b8358067e2e12df62942b585aa0534ff522dbf5496f25d1e1e24676',
     '985d2131b22ca266ffe207a12f120bf0cccc174cd6d59daf21edd294b1b9116a',
@@ -160,6 +164,7 @@ const legacyPluginHashes = <String, Set<String>>{
     '5c1b6e1cd9d07484a969f2af16c1f1725232bede607c22a361ca73f15498a6e0',
   },
   'node_modules/@ondra/cordis-plugin-ondra-memory-extract/lib/parse.js': {
+    '7923ee05057a7eb10000be46ccbe1e3802c215fbd168d5370adfc8128cbe88a2',
     '1843b8bfe3966291979dc0067625ab4c69f4731de64def5bd2e494123a688af6',
     '6a796efad59de7e96b70c2df1f4d7f0eea465274af9fe7e3d5e70da3dadb3003',
     '3654abd8b3f28bbc06bfc3fab1a736dd6894772520b5e10b1fe8919a4f4a3791',
@@ -169,6 +174,7 @@ const legacyPluginHashes = <String, Set<String>>{
     'ad7dcb3dcdb5158aa41829ca29e716f6c302e8249184b4799e27521bfd259958',
   },
   'node_modules/@ondra/cordis-plugin-ondra-memory-extract/lib/prompt.js': {
+    '0ca40bbd93fb939d2acf4725dcac9cd85e120d30894e47850ab466b751a83bb3',
     '2128dd19f484379e9917b1da9747c10148a8479f58f268e7eb1553069b811fe3',
     '6b18eeec497fd070688f0a6d2c9ab5bb891efa93bf7ab87ce292533112cc88d9',
     '7f9175ee58a1f1de975a4ea1fe57b018fc1e042bde7ad1a3262c31061fd6bd01',
@@ -182,6 +188,7 @@ const legacyPluginHashes = <String, Set<String>>{
     'd93ccd83a1bb9d11c9a8ffc77c1ba6b0e043bc7da8d0d96a439391baff471b8b',
   },
   'node_modules/@ondra/cordis-plugin-ondra-memory-extract/lib/service.js': {
+    '201482688c1901306e14201d6e9237b8d1114be66d20fdf789ca69d728535859',
     'eba0045ea8347041ed4d241441a49ce4010967a27e012f1cc09b7cbb4f927ed1',
     'ece04848e485a2811a838fa52bb5cc592b7419f6e796c5e97006e6cd7ee52ae8',
     'd16b8d96aaaf97bd095e9d56c07bd71ba3c0aba8673201aadca837be290acbd5',
@@ -203,6 +210,7 @@ const legacyPluginHashes = <String, Set<String>>{
     '2e662d5a5b7417811a0497ef580eaa3d06182d7ea08eb3e709f2184b9a78d555',
   },
   'node_modules/@ondra/cordis-plugin-ondra-memory-intake/lib/index.js': {
+    '6c2a9776110fddf2829b01b74649c54ea664932bf10f5be95d2bd0cc0b9d6d38',
     '997bea4ee3c0d33704dbe27379333937bec905345773030c4c54164182275682',
     '89d020de66027aba08824d84b4edcc6ab4d3fe355bb8fa23ac47d4d4d913eaa9',
     '468d3ebc743f3ad5861305eb1f2b5334ef9e5f242725dcd6b5eccdfddf6bfbbd',
@@ -420,6 +428,7 @@ const legacyPluginHashes = <String, Set<String>>{
     'fd8826139da4353a64e0d0f7e8560d0b5b410836adb7995a23a58aee4360d5c8',
   },
   'node_modules/@ondra/cordis-plugin-ondra-inject-dedupe/lib/service.js': {
+    '2480808090a4322e4627654450e4094966d730dae7101a9fc2da66b53582468e',
     '43625231e8e4d73ee683e63f038854056088f886d6739ee6ff0d11efeb16ad15',
     '664cb4ae454043293138d7139086294520278e975d087e1789c5fb74f75b957d',
     '0b2aacdf1f54348e849bd79be3df6b096c314219622221ab3d003169d6568443',
@@ -496,6 +505,7 @@ const legacyPluginHashes = <String, Set<String>>{
     'ee7b5c625d8697a9ef07bd772569df6df36b8134b2eeaf47108d35451b0fb284',
   },
   'node_modules/@ondra/cordis-plugin-ondra-memory-recall/lib/service.js': {
+    '383545daa2f655f978daf41a89df0dcee5ff6f11cc07d40f49fa8b965e404e9d',
     'f0ce497251cb2ada9c7b332e807b3cef67a7e3ee114a4aea0e8d3c159a043e43',
     'f19e8ce951852e27f62ba89e341fa69367c008f3809237df2fb6c0f74cef4974',
     'bdbe517c40d1e9a3dee087042a61095a5bb1a78b668ee79720fd62fa0a54db27',
@@ -512,6 +522,7 @@ const legacyPluginHashes = <String, Set<String>>{
     'c4d99aa8965b16e75a5c675477d2ebf651fcfdb2681cbc61e0243abed50a180c',
   },
   'node_modules/@ondra/cordis-plugin-ondra-prompt-inject/lib/blocks.js': {
+    '81684f2eead13e0ff3788260255a6a449ea7b4827bd5b49c0ee244aad25bf2df',
     'c9bbcef290dcafd2f9e98aad734f71c42a5b40bf04906d1b142319c674420c32',
     'f5e979c332c9672af89c8deb77a8ecafdc844210ac691aa6d8479e1468b8627a',
     '22763d538e421d5b5b45d9fb9acfadfbab29990ad51af85fa6de89815cb43bb8',
@@ -525,6 +536,7 @@ const legacyPluginHashes = <String, Set<String>>{
     '196e9670d78bfc75e6f0f35d748c5484015a2e1d2016355730971c72704ed199',
   },
   'node_modules/@ondra/cordis-plugin-ondra-prompt-inject/lib/service.js': {
+    '03131dee8cb79c06828d878fb9f00acfd84df3c2a2d4174e9671073443399c01',
     'e807b4bb76412b3c0ea5ed199b8e6c413dff8e91bd5180c1404d5e9642c5f020',
     'd583a9abfba50eceae3eb1b19288b132f6f3cc3f885818db87f29d4d4359bdfb',
     '3195883ed2830cbe6697a1dc857a6ab09e3edc19b3e23669983a3d64f44cad3b',
@@ -663,9 +675,11 @@ const legacyPluginHashes = <String, Set<String>>{
     'e79496c6ab263412781f59193a639793ec69f6d466bf94daef1af99f5d496f77',
   },
   'node_modules/@ondra/cordis-plugin-ondra-memory-graph/lib/index.js': {
+    '5d126a038f5f378fe9c0063a1d871dcf1291684e106d23334e5c3dc319b8fb21',
     'ae4dd098a2a1196aebd410e273d94399c3cd220e07f4f0dbb83285b738ec10f7',
   },
   'node_modules/@ondra/cordis-plugin-ondra-memory-graph/lib/schema.js': {
+    '8caa8141f7cf836a0df38673172e0635e5a45027785cea544bdcaa7edb8861d7',
     '0ab59b1eba5923a25bc52bd72146bff8ebbfa0880121730e18e757c9c945b2c7',
   },
   'node_modules/@ondra/cordis-plugin-ondra-memory-recall/lib/history-window.js': {
@@ -685,9 +699,11 @@ const legacyPluginHashes = <String, Set<String>>{
     '4108f96cc3766663d717a3e8546ac0b495f2baef8948235bc1bf9fcf6f2a8011',
   },
   'node_modules/@ondra/cordis-plugin-ondra-memory-graph/lib/events.js': {
+    'af6744c0c092f71fef710360c12df3d8c2aaed13b4ce8688a1fd0d7a71a00f22',
     '61a00dcd16879e1f13a8bcc0a76a9626b21af0d01b8ea61b00944626b784f49d',
   },
   'node_modules/@ondra/cordis-plugin-ondra-memory-recall/lib/event-query.js': {
+    'a7bee20167a81e79c90f2f82395cef7b0e992ee8601b7d9c55a1a1a21d442f5a',
     '9f72eda3c68046a000a51c6258d5207e3dea7cb6bee65b2edf8fc9291ca0d7ba',
     'ac2a9e2ef9a3608337f4f908432457bf5421d78cd5c5e255cf0cef7fd01c07c1',
   },

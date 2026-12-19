@@ -3,13 +3,7 @@ import { test } from 'node:test'
 import { pipeline, candidate } from './support/memory_pipeline.mjs'
 import { apply as graph } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-graph/lib/index.js'
 import { apply as pool } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-pool/lib/index.js'
-import { apply as humanlike } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-humanlike/lib/index.js'
-import { apply as recognition } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-recognition/lib/index.js'
-import { apply as decay } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-decay/lib/index.js'
-import { apply as recall } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-memory-recall/lib/index.js'
-import { apply as ledger } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-inject-dedupe/lib/index.js'
-import { Injection } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-prompt-inject/lib/service.js'
-import { completeConfig as injectConfig } from '../plugin-profile/node_modules/@ondra/cordis-plugin-ondra-prompt-inject/lib/settings.js'
+import { conversation, send } from './support/memory_conversation.mjs'
 
 const day = 86400000
 const setup = ({ctx}) => { graph(ctx,{}); pool(ctx,{}) }
@@ -155,23 +149,6 @@ test('模型不能越过已发送的编号、主体、会话和版本，亦不�
     assert.ok(h.core.listFacts().some(r=>r.sourceRawId===sent.rawId),stop+' '+JSON.stringify(h.warnings))
   }
 })
-
-function conversation(args) {
-  const {ctx,log,now}=args
-  ctx.inject=(keys,fn)=>{ if(keys.every(key=>ctx.get(key))) return fn(ctx) }
-  setup(args)
-  for(const install of [humanlike,recognition,decay,recall]) install(ctx,{})
-  const sources=Object.fromEntries(['prospective','audit','core','recall','humanlike','decay','pool']
-    .map(name=>[name,()=>ctx.get('ondra-memory-'+name)]))
-  ctx.provide('ondra-prompt-inject',new Injection({sources,log,now,settings:injectConfig({})}))
-  ledger(ctx,{})
-}
-function send(h,query,opts={}) {
-  const ledger=h.ctx.get('ondra-inject-dedupe')
-  const batch=ledger.begin({query,at:h.now(),conversationId:'room',...opts})
-  assert.equal(ledger.commit(batch.batchId).ok,true)
-  return batch.text
-}
 
 test('同句的心情到期或被接替，面试仍能续接录用和入职，不再借用整句与检索别名',async t=>{
   const first='上午去青禾设计院面试，脑子现在还是木的。'
