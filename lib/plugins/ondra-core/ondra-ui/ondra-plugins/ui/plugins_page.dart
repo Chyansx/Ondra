@@ -13,6 +13,7 @@ import '../../ondra-developer/ui/inspection_views.dart';
 import './plugin_config_catalog.dart';
 import './plugin_config_dialog.dart';
 import './plugin_display_names.dart';
+import './plugin_options.dart';
 import './plugins_client.dart';
 import './profile_plugins.dart';
 import '../../../../../design/dialog.dart';

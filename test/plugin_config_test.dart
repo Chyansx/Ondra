@@ -8,6 +8,7 @@ import 'package:ondra/design/dialog.dart';
 import 'package:ondra/design/primitives.dart' show OndraSwitch;
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-plugins/ui/plugin_config_catalog.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-plugins/ui/plugin_config_dialog.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-plugins/ui/plugin_options.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-settings/ui/profile_config_io.dart';
 
 void main() {
@@ -126,6 +127,27 @@ void main() {
     expect(readPluginConfigField('ondra-rhythm', 'enable'), 'false');
     expect(readPluginConfigField('ondra-rhythm', 'maxMessages'), '1');
     expect(ReplyWait.read(), ReplyWait.brief);
+  });
+
+  testWidgets('引导和设置共用分条上限，重新开启会保留多条偏好并解除整条限制', (tester) async {
+    expect(setReplySplitting(false).ok, isTrue);
+    expect(replyMessageLimit, 1);
+    expect(setReplySplitting(true).ok, isTrue);
+    expect(replyMessageLimit, 4);
+
+    await rhythm(tester);
+    expect(selected(tester, '4 条'), isTrue);
+    await choose(tester, '耐心等 5 秒');
+    await choose(tester, '整条');
+    await choose(tester, '保存');
+    expect(replyMessageLimit, 1);
+
+    expect(setReplySplitting(true).ok, isTrue);
+    expect(replyMessageLimit, 3);
+    expect(readPluginConfigField('ondra-rhythm', 'enable'), 'true');
+    expect(readPluginConfigField('ondra-rhythm', 'maxMessages'), '3');
+    expect(readPluginConfigField('ondra-rhythm', 'max-messages'), isNull);
+    expect(ReplyWait.read(), ReplyWait.patient);
   });
 
   testWidgets('主动联系频率写入档位和间隔，保留独立的免打扰设置', (tester) async {

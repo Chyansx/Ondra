@@ -126,6 +126,13 @@ class PluginConfigSpec {
   final PluginField? toggle;
 }
 
+const replyMessageLimitField = PluginField.choice('max-messages', '回复分条上限', 3, {
+  '1': '整条',
+  '2': '2 条',
+  '3': '3 条',
+  '4': '4 条',
+});
+
 /// Desktop-facing controls. Engine internals and maintenance knobs stay in the profile.
 const pluginConfigCatalog = <String, PluginConfigSpec>{
   'ondra-diary': PluginConfigSpec(
@@ -144,12 +151,7 @@ const pluginConfigCatalog = <String, PluginConfigSpec>{
       'brief': '稍等 2 秒',
       'patient': '耐心等 5 秒',
     }),
-    PluginField.choice('max-messages', '回复分条上限', 3, {
-      '1': '整条',
-      '2': '2 条',
-      '3': '3 条',
-      '4': '4 条',
-    }),
+    replyMessageLimitField,
     PluginField.choice('chars-per-second', '消息间隔', 6, {
       '12': '快',
       '6': '适中',

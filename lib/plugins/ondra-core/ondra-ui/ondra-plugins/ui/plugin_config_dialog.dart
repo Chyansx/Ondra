@@ -12,31 +12,7 @@ import '../../../../../design/text_i18n.dart';
 import '../../ondra-settings/ui/profile_config.dart';
 import 'plugin_config_catalog.dart';
 import 'plugin_config_files.dart';
-
-// 列表开关与详情表单共用同一套字段命名和迁移规则。
-String _camel(String key) =>
-    key.replaceAllMapped(RegExp(r'-([a-z])'), (m) => m[1]!.toUpperCase());
-
-String readPluginOption(String id, PluginField field) {
-  final key = _camel(field.key);
-  return readPluginConfigField(id, key) ??
-      (key == field.key ? null : readPluginConfigField(id, field.key)) ??
-      '${field.initial}';
-}
-
-({bool ok, bool changed, String? error}) savePluginOptions(
-  String id,
-  Map<String, Object?> edits, {
-  bool allowInactive = false,
-}) {
-  final canonical = <String, Object?>{};
-  for (final edit in edits.entries) {
-    final key = _camel(edit.key);
-    if (key != edit.key) canonical[edit.key] = null;
-    canonical[key] = edit.value;
-  }
-  return writePluginConfigFields(id, canonical, allowInactive: allowInactive);
-}
+import 'plugin_options.dart';
 
 class PluginConfigDialog extends StatefulWidget {
   const PluginConfigDialog({
@@ -67,12 +43,11 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
   bool get _split => _values['max-messages'] != '1';
 
   String _initialOption(PluginField field) {
+    if (_rhythm && field.key == replyMessageLimitField.key) {
+      return '$replyMessageLimit';
+    }
     final value = readPluginOption(widget.id, field);
     if (!_rhythm || field.kind != PluginValueKind.choice) return value;
-    if (field.key == 'max-messages' &&
-        readPluginConfigField(widget.id, 'enable') == 'false') {
-      return '1';
-    }
     if (field.key == 'chars-per-second') {
       // Map older exact values to a label, but leave the original profile
       // untouched until this particular preference is changed.
@@ -158,9 +133,6 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
         } on FormatException catch (error) {
           throw FormatException('${field.label}：${error.message}');
         }
-      }
-      if (_rhythm && edits.containsKey('max-messages')) {
-        edits['enable'] = _split;
       }
       final endpoint = widget.spec.endpointKey;
       final endpointChanged =
