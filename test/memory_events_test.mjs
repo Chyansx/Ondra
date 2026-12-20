@@ -296,13 +296,18 @@ test('同一轮问联赛和借鞋，两件事的结果都能直接命中，不�
         candidate(text,text,i,{purpose:'episode',event:{ref,stage}}))})})
     for (const [text] of lines) await h.say(text)
     assert.equal(eventsOf(h).length,2)
-    for (const query of [a+b,a+'\n'+b,b+'\n'+a]) {
+    for (const query of [a+b,a+'\n'+b,b+'\n'+a,'联赛和球鞋后来怎么样了？',
+      '飞盘联赛结果呢？小满的球鞋呢？','飞盘联赛怎么样了？\n球鞋呢？']) {
       h.boot()
       const reply=send(h,query)
       assert.match(reply,/进了四强/)
       assert.match(reply,/球鞋还给我了/)
       assert.equal(send(h,'后来呢？'),'')
     }
+    h.boot()
+    const single=send(h,'飞盘联赛时我借给小满的球鞋后来怎么样了？')
+    assert.match(single,/球鞋还给我了/)
+    assert.doesNotMatch(single,/进了四强/)
     assert.equal(h.requests.length,1)
   }
 })
