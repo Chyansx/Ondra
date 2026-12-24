@@ -1,8 +1,10 @@
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 
 import '../../../../../app/data_maintenance.dart';
+import '../../../../../app/i18n.dart' show t;
 import '../../../../../app/keychain.dart';
 import '../../../../../app/model_api_connection_stub.dart'
     if (dart.library.io) '../../../../../app/model_api_connection_io.dart';
@@ -25,13 +27,21 @@ import 'onboarding_permission_platform.dart';
 /// 每个步骤只写自己负责的那部分；完成标记仍由 [OnboardingGate] 写入，
 /// 所以中途退出不会把「还没配完」误记成「已经引导过」。
 class DefaultOnboardingActions implements OnboardingActions {
-  const DefaultOnboardingActions();
+  const DefaultOnboardingActions({this.seedHome, this.dshHome});
+
+  /// 仅测试与离线工具使用：把种子与模型补丁定向到临时目录。
+  final String? seedHome;
+  final String? dshHome;
 
   static const String _channelKey = 'onboarding.channel';
+  static const String _stepKey = 'onboarding.step';
+  static const String _pendingKey = 'onboarding.pending-apply';
+  static const bool _externalAvailable = !kIsWeb;
+  static const String _externalUnavailableReason = '浏览器预览不能保存聊天通道凭据，请在桌面端完成接入。';
 
   @override
   Future<OnboardingDefaults> loadDefaults() async {
-    if (!kIsWeb) seedRuntimeProfile();
+    if (!kIsWeb) seedRuntimeProfile(dshHome: seedHome);
     try {
       await personaClient.load();
     } catch (_) {
@@ -41,7 +51,7 @@ class DefaultOnboardingActions implements OnboardingActions {
 
     ModelApiConnection? model;
     try {
-      model = ModelApiConnection.load();
+      model = ModelApiConnection.load(dshHome);
     } catch (_) {
       model = null;
     }
@@ -81,7 +91,12 @@ class DefaultOnboardingActions implements OnboardingActions {
       readProfileConfigField('persona-vars', 'tone-level') ??
           readPref('onboarding.tone-level'),
     );
-    final channel = readPref(_channelKey);
+    final savedChannel = readPref(_channelKey);
+    final channel =
+        _externalAvailable || savedChannel == 'local' || savedChannel.isEmpty
+        ? savedChannel
+        : 'local';
+    final savedStep = int.tryParse(readPref(_stepKey)) ?? 0;
 
     return OnboardingDefaults(
       personaName: active.name,
@@ -106,6 +121,11 @@ class DefaultOnboardingActions implements OnboardingActions {
       apiKeyConfigured: keyConfigured,
       channelValues: channelValues,
       channelSecretsConfigured: secrets,
+      initialStep: savedStep.clamp(0, 4),
+      externalChannelsAvailable: _externalAvailable,
+      externalChannelsUnavailableReason: _externalAvailable
+          ? ''
+          : _externalUnavailableReason,
     );
   }
 
@@ -123,17 +143,21 @@ class DefaultOnboardingActions implements OnboardingActions {
       basics.relationId,
       basics.relationCustom.trim(),
     );
-    if (basics.relationId == 'custom' && !choice.valid) {
-      return const OnboardingActionResult.failure('请输入 1 到 16 个字的关系名称，只写身份。');
+    if (!choice.valid) {
+      return const OnboardingActionResult.failure('请选择有效的关系类型。');
     }
 
     writePref('onboarding.user-address', address);
     writePref('persona.nickname', nickname);
 
-    if (kIsWeb) return const OnboardingActionResult.ok();
-    final seed = seedRuntimeProfile();
+    if (kIsWeb) {
+      writePref(_stepKey, '1');
+      return const OnboardingActionResult.ok('浏览器预览不会写入本机档案；称呼和关系只保存在界面偏好里。');
+    }
+    final seed = seedRuntimeProfile(dshHome: seedHome);
     if (seed.targetPath == null) {
-      return const OnboardingActionResult.ok();
+      writePref(_stepKey, '1');
+      return const OnboardingActionResult.ok('本机档案尚未就绪，称呼和关系只保存了界面偏好。');
     }
 
     final errors = <String>[];
@@ -146,7 +170,7 @@ class DefaultOnboardingActions implements OnboardingActions {
       errors.add(addressResult.error ?? '称呼未保存');
     }
 
-    if (choice.valid && personaClient.packs.isNotEmpty) {
+    if (personaClient.packs.isNotEmpty) {
       final previous = personaClient.relation;
       if (previous.id != choice.id ||
           (choice.id == 'custom' && previous.custom != choice.custom)) {
@@ -157,9 +181,12 @@ class DefaultOnboardingActions implements OnboardingActions {
         if (!result.ok) errors.add(result.message);
       }
     }
-    return errors.isEmpty
-        ? const OnboardingActionResult.ok()
-        : OnboardingActionResult.failure(errors.join('；'));
+    if (errors.isNotEmpty) {
+      return OnboardingActionResult.failure(errors.join('；'));
+    }
+    writePref(_pendingKey, '1');
+    writePref(_stepKey, '1');
+    return const OnboardingActionResult.ok();
   }
 
   @override
@@ -171,20 +198,8 @@ class DefaultOnboardingActions implements OnboardingActions {
 
     var profileReady = false;
     if (!kIsWeb) {
-      final seed = seedRuntimeProfile();
+      final seed = seedRuntimeProfile(dshHome: seedHome);
       profileReady = seed.targetPath != null;
-    }
-
-    final errors = <String>[];
-    if (profileReady) {
-      final tone = writeProfileConfigFieldResult(
-        'persona-vars',
-        'tone-level',
-        details.toneLevel,
-      );
-      if (!tone.ok) errors.add(tone.error ?? '人格浓度未保存');
-      final rhythm = setReplySplitting(details.splitMessages);
-      if (!rhythm.ok) errors.add(rhythm.error ?? '分条回复设置未保存');
     }
 
     // 这两项已有设置页的真落点，走 SettingsClient 才能同步内核与偏好。
@@ -196,28 +211,50 @@ class DefaultOnboardingActions implements OnboardingActions {
       'emotion.expressLevel',
       details.emotionLevel,
     );
-    if (profileReady) {
-      if (!replyOk) {
-        errors.add(settingsClient.errorFor('dialog.replyLength') ?? '回复长度未保存');
-      }
-      if (!emotionOk) {
-        errors.add(
-          settingsClient.errorFor('emotion.expressLevel') ?? '情绪表达未保存',
-        );
-      }
+    if (!profileReady) {
+      writePref(_stepKey, '2');
+      return const OnboardingActionResult.ok(
+        kIsWeb ? '浏览器预览不会写入人设档案；浓度和分条回复只保存在界面偏好里。' : '本机档案尚未就绪，人设细节只保存了界面偏好。',
+      );
     }
-    return errors.isEmpty
-        ? const OnboardingActionResult.ok()
-        : OnboardingActionResult.failure(errors.join('；'));
+
+    final errors = <String>[];
+    final tone = writeProfileConfigFieldResult(
+      'persona-vars',
+      'tone-level',
+      details.toneLevel,
+    );
+    if (!tone.ok) errors.add(tone.error ?? '人格浓度未保存');
+    final rhythm = setReplySplitting(details.splitMessages);
+    if (!rhythm.ok) errors.add(rhythm.error ?? '分条回复设置未保存');
+    if (!replyOk) {
+      errors.add(settingsClient.errorFor('dialog.replyLength') ?? '回复长度未保存');
+    }
+    if (!emotionOk) {
+      errors.add(settingsClient.errorFor('emotion.expressLevel') ?? '情绪表达未保存');
+    }
+    if (errors.isNotEmpty) {
+      return OnboardingActionResult.failure(errors.join('；'));
+    }
+    writePref(_pendingKey, '1');
+    writePref(_stepKey, '2');
+    return const OnboardingActionResult.ok();
   }
 
   @override
   Future<OnboardingActionResult> selectChannel(String channelId) async {
+    if (!onboardingChannels.any((c) => c.id == channelId)) {
+      return const OnboardingActionResult.failure('没有找到这个通道。');
+    }
     final channel = onboardingChannelById(channelId);
+    if (channel.external && !_externalAvailable) {
+      return const OnboardingActionResult.failure(_externalUnavailableReason);
+    }
     writePref(_channelKey, channel.id);
     if (readPref(_channelKey) != channel.id) {
       return const OnboardingActionResult.failure('通道选择未保存。');
     }
+    writePref(_stepKey, '3');
     return const OnboardingActionResult.ok();
   }
 
@@ -225,77 +262,106 @@ class DefaultOnboardingActions implements OnboardingActions {
   Future<OnboardingActionResult> saveConnection(
     OnboardingConnection connection,
   ) async {
-    writePref('onboarding.model-mode', connection.modelMode);
-    writePref(_channelKey, connection.channelId);
-
     final errors = <String>[];
     var note = '';
-
-    if (connection.modelMode == 'custom') {
-      try {
-        final source = ModelApiConnection(
-          connection.baseUrl,
-          connection.modelId,
-        );
-        await source.save(connection.apiKey);
-        writePref('onboarding.api-base', source.baseUrl);
-        writePref('onboarding.api-model', source.modelId);
-      } on FormatException catch (error) {
-        errors.add(error.message);
-      } catch (error) {
-        errors.add('模型 API 未保存：$error');
-      }
-    } else if (!kIsWeb) {
-      try {
-        // 不管旧文件是否还能解析，选「自动来源」都意味着退回随包路由；
-        // 直接删除自定义覆盖，避免坏文件把用户卡在这一步。
-        ModelApiConnection.useAutomatic();
-      } catch (error) {
-        errors.add('未能恢复自动模型来源：$error');
-      }
-    }
+    _ChannelBackup? channelBackup;
 
     final channel = onboardingChannelById(connection.channelId);
     if (channel.external) {
       final pluginId = channel.pluginId!;
       final spec = pluginConfigCatalog[pluginId];
       if (spec == null) {
-        errors.add('没有找到 ${channel.name} 的配置说明。');
+        errors.add(t('没有找到 {name} 的配置说明。', {'name': t(channel.name)}));
       } else if (kIsWeb) {
-        errors.add('浏览器预览不能保存 ${channel.name} 通道凭据，请在桌面端完成。');
+        errors.add(
+          t('浏览器预览不能保存 {name} 通道凭据，请在桌面端完成。', {'name': t(channel.name)}),
+        );
       } else {
-        final seed = seedRuntimeProfile();
+        final seed = seedRuntimeProfile(dshHome: seedHome);
         if (seed.targetPath == null) {
-          errors.add('本机内核配置尚未就绪，暂时不能保存 ${channel.name} 通道凭据。');
+          errors.add(
+            t('本机内核配置尚未就绪，暂时不能保存 {name} 通道凭据。', {'name': t(channel.name)}),
+          );
+        } else if (!_hasChannelConfig(spec, connection)) {
+          note = t('通道选择已保存；还没有填写 {name} 凭据，可稍后在设置里补全。', {
+            'name': t(channel.name),
+          });
         } else {
-          final hasConfig = _hasChannelConfig(spec, connection);
-          if (!hasConfig) {
-            note = '通道选择已保存；还没有填写 ${channel.name} 凭据，可稍后在设置里补全。';
-          } else {
-            final result = await _saveChannelConfig(
-              pluginId: pluginId,
-              spec: spec,
-              connection: connection,
+          final outcome = await _saveChannelConfig(
+            pluginId: pluginId,
+            spec: spec,
+            connection: connection,
+          );
+          if (!outcome.result.ok) {
+            errors.add(
+              outcome.result.message ??
+                  t('{name} 通道未保存', {'name': t(channel.name)}),
             );
-            if (!result.ok) {
-              errors.add(result.message ?? '${channel.name} 通道未保存');
-            } else {
-              note = '${channel.name} 通道已保存，重启内核后生效。';
-            }
+          } else {
+            channelBackup = outcome.backup;
+            note = t('{name} 通道已保存，重启内核后生效。', {'name': t(channel.name)});
           }
         }
       }
     }
-
     if (errors.isNotEmpty) {
       return OnboardingActionResult.failure(errors.join('；'));
     }
+
+    // 模型配置放在通道之后：任何一步失败都能回滚通道；模型自身的保存
+    // 已经对钥匙串与替换文件做失败恢复，不会留下半份模型。
+    var savedBase = '';
+    var savedModel = '';
+    if (connection.modelMode == 'custom') {
+      try {
+        final source = ModelApiConnection(
+          connection.baseUrl,
+          connection.modelId,
+        );
+        await source.save(connection.apiKey, dshHome: dshHome);
+        savedBase = source.baseUrl;
+        savedModel = source.modelId;
+      } on FormatException catch (error) {
+        errors.add(error.message);
+      } catch (error) {
+        errors.add(t('模型 API 未保存：{error}', {'error': error}));
+      }
+    } else if (connection.modelMode == 'auto') {
+      if (!kIsWeb) {
+        try {
+          // 不管旧文件是否还能解析，选「自动来源」都意味着退回随包路由；
+          // 直接删除自定义覆盖，避免坏文件把用户卡在这一步。
+          ModelApiConnection.useAutomatic(dshHome);
+        } catch (error) {
+          errors.add(t('未能恢复自动模型来源：{error}', {'error': error}));
+        }
+      }
+    } else {
+      errors.add('未知的模型 API 来源。');
+    }
+
+    if (errors.isNotEmpty) {
+      if (channelBackup != null) {
+        final rollbackError = await channelBackup.restore();
+        if (rollbackError != null) {
+          errors.add(t('通道配置回滚失败：{error}', {'error': rollbackError}));
+        }
+      }
+      return OnboardingActionResult.failure(errors.join('；'));
+    }
+
+    writePref('onboarding.model-mode', connection.modelMode);
+    if (savedBase.isNotEmpty) writePref('onboarding.api-base', savedBase);
+    if (savedModel.isNotEmpty) writePref('onboarding.api-model', savedModel);
+    writePref(_channelKey, channel.id);
+    writePref(_stepKey, '4');
+    if (!kIsWeb) writePref(_pendingKey, '1');
 
     final refreshNote = await _refreshKernel();
     if (refreshNote != null) {
       note = note.isEmpty ? refreshNote : '$note；$refreshNote';
     }
-    return OnboardingActionResult.ok(note.isEmpty ? null : note);
+    return OnboardingActionResult.ok(note.isEmpty ? null : note.trim());
   }
 
   bool _hasChannelConfig(
@@ -315,7 +381,7 @@ class DefaultOnboardingActions implements OnboardingActions {
     return false;
   }
 
-  Future<OnboardingActionResult> _saveChannelConfig({
+  Future<_ChannelSaveOutcome> _saveChannelConfig({
     required String pluginId,
     required PluginConfigSpec spec,
     required OnboardingConnection connection,
@@ -347,39 +413,107 @@ class DefaultOnboardingActions implements OnboardingActions {
           throw FormatException('${field.label}：${error.message}');
         }
       }
+    } on FormatException catch (error) {
+      return _ChannelSaveOutcome.failed(error.message);
+    }
 
-      final written = <String>[];
-      for (final entry in credentials.entries) {
-        final result = await Keychain.write(entry.key, entry.value);
-        if (!result.ok) throw FormatException(result.message);
-        written.add(entry.key);
+    bool? previousEnabled;
+    try {
+      for (final entry in await readProfilePlugins()) {
+        if (entry.id == pluginId) {
+          previousEnabled = entry.enabled;
+          break;
+        }
       }
-      final result = writePluginConfigFields(
-        pluginId,
-        edits,
-        allowInactive: true,
-      );
-      if (!result.ok) {
-        throw FormatException(result.error ?? '通道配置未保存');
-      }
-      final enabled = await updateProfilePluginEnabled(pluginId, true);
-      if (!enabled.ok) {
-        return OnboardingActionResult.failure(
-          '通道配置已保存，但未能启用：${enabled.error ?? pluginId}',
-        );
-      }
-      return const OnboardingActionResult.ok();
     } catch (error) {
-      for (final key in credentials.keys) {
-        await Keychain.erase(key);
-      }
-      return OnboardingActionResult.failure(
-        error is FormatException ? error.message : '通道配置未保存：$error',
+      return _ChannelSaveOutcome.failed(
+        t('无法读取通道的启用状态：{error}', {'error': error}),
       );
     }
+
+    // 回滚要恢复的是「写之前的字段值」，不是默认值。先按字段类型读回，
+    // 后续模型保存失败或启用失败时原样写回。
+    final previousFields = <String, Object?>{};
+    for (final key in edits.keys) {
+      final raw = readPluginConfigField(pluginId, key);
+      if (raw == null) {
+        previousFields[key] = null;
+        continue;
+      }
+      PluginField? field;
+      for (final candidate in spec.fields) {
+        if (candidate.key == key) {
+          field = candidate;
+          break;
+        }
+      }
+      if (field == null) {
+        previousFields[key] = raw;
+      } else {
+        try {
+          previousFields[key] = field.parse(raw);
+        } on FormatException {
+          previousFields[key] = raw;
+        }
+      }
+    }
+
+    final written = <String>[];
+
+    for (final entry in credentials.entries) {
+      final result = await Keychain.write(entry.key, entry.value);
+      if (!result.ok) {
+        for (final ref in written) {
+          await Keychain.erase(ref);
+        }
+        return _ChannelSaveOutcome.failed(result.message);
+      }
+      written.add(entry.key);
+    }
+
+    final backup = _ChannelBackup(
+      pluginId: pluginId,
+      previousFields: previousFields,
+      previousEnabled: previousEnabled,
+      writtenRefs: written,
+    );
+
+    final result = writePluginConfigFields(
+      pluginId,
+      edits,
+      allowInactive: true,
+    );
+    if (!result.ok) {
+      final rollbackError = await backup.restore();
+      return _ChannelSaveOutcome.failed(
+        rollbackError == null
+            ? (result.error ?? t('通道配置未保存'))
+            : t('{message}；回滚失败：{error}', {
+                'message': result.error ?? t('通道配置未保存'),
+                'error': rollbackError,
+              }),
+      );
+    }
+    final enabled = await updateProfilePluginEnabled(pluginId, true);
+    if (!enabled.ok) {
+      final rollbackError = await backup.restore();
+      final message = t('通道配置已保存，但未能启用：{error}', {
+        'error': enabled.error ?? pluginId,
+      });
+      return _ChannelSaveOutcome.failed(
+        rollbackError == null
+            ? message
+            : t('{message}；回滚失败：{error}', {
+                'message': message,
+                'error': rollbackError,
+              }),
+      );
+    }
+    return _ChannelSaveOutcome.ok(backup);
   }
 
   Future<String?> _refreshKernel() async {
+    writePref(_pendingKey, '0');
     if (kIsWeb) return '浏览器预览不会连接内核；桌面端启动后会应用这些设置。';
     if (dataMaintenance.locked ||
         dataMaintenance.pause == null ||
@@ -390,7 +524,7 @@ class DefaultOnboardingActions implements OnboardingActions {
       await dataMaintenance.run(() async {}, refresh: true);
       return null;
     } catch (error) {
-      return '设置已保存，但内核重连失败：$error';
+      return t('设置已保存，但内核重连失败：{error}', {'error': error});
     }
   }
 
@@ -417,8 +551,18 @@ class DefaultOnboardingActions implements OnboardingActions {
       if (granted != true) {
         if (id == 'screen' && onboardingPermissionSettingsSupported('screen')) {
           action = '打开设置';
-        } else if (id == 'notifications' && Notifier.supported) {
-          action = '申请';
+        } else if (id == 'notifications') {
+          // 已经明确被关闭，或平台（Windows）没有运行时申请弹窗时，
+          // 直接去系统设置；其余情况才发一次申请/测试通知。
+          if ((granted == false ||
+                  defaultTargetPlatform == TargetPlatform.windows) &&
+              onboardingPermissionSettingsSupported('notifications')) {
+            action = '打开设置';
+          } else if (Notifier.supported) {
+            action = '申请';
+          } else if (onboardingPermissionSettingsSupported('notifications')) {
+            action = '打开设置';
+          }
         } else if (required) {
           action = '重新检查';
         }
@@ -438,7 +582,10 @@ class DefaultOnboardingActions implements OnboardingActions {
   }
 
   @override
-  Future<OnboardingActionResult> handlePermission(String id) async {
+  Future<OnboardingActionResult> handlePermission(
+    String id, {
+    String? actionLabel,
+  }) async {
     switch (id) {
       case 'files':
       case 'kernel':
@@ -454,7 +601,28 @@ class DefaultOnboardingActions implements OnboardingActions {
             ? const OnboardingActionResult.ok('已打开系统设置；授权后回到这里重新检查。')
             : const OnboardingActionResult.failure('没能打开系统设置，请手动前往系统权限页面。');
       case 'notifications':
+        final wantsSettings =
+            actionLabel == '打开设置' &&
+            onboardingPermissionSettingsSupported('notifications');
+        if (wantsSettings) {
+          final opened = await openOnboardingPermissionSettings(
+            'notifications',
+          );
+          return opened
+              ? const OnboardingActionResult.ok('已打开系统通知设置；允许后回到这里，再点重新检查。')
+              : const OnboardingActionResult.failure(
+                  '没能打开系统通知设置，请手动在系统设置里允许通知。',
+                );
+        }
         if (!Notifier.supported) {
+          if (onboardingPermissionSettingsSupported('notifications')) {
+            final opened = await openOnboardingPermissionSettings(
+              'notifications',
+            );
+            return opened
+                ? const OnboardingActionResult.ok('已打开系统通知设置；允许后回到这里，再点重新检查。')
+                : const OnboardingActionResult.failure('当前平台没有接入系统通知。');
+          }
           return const OnboardingActionResult.failure('当前平台没有接入系统通知。');
         }
         final shown = await Notifier.tryShow(
@@ -463,7 +631,9 @@ class DefaultOnboardingActions implements OnboardingActions {
           sound: false,
         );
         return shown
-            ? const OnboardingActionResult.ok('已发送测试通知；如果没有出现，请在系统通知设置里允许空谷。')
+            ? const OnboardingActionResult.ok(
+                '已发送测试通知；如果没有出现，请点重新检查或到系统通知设置里允许空谷。',
+              )
             : OnboardingActionResult.failure(
                 Notifier.lastError ?? '系统没有接受通知请求。',
               );
@@ -481,7 +651,65 @@ class DefaultOnboardingActions implements OnboardingActions {
         (permissionsAccepted ? '1' : '0')) {
       return const OnboardingActionResult.failure('权限选择未保存。');
     }
-    return const OnboardingActionResult.ok();
+    // 跳过时可能只完成到人设步骤；此前保存的浓度/分条回复要在这里补一次
+    // 内核刷新，否则它们会停在文件里等到下次重启才生效。
+    String? note;
+    if (readPref(_pendingKey) == '1') {
+      note = await _refreshKernel();
+    }
+    writePref(_stepKey, '0');
+    return OnboardingActionResult.ok(note);
+  }
+}
+
+class _ChannelSaveOutcome {
+  _ChannelSaveOutcome.ok(this.backup)
+    : result = const OnboardingActionResult.ok();
+
+  _ChannelSaveOutcome.failed(String message)
+    : result = OnboardingActionResult.failure(message),
+      backup = null;
+
+  final OnboardingActionResult result;
+  final _ChannelBackup? backup;
+}
+
+class _ChannelBackup {
+  _ChannelBackup({
+    required this.pluginId,
+    required this.previousFields,
+    required this.previousEnabled,
+    required this.writtenRefs,
+  });
+
+  final String pluginId;
+  final Map<String, Object?> previousFields;
+  final bool? previousEnabled;
+  final List<String> writtenRefs;
+
+  /// 撤销这一次通道写入：删掉新钥匙串引用、把字段写回旧值、恢复启用状态。
+  /// 返回 null 表示完整回滚，否则是回滚中遇到的错误。
+  Future<String?> restore() async {
+    final errors = <String>[];
+    for (final ref in writtenRefs) {
+      final erased = await Keychain.erase(ref);
+      if (!erased) {
+        errors.add(t('未能删除临时凭据 {ref}', {'ref': ref}));
+      }
+    }
+    if (previousFields.isNotEmpty) {
+      final restored = writePluginConfigFields(
+        pluginId,
+        previousFields,
+        allowInactive: true,
+      );
+      if (!restored.ok) errors.add(restored.error ?? '配置字段回滚失败');
+    }
+    if (previousEnabled != true) {
+      final disabled = await updateProfilePluginEnabled(pluginId, false);
+      if (!disabled.ok) errors.add(disabled.error ?? '启用状态回滚失败');
+    }
+    return errors.isEmpty ? null : errors.join('；');
   }
 }
 

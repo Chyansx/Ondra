@@ -103,6 +103,9 @@ class OnboardingDefaults {
     this.apiKeyConfigured = false,
     this.channelValues = const {},
     this.channelSecretsConfigured = const {},
+    this.initialStep = 0,
+    this.externalChannelsAvailable = true,
+    this.externalChannelsUnavailableReason = '',
   });
 
   final String personaName;
@@ -139,6 +142,13 @@ class OnboardingDefaults {
 
   /// 已写入钥匙串的通道密钥字段名。
   final Set<String> channelSecretsConfigured;
+
+  /// 上次保存到的步骤（0–4）。中途退出后再打开会回到这里。
+  final int initialStep;
+
+  /// Web 预览等环境不能保存外部通道凭据，第三步应禁用这些通道。
+  final bool externalChannelsAvailable;
+  final String externalChannelsUnavailableReason;
 }
 
 class OnboardingBasics {
@@ -241,7 +251,10 @@ abstract class OnboardingActions {
 
   Future<List<OnboardingPermissionInfo>> loadPermissions();
 
-  Future<OnboardingActionResult> handlePermission(String id);
+  Future<OnboardingActionResult> handlePermission(
+    String id, {
+    String? actionLabel,
+  });
 
   Future<OnboardingActionResult> complete({required bool permissionsAccepted});
 }

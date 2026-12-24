@@ -83,7 +83,8 @@ void main() {
     // 先确认当前是中文。侧栏与页面标题都会写这四个字，所以是多个。
     expect(find.text('状态面板'), findsWidgets);
 
-    // 语言包超过 50 KiB 后由 Flutter 异步解码，不能等在组件测试的模拟时钟里。
+    // en.json 超过 50 KB 时 loadString 会走 isolate；widget 测试的
+    // fake async 里必须放进 runAsync，等真实事件循环把结果送回来。
     await tester.runAsync(() => OndraI18n.instance.load('en'));
     await tester.pump(const Duration(milliseconds: 400));
 

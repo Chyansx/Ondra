@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ondra/app/sqlite_cli.dart';
-import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-memory/ui/memory_source_io.dart';
+import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-memory/ui/memory_source.dart';
 
 /// `sqlite3` 命令行的解析与降级。
 ///
@@ -39,13 +39,14 @@ void main() {
   });
 
   test('找不到 sqlite3 时，记忆页给的是说明而不是崩溃或假 0', () async {
-    final home = await Directory.systemTemp.createTemp('ondra-no-sqlite-');
-    addTearDown(() => home.delete(recursive: true));
-    final db = await File('${home.path}/ondra.db').create();
+    final tmp = Directory.systemTemp.createTempSync('ondra-sqlite-cli-test');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final db = File('${tmp.path}/ondra.db')..writeAsBytesSync(const []);
+
     debugOverrideSqliteCli(null);
     final snapshot = await loadMemorySnapshot(
       dbPath: db.path,
-      personaId: 'test-role',
+      personaId: 'test-persona',
     );
 
     expect(snapshot.facts, isEmpty);

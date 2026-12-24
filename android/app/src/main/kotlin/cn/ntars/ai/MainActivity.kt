@@ -17,6 +17,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -143,6 +144,29 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "show" -> showNotification(call.arguments, result)
                 "supported" -> result.success(true)
+                else -> result.notImplemented()
+            }
+        }
+
+        // ── 权限查询 / 跳转 ─────────────────────────────────────────────
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "ondra/permissions",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                // Android 没有持久的屏幕录制授权：MediaProjection 每次使用都要用户确认。
+                "screenCapture" -> result.success(null)
+                "notifications" ->
+                    result.success(NotificationManagerCompat.from(this).areNotificationsEnabled())
+                "openSettings" -> {
+                    val id = call.arguments as? String
+                    if (id != "notifications") {
+                        result.notImplemented()
+                    } else {
+                        openNotificationSettings()
+                        result.success(true)
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
@@ -392,6 +416,21 @@ class MainActivity : FlutterActivity() {
     }
 
     // ── 系统通知 ────────────────────────────────────────────────────────
+
+    private fun openNotificationSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(
+                Settings.EXTRA_APP_PACKAGE,
+                packageName,
+            )
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).setData(
+                Uri.parse("package:$packageName")
+            )
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(intent)
+    }
 
     private fun showNotification(args: Any?, result: MethodChannel.Result) {
         val map = args as? Map<*, *>

@@ -3,12 +3,15 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
+import 'package:flutter/services.dart' show MethodChannel;
 
 import '../../../../../app/desktop_picker.dart';
 import '../../../../../app/home_dir.dart';
 import '../../../../../app/platform_capabilities.dart';
 import '../../../../../app/sqlite_cli.dart';
 import 'profile_config.dart';
+
+const MethodChannel _permissionChannel = MethodChannel('ondra/permissions');
 
 /// 应用级维护动作：导出全部数据、清空全部数据、清缓存、查系统权限。
 ///
@@ -514,23 +517,45 @@ class OndraMaintenance {
         detail: '需要执行 dsh 与 node',
       ),
     );
+    final screen = await _nativePermission('screenCapture');
+    final notifications = await _nativePermission('notifications');
+    final windows = Platform.isWindows;
+    final android = Platform.isAndroid;
     out.add(
-      const PermissionStatus(
+      PermissionStatus(
         name: '屏幕录制',
-        granted: null,
-        detail: '系统不提供查询接口；首次用到时会弹窗询问',
+        granted: windows ? true : screen,
+        detail: windows
+            ? 'Windows 屏幕捕获不需要单独授权'
+            : screen != null
+            ? (screen ? '已允许空谷捕获当前屏幕' : '尚未允许；首次使用时也会弹窗询问')
+            : android
+            ? '首次使用屏幕内容时由系统询问，无法预先授权'
+            : '首次用到屏幕内容时由桌面环境询问',
       ),
     );
     out.add(
       PermissionStatus(
         name: '通知',
-        granted: null,
-        detail: defaultTargetPlatform == TargetPlatform.macOS
+        granted: notifications,
+        detail: notifications != null
+            ? (notifications ? '系统通知已允许' : '系统通知已关闭，可在系统设置里重新允许')
+            : defaultTargetPlatform == TargetPlatform.macOS
             ? '由 macOS 通知中心管理，可在系统设置里单独关闭'
             : '由系统通知设置管理，可在系统设置里单独关闭',
       ),
     );
     return out;
+  }
+
+  Future<bool?> _nativePermission(String method) async {
+    if (!Platform.isMacOS && !Platform.isAndroid) return null;
+    try {
+      return await _permissionChannel.invokeMethod<bool>(method);
+    } catch (_) {
+      // 没有原生实现（或测试环境）时如实返回未知，不把「查不到」当成拒绝。
+      return null;
+    }
   }
 
   bool _writable(Directory dir) {
