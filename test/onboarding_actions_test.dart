@@ -50,7 +50,18 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory tmp;
   late File patch;
+  late Directory profileSeed;
   late DefaultOnboardingActions actions;
+
+  const qqConnection = OnboardingConnection(
+    channelId: 'bot-qq',
+    modelMode: 'custom',
+    baseUrl: 'https://api.example.com/v1',
+    modelId: 'ondra-test-model',
+    apiKey: 'sk-test',
+    channelValues: {'httpBase': 'http://127.0.0.1:5700', 'selfId': '12345'},
+    channelSecrets: {'accessTokenRef': 'qq-token'},
+  );
 
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('ondra_onboarding_actions_');
@@ -60,9 +71,8 @@ void main() {
     final runtime = '${tmp.path}/runtime/${Platform.operatingSystem}-test';
     File('$runtime/node').createSync(recursive: true);
     File('$runtime/dsh/lib/bin.js').createSync(recursive: true);
-    File('$runtime/profile/cordis.patch.yml')
-      ..createSync(recursive: true)
-      ..writeAsStringSync(_fixture);
+    profileSeed = Directory('$runtime/profile')..createSync();
+    File('${profileSeed.path}/cordis.patch.yml').writeAsStringSync(_fixture);
     debugResetBundledRuntime();
     final seed = IOOverrides.runZoned(
       () => seedRuntimeProfile(dshHome: dshHome),
@@ -132,17 +142,7 @@ void main() {
     expect(readPref('onboarding.channel'), 'bot-qq');
     expect(readPref('onboarding.step'), '3');
 
-    final connection = await actions.saveConnection(
-      const OnboardingConnection(
-        channelId: 'bot-qq',
-        modelMode: 'custom',
-        baseUrl: 'https://api.example.com/v1',
-        modelId: 'ondra-test-model',
-        apiKey: 'sk-test',
-        channelValues: {'httpBase': 'http://127.0.0.1:5700', 'selfId': '12345'},
-        channelSecrets: {'accessTokenRef': 'qq-token'},
-      ),
-    );
+    final connection = await actions.saveConnection(qqConnection);
     expect(connection.ok, isTrue, reason: connection.message);
     expect(readPref('onboarding.step'), '4');
     expect(readPref('onboarding.pending-apply'), '0');
@@ -170,6 +170,28 @@ void main() {
     expect(done.ok, isTrue);
     expect(readPref('onboarding.permission-consent'), '1');
     expect(readPref('onboarding.step'), '0');
+  });
+
+  test('随包配置缺失时保留当前步骤且不写入凭据，恢复后可重试', () async {
+    final channel = await actions.selectChannel('bot-qq');
+    expect(channel.ok, isTrue, reason: channel.message);
+    final before = patch.readAsStringSync();
+    // 用户档案仍在，只移开临时运行时中的配置种子。
+    final offline = profileSeed.renameSync('${tmp.path}/offline-profile');
+    final rejected = await actions.saveConnection(qqConnection);
+    expect(rejected.ok, isFalse);
+    expect(rejected.message, contains('本机内核配置尚未就绪'));
+    expect(readPref('onboarding.step'), '3');
+    expect(patch.readAsStringSync(), before);
+    expect(File('${tmp.path}/dsh/.credentials.yaml').existsSync(), isFalse);
+    expect(ModelApiConnection.load('${tmp.path}/dsh'), isNull);
+
+    offline.renameSync(profileSeed.path);
+    final saved = await actions.saveConnection(qqConnection);
+    expect(saved.ok, isTrue, reason: saved.message);
+    expect(readPref('onboarding.step'), '4');
+    final ref = readPluginConfigField('bot-qq', 'accessTokenRef');
+    expect(await Keychain.read(ref!), 'qq-token');
   });
 
   test('模型保存失败时回滚通道配置与钥匙串引用', () async {
