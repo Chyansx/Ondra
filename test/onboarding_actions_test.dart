@@ -1,10 +1,12 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ondra/app/bundled_runtime.dart';
 import 'package:ondra/app/data_maintenance.dart';
 import 'package:ondra/app/keychain.dart';
 import 'package:ondra/app/model_api_connection_io.dart';
 import 'package:ondra/app/prefs.dart';
+import 'package:ondra/app/runtime_seed.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-onboarding/ui/onboarding_actions.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-onboarding/ui/onboarding_model.dart';
 import 'package:ondra/plugins/ondra-core/ondra-ui/ondra-plugins/ui/profile_plugins.dart';
@@ -52,21 +54,34 @@ void main() {
 
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('ondra_onboarding_actions_');
-    patch = File('${tmp.path}/cordis.patch.yml')..writeAsStringSync(_fixture);
+    final dshHome = '${tmp.path}/dsh';
+    // 源码检出时不一定有随包内核。入口文件只供探测，配置仍走首次铺设，
+    // 后续引导、通道回滚与偏好读取都使用这份临时档案。
+    final runtime = '${tmp.path}/runtime/${Platform.operatingSystem}-test';
+    File('$runtime/node').createSync(recursive: true);
+    File('$runtime/dsh/lib/bin.js').createSync(recursive: true);
+    File('$runtime/profile/cordis.patch.yml')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(_fixture);
+    debugResetBundledRuntime();
+    final seed = IOOverrides.runZoned(
+      () => seedRuntimeProfile(dshHome: dshHome),
+      getCurrentDirectory: () => tmp,
+    );
+    expect(seed.outcome, RuntimeSeedOutcome.seeded, reason: seed.error);
+    patch = File('${seed.targetPath}/cordis.patch.yml');
     setPrefHome(tmp.path);
-    Keychain.debugDshHomeOverride = '${tmp.path}/dsh';
+    Keychain.debugDshHomeOverride = dshHome;
     debugProfileConfigFileOverride = patch.path;
     debugProfileFileOverride = patch.path;
     dataMaintenance.pause = () async {};
     dataMaintenance.resume = () async {};
     dataMaintenance.reload = () async {};
-    actions = DefaultOnboardingActions(
-      seedHome: '${tmp.path}/dsh',
-      dshHome: '${tmp.path}/dsh',
-    );
+    actions = DefaultOnboardingActions(seedHome: dshHome, dshHome: dshHome);
   });
 
   tearDown(() {
+    debugResetBundledRuntime();
     setPrefHome(null);
     Keychain.debugDshHomeOverride = null;
     debugProfileConfigFileOverride = null;
